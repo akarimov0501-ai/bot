@@ -1,0 +1,60 @@
+from functools import lru_cache
+from typing import List
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    APP_NAME: str = "Ecotizim SuperBot API"
+    ENV: str = "development"
+    DEBUG: bool = True
+    API_V1_PREFIX: str = "/api/v1"
+
+    DATABASE_URL: str = "sqlite+aiosqlite:///./ecotizim.db"
+    REDIS_URL: str = "redis://localhost:6379/0"
+
+    BOT_TOKEN: str = "123456:DEV_BOT_TOKEN"
+    BOT_USERNAME: str = "EcotizimSuperBot"
+    MINI_APP_SHORT_NAME: str = "app"
+    WEBHOOK_BASE_URL: str = "https://example.com"
+    WEBHOOK_SECRET: str = "dev-webhook-secret"
+    INIT_DATA_MAX_AGE_SECONDS: int = 86400
+    ALLOW_DEV_AUTH: bool = True
+
+    FERNET_KEY: str = ""
+
+    S3_BUCKET: str = ""
+    S3_REGION: str = "eu-north-1"
+    S3_ENDPOINT_URL: str = ""
+    S3_ACCESS_KEY_ID: str = ""
+    S3_SECRET_ACCESS_KEY: str = ""
+    S3_PUBLIC_BASE_URL: str = ""
+    LOCAL_MEDIA_DIR: str = "./media"
+    MAX_IMAGE_KB: int = 150
+
+    PRO_SHOP_MONTHLY_PRICE: int = 49000
+    PRO_ERP_MONTHLY_PRICE: int = 99000
+    SHOP_TRIAL_DAYS: int = 14
+    ERP_TRIAL_DAYS: int = 30
+    SHOP_FREE_PRODUCT_LIMIT: int = 10
+    ERP_FREE_WORKER_LIMIT: int = 5
+
+    CORS_ORIGINS: List[str] = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "https://web.telegram.org",
+    ]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

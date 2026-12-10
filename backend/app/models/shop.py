@@ -1,0 +1,168 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Any, Optional
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    Text,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.base import Base, JSONBType, PKBigInt, utcnow
+
+
+def default_theme_config() -> dict[str, Any]:
+    return {
+        "theme": {
+            "mode": "dark",
+            "primary_color": "#E11D48",
+            "background_color": "#0B0F17",
+            "card_color": "#151B28",
+            "text_color": "#F8FAFC",
+            "border_radius": "lg",
+            "layout": "grid_2",
+        },
+        "branding": {
+            "logo_url": None,
+            "hero_banner_url": None,
+            "promo_banners": [],
+        },
+        "texts": {
+            "hero_title": None,
+            "hero_subtitle": None,
+            "announcement": None,
+            "add_to_cart_label": "Savatga",
+            "checkout_label": "Buyurtma berish",
+            "footer_note": None,
+        },
+        "sections_order": ["hero", "announcement", "promos", "categories", "products", "footer"],
+        "sections_hidden": [],
+    }
+
+
+class Shop(Base):
+    __tablename__ = "shops"
+
+    id: Mapped[int] = mapped_column(PKBigInt, primary_key=True, autoincrement=True)
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    slug: Mapped[str] = mapped_column(String(128), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(255))
+    is_public: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    region: Mapped[str] = mapped_column(String(128), index=True)
+    district: Mapped[str] = mapped_column(String(128), index=True)
+    category_type: Mapped[str] = mapped_column(String(64), index=True)
+    channel_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+
+    payment_cash_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    payment_card_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    payment_card_number: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    payment_card_holder: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+
+    work_hours_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONBType, nullable=True)
+    min_prep_hours: Mapped[int] = mapped_column(Integer, default=0)
+    theme_config: Mapped[dict[str, Any]] = mapped_column(JSONBType, default=default_theme_config)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    categories: Mapped[list["ShopCategory"]] = relationship(
+        back_populates="shop", cascade="all, delete-orphan", order_by="ShopCategory.sort_order"
+    )
+    products: Mapped[list["ShopProduct"]] = relationship(
+        back_populates="shop", cascade="all, delete-orphan", order_by="ShopProduct.sort_order"
+    )
+    orders: Mapped[list["ShopOrder"]] = relationship(
+        back_populates="shop", cascade="all, delete-orphan", order_by="ShopOrder.created_at.desc()"
+    )
+
+
+class ShopCategory(Base):
+    __tablename__ = "shop_categories"
+
+    id: Mapped[int] = mapped_column(PKBigInt, primary_key=True, autoincrement=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    emoji: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+    shop: Mapped["Shop"] = relationship(back_populates="categories")
+    products: Mapped[list["ShopProduct"]] = relationship(back_populates="category")
+
+
+class ShopProduct(Base):
+    __tablename__ = "shop_products"
+
+    id: Mapped[int] = mapped_column(PKBigInt, primary_key=True, autoincrement=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    category_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("shop_categories.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    name: Mapped[str] = mapped_column(String(255))
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    price: Mapped[Decimal] = mapped_column(Numeric(15, 2))
+    unit: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    image_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    emoji: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    is_available: Mapped[bool] = mapped_column(Boolean, default=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    shop: Mapped["Shop"] = relationship(back_populates="products")
+    category: Mapped[Optional["ShopCategory"]] = relationship(back_populates="products")
+
+
+class ShopOrder(Base):
+    __tablename__ = "shop_orders"
+
+    id: Mapped[int] = mapped_column(PKBigInt, primary_key=True, autoincrement=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    customer_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    order_number: Mapped[int] = mapped_column(Integer)
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(15, 2))
+    pickup_type: Mapped[str] = mapped_column(String(16))  # pickup | delivery
+    address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    latitude: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    longitude: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    delivery_time: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    payment_method: Mapped[str] = mapped_column(String(16))  # cash | card
+    customer_name: Mapped[str] = mapped_column(String(255))
+    customer_phone: Mapped[str] = mapped_column(String(32))
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    payment_receipt_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(32), default="new", index=True
+    )  # new | accepted | preparing | on_the_way | cancelled
+    channel_message_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    shop: Mapped["Shop"] = relationship(back_populates="orders")
+    items: Mapped[list["ShopOrderItem"]] = relationship(
+        back_populates="order", cascade="all, delete-orphan"
+    )
+
+
+class ShopOrderItem(Base):
+    __tablename__ = "shop_order_items"
+
+    id: Mapped[int] = mapped_column(PKBigInt, primary_key=True, autoincrement=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("shop_orders.id", ondelete="CASCADE"), index=True)
+    product_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("shop_products.id", ondelete="SET NULL"), nullable=True
+    )
+    product_name: Mapped[str] = mapped_column(String(255))
+    unit: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(15, 2))
+    quantity: Mapped[int] = mapped_column(Integer)
+    line_total: Mapped[Decimal] = mapped_column(Numeric(15, 2))
+
+    order: Mapped["ShopOrder"] = relationship(back_populates="items")

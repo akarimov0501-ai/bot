@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" width="1200" height="620" fill="none">
+  <defs>
+    <linearGradient id="hbg" x1="0" y1="0" x2="1200" y2="620" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E1018"/>
+      <stop offset="55%" stop-color="#2A1220"/>
+      <stop offset="100%" stop-color="#0D111C"/>
+    </linearGradient>
+    <radialGradient id="glow1" cx="78%" cy="38%" r="48%">
+      <stop offset="0%" stop-color="#FB7185" stop-opacity="0.42"/>
+      <stop offset="55%" stop-color="#F59E0B" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="20%" cy="80%" r="45%">
+      <stop offset="0%" stop-color="#E11D48" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cakeTop" x1="720" y1="140" x2="1060" y2="300" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="cakeBody" x1="740" y1="220" x2="1040" y2="430" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#92400E"/>
+      <stop offset="100%" stop-color="#451A03"/>
+    </linearGradient>
+    <linearGradient id="cream" x1="740" y1="195" x2="1040" y2="270" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFBEB"/>
+      <stop offset="100%" stop-color="#FDE68A"/>
+    </linearGradient>
+  </defs>
+  
+    <rect width="1200" height="620" fill="url(#hbg)"/>
+    <rect width="1200" height="620" fill="url(#glow1)"/>
+    <rect width="1200" height="620" fill="url(#glow2)"/>
+    <!-- Subtle editorial grid / bokeh -->
+    <circle cx="960" cy="120" r="6" fill="#FDE68A" fill-opacity="0.45"/>
+    <circle cx="1090" cy="190" r="4" fill="#FDA4AF" fill-opacity="0.5"/>
+    <circle cx="690" cy="145" r="3" fill="#FDE68A" fill-opacity="0.35"/>
+    <circle cx="1115" cy="340" r="5" fill="#FDE68A" fill-opacity="0.25"/>
+    <!-- Plate -->
+    <ellipse cx="890" cy="435" rx="220" ry="52" fill="#090A0F" fill-opacity="0.65"/>
+    <ellipse cx="890" cy="422" rx="205" ry="44" fill="#1F2433" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="2"/>
+    <!-- Artisan Honey Cake -->
+    <path d="M740 245 L740 390 C740 416 807 434 890 434 C973 434 1040 416 1040 390 L1040 245 Z" fill="url(#cakeBody)"/>
+    <path d="M740 288 C740 314 807 332 890 332 C973 332 1040 314 1040 288 L1040 304 C1040 330 973 348 890 348 C807 348 740 330 740 304 Z" fill="#FDE68A" fill-opacity="0.88"/>
+    <path d="M740 338 C740 364 807 382 890 382 C973 382 1040 364 1040 338 L1040 354 C1040 380 973 398 890 398 C807 398 740 380 740 354 Z" fill="#FDE68A" fill-opacity="0.88"/>
+    <ellipse cx="890" cy="245" rx="150" ry="38" fill="url(#cakeTop)"/>
+    <!-- Cream Drips -->
+    <path d="M740 245 C740 271 807 289 890 289 C973 289 1040 271 1040 245 C1040 256 1020 264 1012 292 C1006 312 988 308 986 286 C982 268 955 276 948 310 C942 332 922 328 918 294 C912 276 878 278 868 304 C860 324 842 318 838 290 C832 272 798 274 790 298 C784 316 766 308 762 282 C756 266 740 258 740 245 Z" fill="url(#cream)"/>
+    <!-- Fresh Berries on top -->
+    <circle cx="855" cy="232" r="18" fill="#E11D48"/>
+    <circle cx="849" cy="226" r="5" fill="#FDA4AF" fill-opacity="0.7"/>
+    <circle cx="892" cy="222" r="20" fill="#BE123C"/>
+    <circle cx="885" cy="215" r="6" fill="#FDA4AF" fill-opacity="0.7"/>
+    <circle cx="928" cy="234" r="16" fill="#E11D48"/>
+    <circle cx="923" cy="228" r="4.5" fill="#FDA4AF" fill-opacity="0.7"/>
+    <path d="M892 204 C904 188 925 186 934 198 C918 206 904 208 892 204 Z" fill="#10B981"/>
+    <path d="M886 205 C872 189 853 190 845 202 C861 209 874 209 886 205 Z" fill="#059669"/>
+  
+</svg>

@@ -1,0 +1,30 @@
+# Python / Backend
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+*.db
+*.sqlite3
+backend/.env
+.env
+backend/media/
+backend/test_media/
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+dist/
+*.local
+
+# Deploy / Certbot secrets
+deploy/certbot/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

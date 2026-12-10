@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 360" width="480" height="360" fill="none">
+  <defs>
+    <linearGradient id="cb" x1="0" y1="0" x2="480" y2="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#271B12"/>
+      <stop offset="100%" stop-color="#120D0A"/>
+    </linearGradient>
+    <radialGradient id="cg" cx="50%" cy="46%" r="50%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cgold" x1="120" y1="120" x2="360" y2="250" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FBBF24"/>
+      <stop offset="55%" stop-color="#D97706"/>
+      <stop offset="100%" stop-color="#92400E"/>
+    </linearGradient>
+  </defs>
+  
+    <rect width="480" height="360" fill="url(#cb)"/>
+    <rect width="480" height="360" fill="url(#cg)"/>
+    <ellipse cx="240" cy="264" rx="145" ry="28" fill="#000" fill-opacity="0.65"/>
+    <ellipse cx="240" cy="256" rx="134" ry="24" fill="#292524" stroke="#FDE68A" stroke-opacity="0.14" stroke-width="2"/>
+    <path d="M126 218 C124 164 176 116 240 116 C304 116 356 164 354 218 C340 236 308 232 292 214 C278 228 202 228 188 214 C172 232 140 236 126 218 Z" fill="url(#cgold)"/>
+    <path d="M196 124 C186 156 186 196 196 222" stroke="#78350F" stroke-width="4" stroke-linecap="round"/>
+    <path d="M284 124 C294 156 294 196 284 222" stroke="#78350F" stroke-width="4" stroke-linecap="round"/>
+    <path d="M240 116 C236 154 236 194 240 226" stroke="#FDE68A" stroke-opacity="0.38" stroke-width="4" stroke-linecap="round"/>
+  
+</svg>

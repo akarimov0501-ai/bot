@@ -1,0 +1,414 @@
+import hashlib
+import hmac
+import io
+import json
+import os
+import time
+from datetime import timedelta
+from urllib.parse import urlencode
+
+import anyio
+import httpx
+import pytest
+from PIL import Image
+from sqlalchemy import select
+
+# Test bazasi uchun muhit o'zgaruvchilarini ilovadan oldin o'rnatamiz
+os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///./test_ecotizim.db"
+os.environ["ALLOW_DEV_AUTH"] = "true"
+os.environ["LOCAL_MEDIA_DIR"] = "./test_media"
+
+from app.core.config import settings
+from app.core.redis import reset_memory_rate_limits
+from app.core.security import decrypt_token, encrypt_token, verify_telegram_init_data
+from app.db.base import Base, utcnow
+from app.db.session import AsyncSessionLocal, engine
+from app.main import app
+from app.models.core import CustomBot, Subscription, User
+from app.models.erp import WorkLog
+from app.services.media import compress_to_webp
+
+
+def _build_signed_init_data(bot_token: str, user_obj: dict, auth_date: int | None = None) -> str:
+    payload = {
+        "auth_date": str(auth_date if auth_date is not None else int(time.time())),
+        "query_id": "AAHdF6IQAAAAAN0XohDhrOrc",
+        "user": json.dumps(user_obj, separators=(",", ":")),
+    }
+    data_check_string = "\n".join(f"{k}={v}" for k, v in sorted(payload.items()))
+    secret_key = hmac.new(b"WebAppData", bot_token.encode(), hashlib.sha256).digest()
+    sig = hmac.new(secret_key, data_check_string.encode(), hashlib.sha256).hexdigest()
+    payload["hash"] = sig
+    return urlencode(payload)
+
+
+async def _reset_db() -> None:
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+        await conn.run_sync(Base.metadata.create_all)
+    reset_memory_rate_limits()
+
+
+def test_init_data_hmac_and_fernet_roundtrip():
+    token = settings.BOT_TOKEN
+    signed = _build_signed_init_data(token, {"id": 555001, "first_name": "Ali", "username": "ali_uz"})
+    verified = verify_telegram_init_data(signed, token)
+    assert verified is not None
+    assert verified.telegram_id == 555001
+    assert verified.full_name == "Ali"
+
+    # Soxta hash rad etilishi kerak
+    tampered = signed[:-4] + "0000"
+    assert verify_telegram_init_data(tampered, token) is None
+
+    # Muddati o'tgan auth_date rad etilishi kerak
+    expired = _build_signed_init_data(token, {"id": 555001, "first_name": "Ali"}, auth_date=1000)
+    assert verify_telegram_init_data(expired, token, max_age_seconds=3600) is None
+
+    # Fernet AES-256 shifrlash
+    secret = "999888777:AAH_sample_sub_bot_token_12345"
+    encrypted = encrypt_token(secret)
+    assert encrypted != secret
+    assert decrypt_token(encrypted) == secret
+
+
+def test_pillow_webp_compression_under_150kb():
+    # Katta shovqinli rasm yaratib 150 KB dan kichik WebP ga siqamiz
+    img = Image.effect_noise((1600, 1200), 100.0).convert("RGB")
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    raw_bytes = buf.getvalue()
+
+    webp_bytes = compress_to_webp(raw_bytes, max_kb=150)
+    assert len(webp_bytes) <= 150 * 1024
+    with Image.open(io.BytesIO(webp_bytes)) as out_img:
+        assert out_img.format == "WEBP"
+
+
+def test_full_ecosystem_api_flows():
+    async def scenario():
+        await _reset_db()
+        transport = httpx.ASGITransport(app=app)
+        owner_headers = {"Authorization": "tma dev:10001:Madina"}
+        buyer_headers = {"Authorization": "tma dev:20002:Aziz"}
+
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            ready_resp = await client.get("/health/ready")
+            assert ready_resp.status_code == 200
+            assert ready_resp.json()["database"] == "ok"
+
+            # 1. Do'kon yaratish + 14 kunlik Trial
+            shop_resp = await client.post(
+                "/api/v1/shops",
+                headers=owner_headers,
+                json={
+                    "name": "Fargona Tort",
+                    "slug": "fargona-tort",
+                    "is_public": True,
+                    "region": "Farg'ona viloyati",
+                    "district": "Farg'ona shahri",
+                    "category_type": "Tort va pishiriqlar",
+                },
+            )
+            assert shop_resp.status_code == 201
+            shop = shop_resp.json()
+            assert shop["slug"] == "fargona-tort"
+
+            # Private do'kon umumiy katalogda ko'rinmasligi kerak
+            priv_resp = await client.post(
+                "/api/v1/shops",
+                headers=owner_headers,
+                json={
+                    "name": "Yopiq Do'kon",
+                    "slug": "yopiq-dokon",
+                    "is_public": False,
+                    "region": "Farg'ona viloyati",
+                    "district": "Marg'ilon shahri",
+                    "category_type": "Kiyim",
+                },
+            )
+            assert priv_resp.status_code == 201
+
+            cat_resp = await client.get("/api/v1/catalog", params={"region": "Farg'ona viloyati"})
+            assert cat_resp.status_code == 200
+            slugs = [s["slug"] for s in cat_resp.json()]
+            assert "fargona-tort" in slugs
+            assert "yopiq-dokon" not in slugs
+
+            # 2. Konstruktor theme_config saqlash
+            theme_payload = shop["theme_config"]
+            theme_payload["theme"]["primary_color"] = "#10B981"
+            theme_resp = await client.put(
+                "/api/v1/shops/fargona-tort/theme",
+                headers=owner_headers,
+                json={"theme_config": theme_payload},
+            )
+            assert theme_resp.status_code == 200
+            assert theme_resp.json()["theme_config"]["theme"]["primary_color"] == "#10B981"
+
+            # 3. Mahsulotlar + Trial tugaganda 10 ta bepul limit tekshiruvi
+            cat_create = await client.post(
+                "/api/v1/shops/fargona-tort/categories",
+                headers=owner_headers,
+                json={"name": "Tortlar", "emoji": "🎂", "sort_order": 1},
+            )
+            cat_id = cat_create.json()["id"]
+
+            for i in range(1, 11):
+                pr = await client.post(
+                    "/api/v1/shops/fargona-tort/products",
+                    headers=owner_headers,
+                    json={
+                        "category_id": cat_id,
+                        "name": f"Tort #{i}",
+                        "price": 150000,
+                        "unit": "1 kg",
+                        "is_available": i != 10,  # 10-chi mahsulot stop-listda
+                    },
+                )
+                assert pr.status_code == 201
+
+            # Trialni sun'iy tugatamiz -> 11-mahsulot 402 qaytarishi kerak
+            async with AsyncSessionLocal() as db:
+                sub_res = await db.execute(
+                    select(Subscription).where(
+                        Subscription.module == "shop", Subscription.target_id == shop["id"]
+                    )
+                )
+                sub = sub_res.scalar_one()
+                sub.plan = "free"
+                sub.trial_ends_at = utcnow() - timedelta(days=1)
+                await db.commit()
+
+            blocked_pr = await client.post(
+                "/api/v1/shops/fargona-tort/products",
+                headers=owner_headers,
+                json={"category_id": cat_id, "name": "Tort #11", "price": 120000},
+            )
+            assert blocked_pr.status_code == 402
+
+            # Hamyonni to'ldirib PRO tarifga o'tish
+            await client.post(
+                "/api/v1/wallet/topup",
+                headers=owner_headers,
+                json={"amount": 100000, "description": "Test to'ldirish"},
+            )
+            upg = await client.post(
+                f"/api/v1/subscriptions/shop/{shop['id']}/upgrade",
+                headers=owner_headers,
+            )
+            assert upg.status_code == 200
+            assert upg.json()["plan"] == "pro"
+
+            # Endi 11-mahsulot qo'shiladi!
+            ok_pr = await client.post(
+                "/api/v1/shops/fargona-tort/products",
+                headers=owner_headers,
+                json={"category_id": cat_id, "name": "Tort #11", "price": 120000},
+            )
+            assert ok_pr.status_code == 201
+
+            # 4. Buyurtma yaratish: backend narx hisoblaydi, stop-listni bloklaydi, rate limit (3/min)
+            sf = (await client.get("/api/v1/shops/fargona-tort")).json()
+            avail_prod = sf["products"][0]
+            stop_prod = sf["products"][9]
+
+            stop_order = await client.post(
+                "/api/v1/shops/fargona-tort/orders",
+                headers={"Authorization": "tma dev:20099:StopTester"},
+                json={
+                    "items": [{"product_id": stop_prod["id"], "quantity": 1}],
+                    "pickup_type": "pickup",
+                    "payment_method": "cash",
+                    "customer_name": "StopTester",
+                    "customer_phone": "+998901112299",
+                },
+            )
+            assert stop_order.status_code == 400
+
+            for idx in range(3):
+                ord_resp = await client.post(
+                    "/api/v1/shops/fargona-tort/orders",
+                    headers=buyer_headers,
+                    json={
+                        "items": [{"product_id": avail_prod["id"], "quantity": 2}],
+                        "pickup_type": "pickup",
+                        "payment_method": "cash",
+                        "customer_name": "Aziz",
+                        "customer_phone": "+998901112233",
+                    },
+                )
+                assert ord_resp.status_code == 201
+                assert float(ord_resp.json()["total_amount"]) == 300000.0
+
+            # 4-chi buyurtma 1 daqiqada rate-limit (429) bo'lishi kerak
+            rl_resp = await client.post(
+                "/api/v1/shops/fargona-tort/orders",
+                headers=buyer_headers,
+                json={
+                    "items": [{"product_id": avail_prod["id"], "quantity": 1}],
+                    "pickup_type": "pickup",
+                    "payment_method": "cash",
+                    "customer_name": "Aziz",
+                    "customer_phone": "+998901112233",
+                },
+            )
+            assert rl_resp.status_code == 429
+
+            # 5. Sex ERP: 10 soniyalik shablon, rol izolyatsiyasi va 5 daqiqalik tahrir oynasi
+            comp_resp = await client.post(
+                "/api/v1/erp/companies",
+                headers=owner_headers,
+                json={"name": "Vodiy Poyabzal Sexi", "industry_type": "poyabzal"},
+            )
+            assert comp_resp.status_code == 201
+            comp_id = comp_resp.json()["id"]
+
+            stages = (
+                await client.get(f"/api/v1/erp/companies/{comp_id}/stages", headers=owner_headers)
+            ).json()
+            assert len(stages) == 5
+
+            # Brigadir (20002) va Usta (30003) qo'shamiz
+            brig_mem = (
+                await client.post(
+                    f"/api/v1/erp/companies/{comp_id}/members",
+                    headers=owner_headers,
+                    json={"full_name": "Aziz Brigadir", "telegram_id": 20002, "role": "brigadir"},
+                )
+            ).json()
+            usta_headers = {"Authorization": "tma dev:30003:Usta Olim"}
+            usta_mem = (
+                await client.post(
+                    f"/api/v1/erp/companies/{comp_id}/members",
+                    headers=owner_headers,
+                    json={"full_name": "Usta Olim", "telegram_id": 30003, "role": "usta"},
+                )
+            ).json()
+
+            # Usta ish kiritadi
+            log_resp = await client.post(
+                f"/api/v1/erp/companies/{comp_id}/work-logs",
+                headers=usta_headers,
+                json={"stage_id": stages[0]["id"], "quantity": 10},
+            )
+            assert log_resp.status_code == 201
+            log_id = log_resp.json()["id"]
+
+            # Brigadir dashboardida pul yashirin bo'lishi kerak
+            brig_dash = (
+                await client.get(f"/api/v1/erp/companies/{comp_id}/dashboard", headers=buyer_headers)
+            ).json()
+            assert brig_dash["role"] == "brigadir"
+            assert brig_dash["today_payroll"] is None
+            assert brig_dash["today_quantity"] == 10
+
+            # Usta 5 daqiqa ichida tahrirlay oladi
+            edit_ok = await client.patch(
+                f"/api/v1/erp/companies/{comp_id}/work-logs/{log_id}",
+                headers=usta_headers,
+                json={"quantity": 12},
+            )
+            assert edit_ok.status_code == 200
+            assert edit_ok.json()["quantity"] == 12
+
+            # 5 daqiqa tugagach usta tahrirlay olmasligi kerak (403)
+            async with AsyncSessionLocal() as db:
+                wl_res = await db.execute(select(WorkLog).where(WorkLog.id == log_id))
+                wl = wl_res.scalar_one()
+                wl.editable_until = utcnow() - timedelta(minutes=1)
+                await db.commit()
+
+            edit_expired = await client.patch(
+                f"/api/v1/erp/companies/{comp_id}/work-logs/{log_id}",
+                headers=usta_headers,
+                json={"quantity": 15},
+            )
+            assert edit_expired.status_code == 403
+
+            # 6. Futbol Ligasi: qur'a va natija -> turnir jadvali
+            liga_resp = await client.post(
+                "/api/v1/liga/leagues",
+                headers=owner_headers,
+                json={"name": "Farg'ona Havaskorlar Ligasi", "season": "2026"},
+            )
+            assert liga_resp.status_code == 201
+            liga_id = liga_resp.json()["id"]
+
+            t1 = (
+                await client.post(
+                    f"/api/v1/liga/leagues/{liga_id}/teams",
+                    headers=owner_headers,
+                    json={"name": "Neftchi Junior"},
+                )
+            ).json()
+            t2 = (
+                await client.post(
+                    f"/api/v1/liga/leagues/{liga_id}/teams",
+                    headers=owner_headers,
+                    json={"name": "Qo'qon 1912"},
+                )
+            ).json()
+            p1 = (
+                await client.post(
+                    f"/api/v1/liga/leagues/{liga_id}/players",
+                    headers=owner_headers,
+                    json={"team_id": t1["id"], "full_name": "Sardorbek", "shirt_number": 9},
+                )
+            ).json()
+
+            draw = (
+                await client.post(
+                    f"/api/v1/liga/leagues/{liga_id}/generate-draw",
+                    headers=owner_headers,
+                )
+            ).json()
+            assert len(draw) == 1
+            match_id = draw[0]["id"]
+
+            res_match = await client.post(
+                f"/api/v1/liga/matches/{match_id}/result",
+                headers=owner_headers,
+                json={
+                    "home_score": 3,
+                    "away_score": 1,
+                    "scorers": [{"player_id": p1["id"], "goals": 2}],
+                },
+            )
+            assert res_match.status_code == 200
+
+            detail = (await client.get(f"/api/v1/liga/leagues/{liga_id}")).json()
+            assert detail["standings"][0]["points"] == 3
+            assert detail["players"][0]["goals"] == 2
+
+            # 7. Custom sub-bot initData tekshiruvi
+            custom_token = "888777666:AAH_custom_bot_secret_token"
+            async with AsyncSessionLocal() as db:
+                owner_res = await db.execute(select(User).where(User.telegram_id == 10001))
+                owner_u = owner_res.scalar_one()
+                db.add(
+                    CustomBot(
+                        owner_id=owner_u.id,
+                        bot_id=888777666,
+                        bot_username="MadinaTortBot",
+                        encrypted_token=encrypt_token(custom_token),
+                        target_type="shop",
+                        target_id=shop["id"],
+                    )
+                )
+                await db.commit()
+
+            custom_init_data = _build_signed_init_data(
+                custom_token, {"id": 40004, "first_name": "SubBotBuyer"}
+            )
+            me_custom = await client.get(
+                "/api/v1/me",
+                headers={
+                    "Authorization": f"tma {custom_init_data}",
+                    "X-Bot-Id": "888777666",
+                },
+            )
+            assert me_custom.status_code == 200
+            assert me_custom.json()["telegram_id"] == 40004
+
+    anyio.run(scenario)

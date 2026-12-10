@@ -1,0 +1,73 @@
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+
+from app.api.v1.router import api_router
+from app.bot.webhook import router as webhook_router
+from app.core.config import settings
+from app.core.redis import get_redis
+from app.db.base import Base
+from app.db.session import AsyncSessionLocal, engine
+import app.models  # noqa: F401
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    Path(settings.LOCAL_MEDIA_DIR).mkdir(parents=True, exist_ok=True)
+    # Dev/SQLite uchun jadvallar avtomatik yaratiladi; PostgreSQL'da Alembic migratsiyasi ishlaydi
+    if settings.DATABASE_URL.startswith("sqlite"):
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+    yield
+    await engine.dispose()
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title=settings.APP_NAME,
+        version="0.1.0",
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+    app.include_router(webhook_router)
+
+    media_path = Path(settings.LOCAL_MEDIA_DIR)
+    media_path.mkdir(parents=True, exist_ok=True)
+    app.mount("/media", StaticFiles(directory=str(media_path)), name="media")
+
+    @app.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/health/ready")
+    async def health_ready() -> dict[str, str]:
+        try:
+            async with AsyncSessionLocal() as db:
+                await db.execute(text("SELECT 1"))
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Ma'lumotlar bazasi tayyor emas",
+            ) from exc
+
+        redis_client = await get_redis()
+        redis_status = "ok" if redis_client is not None else "fallback"
+        return {"status": "ready", "database": "ok", "redis": redis_status}
+
+    return app
+
+
+app = create_app()

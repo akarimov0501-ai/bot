@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" width="640" height="320" fill="none">
+  <defs>
+    <linearGradient id="p1" x1="0" y1="0" x2="640" y2="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#881337"/>
+      <stop offset="55%" stop-color="#E11D48"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+    <radialGradient id="pspot" cx="82%" cy="22%" r="55%">
+      <stop offset="0%" stop-color="#FEF08A" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  
+    <rect width="640" height="320" fill="url(#p1)"/>
+    <rect width="640" height="320" fill="url(#pspot)"/>
+    <circle cx="520" cy="70" r="88" fill="#FFFFFF" fill-opacity="0.08"/>
+    <circle cx="555" cy="115" r="46" fill="#FEF08A" fill-opacity="0.16"/>
+    <path d="M475 95 L483 115 L505 117 L488 131 L493 152 L475 140 L457 152 L462 131 L445 117 L467 115 Z" fill="#FEF08A" fill-opacity="0.88"/>
+    <circle cx="560" cy="210" r="5" fill="#FFF" fill-opacity="0.6"/>
+    <circle cx="420" cy="60" r="4" fill="#FFF" fill-opacity="0.5"/>
+  
+</svg>

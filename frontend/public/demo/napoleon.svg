@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 360" width="480" height="360" fill="none">
+  <defs>
+    <linearGradient id="nb" x1="0" y1="0" x2="480" y2="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1E1B24"/>
+      <stop offset="100%" stop-color="#0F0E13"/>
+    </linearGradient>
+    <radialGradient id="ng" cx="50%" cy="42%" r="50%">
+      <stop offset="0%" stop-color="#FDE68A" stop-opacity="0.25"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  
+    <rect width="480" height="360" fill="url(#nb)"/>
+    <rect width="480" height="360" fill="url(#ng)"/>
+    <ellipse cx="240" cy="276" rx="145" ry="28" fill="#000" fill-opacity="0.6"/>
+    <ellipse cx="240" cy="268" rx="132" ry="24" fill="#27272A" stroke="#FFF" stroke-opacity="0.12" stroke-width="2"/>
+    <!-- Layered Napoleon Slice -->
+    <path d="M135 244 L345 244 L330 224 L148 224 Z" fill="#D97706"/>
+    <path d="M148 224 L330 224 L330 206 L148 206 Z" fill="#FEF3C7"/>
+    <path d="M144 206 L334 206 L326 188 L152 188 Z" fill="#F59E0B"/>
+    <path d="M150 188 L328 188 L328 170 L150 170 Z" fill="#FFFBEB"/>
+    <path d="M146 170 L332 170 L324 152 L154 152 Z" fill="#D97706"/>
+    <path d="M152 152 L326 152 L326 135 L152 135 Z" fill="#FEF3C7"/>
+    <path d="M142 135 L336 135 L322 118 L158 118 Z" fill="#FBBF24"/>
+    <!-- Powdered sugar & strawberry -->
+    <circle cx="240" cy="108" r="18" fill="#E11D48"/>
+    <circle cx="234" cy="102" r="5" fill="#FDA4AF" fill-opacity="0.8"/>
+    <path d="M240 90 C248 80 260 81 264 89 C254 94 246 93 240 90 Z" fill="#10B981"/>
+  
+</svg>

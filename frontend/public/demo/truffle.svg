@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 360" width="480" height="360" fill="none">
+  <defs>
+    <linearGradient id="tb" x1="0" y1="0" x2="480" y2="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1C1018"/>
+      <stop offset="100%" stop-color="#0D080C"/>
+    </linearGradient>
+    <radialGradient id="tg" cx="50%" cy="45%" r="50%">
+      <stop offset="0%" stop-color="#E11D48" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="choc" cx="35%" cy="30%" r="65%">
+      <stop offset="0%" stop-color="#9A5B3C"/>
+      <stop offset="55%" stop-color="#451A03"/>
+      <stop offset="100%" stop-color="#1C0B02"/>
+    </radialGradient>
+  </defs>
+  
+    <rect width="480" height="360" fill="url(#tb)"/>
+    <rect width="480" height="360" fill="url(#tg)"/>
+    <rect x="110" y="216" width="260" height="44" rx="14" fill="#18181B" stroke="#FDE68A" stroke-opacity="0.2" stroke-width="2"/>
+    <circle cx="175" cy="185" r="44" fill="url(#choc)"/>
+    <circle cx="305" cy="185" r="44" fill="url(#choc)"/>
+    <circle cx="240" cy="155" r="48" fill="url(#choc)" stroke="#FDE68A" stroke-opacity="0.22" stroke-width="1.5"/>
+    <path d="M210 140 Q240 124 270 144" stroke="#FDE68A" stroke-opacity="0.5" stroke-width="3" stroke-linecap="round"/>
+    <path d="M150 170 Q175 158 198 174" stroke="#FDE68A" stroke-opacity="0.35" stroke-width="2.5" stroke-linecap="round"/>
+  
+</svg>

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 360" width="480" height="360" fill="none">
+  <defs>
+    <linearGradient id="mb" x1="0" y1="0" x2="480" y2="360" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#291711"/>
+      <stop offset="100%" stop-color="#140C09"/>
+    </linearGradient>
+    <radialGradient id="mg" cx="50%" cy="42%" r="52%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="mcake" x1="140" y1="120" x2="340" y2="270" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D97706"/>
+      <stop offset="100%" stop-color="#78350F"/>
+    </linearGradient>
+  </defs>
+  
+    <rect width="480" height="360" fill="url(#mb)"/>
+    <rect width="480" height="360" fill="url(#mg)"/>
+    <ellipse cx="240" cy="276" rx="145" ry="30" fill="#090707" fill-opacity="0.75"/>
+    <ellipse cx="240" cy="268" rx="135" ry="26" fill="#292524" stroke="#FDE68A" stroke-opacity="0.16" stroke-width="2"/>
+    <path d="M135 148 L135 246 C135 262 182 274 240 274 C298 274 345 262 345 246 L345 148 Z" fill="url(#mcake)"/>
+    <path d="M135 174 C135 190 182 202 240 202 C298 202 345 190 345 174 L345 186 C345 202 298 214 240 214 C182 214 135 202 135 186 Z" fill="#FEF3C7"/>
+    <path d="M135 208 C135 224 182 236 240 236 C298 236 345 224 345 208 L345 220 C345 236 298 248 240 248 C182 248 135 236 135 220 Z" fill="#FEF3C7"/>
+    <ellipse cx="240" cy="148" rx="105" ry="26" fill="#FBBF24"/>
+    <ellipse cx="240" cy="146" rx="92" ry="20" fill="#F59E0B"/>
+    <circle cx="222" cy="136" r="12" fill="#E11D48"/>
+    <circle cx="246" cy="132" r="14" fill="#BE123C"/>
+    <circle cx="266" cy="140" r="10" fill="#FB7185"/>
+    <path d="M245 119 C254 107 268 106 274 114 C264 120 254 121 245 119 Z" fill="#10B981"/>
+  
+</svg>

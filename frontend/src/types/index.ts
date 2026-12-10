@@ -1,0 +1,132 @@
+export type ThemeMode = 'light' | 'dark' | 'auto';
+export type BorderRadius = 'none' | 'sm' | 'md' | 'lg' | 'xl';
+export type LayoutMode = 'grid_2' | 'list_1' | 'banner';
+
+export type SectionKey =
+  | 'hero'
+  | 'announcement'
+  | 'promos'
+  | 'categories'
+  | 'products'
+  | 'footer';
+
+export interface PromoBanner {
+  id: number;
+  image_url?: string;
+  title: string;
+  link_category_id?: number;
+}
+
+export interface ThemeConfig {
+  theme: {
+    mode: ThemeMode;
+    primary_color: string;
+    background_color: string;
+    card_color: string;
+    text_color: string;
+    border_radius: BorderRadius;
+    layout: LayoutMode;
+  };
+  branding: {
+    logo_url?: string;
+    hero_banner_url?: string;
+    promo_banners: PromoBanner[];
+  };
+  texts: {
+    hero_title?: string;
+    hero_subtitle?: string;
+    announcement?: string;
+    add_to_cart_label?: string;
+    checkout_label?: string;
+    footer_note?: string;
+  };
+  sections_order: SectionKey[];
+  /** Ko'rsatilmaydigan bloklar (reja 4.1.4 — blokni yoqib/o'chirish). */
+  sections_hidden?: SectionKey[];
+}
+
+export interface Category {
+  id: number;
+  shop_id: number;
+  name: string;
+  emoji?: string;
+  sort_order: number;
+}
+
+export interface Product {
+  id: number;
+  shop_id: number;
+  category_id: number;
+  name: string;
+  description?: string;
+  price: number;
+  unit?: string;
+  image_url?: string;
+  emoji?: string;
+  is_available: boolean;
+}
+
+export interface Shop {
+  id: number;
+  slug: string;
+  name: string;
+  is_public: boolean;
+  region: string;
+  district: string;
+  category_type: string;
+  channel_id?: string;
+  payment_cash_enabled: boolean;
+  payment_card_enabled?: boolean;
+  payment_card_number?: string;
+  payment_card_holder?: string;
+  work_hours_json?: {
+    enabled: boolean;
+    open: string;
+    close: string;
+    days: number[];
+  };
+  min_prep_hours?: number;
+  theme_config: ThemeConfig;
+}
+
+export interface CartItem {
+  product: Product;
+  quantity: number;
+}
+
+export type PickupType = 'pickup' | 'delivery';
+export type PaymentMethod = 'cash' | 'card';
+export type OrderStatus =
+  | 'new'
+  | 'accepted'
+  | 'preparing'
+  | 'on_the_way'
+  | 'cancelled';
+
+export interface Order {
+  id: number;
+  number: number;
+  shop_id: number;
+  items: CartItem[];
+  total: number;
+  pickup_type: PickupType;
+  address?: string;
+  delivery_time?: string;
+  payment_method: PaymentMethod;
+  customer_name: string;
+  customer_phone: string;
+  note?: string;
+  /** Mijoz ilova qilgan to'lov cheki rasmi (data URL yoki S3 havolasi). */
+  payment_receipt_url?: string;
+  status: OrderStatus;
+  created_at: string;
+}
+
+export interface TelegramUser {
+  id: number;
+  first_name: string;
+  last_name?: string;
+  username?: string;
+  photo_url?: string;
+  language_code?: string;
+}

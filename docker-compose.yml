@@ -1,0 +1,89 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ecotizim}
+      POSTGRES_USER: ${POSTGRES_USER:-ecotizim}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ecotizim_secret}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ecotizim} -d ${POSTGRES_DB:-ecotizim}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    cpus: "1.0"
+    mem_limit: 512m
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --maxmemory 192mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    cpus: "0.5"
+    mem_limit: 256m
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-ecotizim}:${POSTGRES_PASSWORD:-ecotizim_secret}@postgres:5432/${POSTGRES_DB:-ecotizim}
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - media_data:/app/media
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    cpus: "1.0"
+    mem_limit: 768m
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: python -m app.workers.scheduler
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-ecotizim}:${POSTGRES_PASSWORD:-ecotizim_secret}@postgres:5432/${POSTGRES_DB:-ecotizim}
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    cpus: "0.5"
+    mem_limit: 384m
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    cpus: "0.25"
+    mem_limit: 128m
+
+volumes:
+  pg_data:
+  redis_data:
+  media_data:
