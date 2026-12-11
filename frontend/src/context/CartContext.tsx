@@ -16,11 +16,21 @@ function loadCart(): CartItem[] {
   try {
     const raw = localStorage.getItem(CART_KEY);
     if (!raw) return [];
-    const saved = JSON.parse(raw) as { productId: number; quantity: number }[];
+    const saved = JSON.parse(raw) as Array<{
+      product?: Product;
+      productId?: number;
+      quantity: number;
+    }>;
     return saved
-      .map(({ productId, quantity }) => {
-        const product = demoProducts.find((p) => p.id === productId);
-        return product && quantity > 0 ? { product, quantity } : null;
+      .map((entry) => {
+        if (entry.product && typeof entry.product.id === 'number' && entry.quantity > 0) {
+          return { product: entry.product, quantity: entry.quantity };
+        }
+        if (typeof entry.productId === 'number' && entry.quantity > 0) {
+          const product = demoProducts.find((p) => p.id === entry.productId);
+          return product ? { product, quantity: entry.quantity } : null;
+        }
+        return null;
       })
       .filter((x): x is CartItem => x !== null);
   } catch {
@@ -32,7 +42,7 @@ function persistCart(items: CartItem[]): void {
   try {
     localStorage.setItem(
       CART_KEY,
-      JSON.stringify(items.map(({ product, quantity }) => ({ productId: product.id, quantity }))),
+      JSON.stringify(items.map(({ product, quantity }) => ({ product, quantity }))),
     );
   } catch {
     /* jim o'tkazib yuboramiz */

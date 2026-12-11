@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ApiError,
+  createCategoryApi,
   createProductApi,
+  createShopApi,
+  deleteCategoryApi,
   deleteProductApi,
   fetchCustomBotsApi,
+  fetchMyShopsApi,
   fetchStorefront,
   fetchWalletApi,
   registerCustomBotApi,
@@ -14,10 +18,21 @@ import {
   upgradeShopToProApi,
   type CustomBotInfo,
 } from '@/api/client';
-import { ThemeProvider } from '@/context/ThemeContext';
+import { isLightHex, ThemeProvider } from '@/context/ThemeContext';
 import { StorefrontView } from '@/components/storefront/StorefrontView';
-import { demoCategories, demoProducts, demoShop, formatPrice } from '@/data/mock';
-import { loadOrders, loadShop, STORAGE_KEY } from '@/data/shopStore';
+import { defaultTheme, demoShop, formatPrice } from '@/data/mock';
+import {
+  clearShopConfig,
+  getActiveShopSlug,
+  loadLocalCatalog,
+  loadOrders,
+  loadShop,
+  normalizeShop,
+  normalizeThemeConfig,
+  saveLocalCatalog,
+  saveShopConfig,
+  setActiveShopSlug,
+} from '@/data/shopStore';
 import {
   ColorField,
   Field,
@@ -32,6 +47,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronUpIcon,
+  CopyIcon,
   EyeIcon,
   EyeOffIcon,
   PackageIcon,
@@ -40,7 +56,15 @@ import {
   StoreIcon,
   XIcon,
 } from '@/components/ui/icons';
-import type { Category, Product, PromoBanner, SectionKey, Shop, ThemeConfig, ThemeMode } from '@/types';
+import type {
+  Category,
+  Product,
+  PromoBanner,
+  SectionKey,
+  Shop,
+  ThemeConfig,
+  ThemeMode,
+} from '@/types';
 
 const sectionLabels: Record<SectionKey, string> = {
   hero: 'Sarlavha (Hero)',
@@ -50,6 +74,34 @@ const sectionLabels: Record<SectionKey, string> = {
   products: 'Mahsulotlar',
   footer: 'Footer',
 };
+
+const REGION_OPTIONS = [
+  "Farg'ona viloyati",
+  'Namangan viloyati',
+  'Andijon viloyati',
+  'Toshkent shahri',
+  'Toshkent viloyati',
+  'Samarqand viloyati',
+  'Buxoro viloyati',
+  "Qashqadaryo viloyati",
+  'Surxondaryo viloyati',
+  'Xorazm viloyati',
+  'Navoiy viloyati',
+  'Jizzax viloyati',
+  'Sirdaryo viloyati',
+  "Qoraqalpog'iston Respublikasi",
+];
+
+const CATEGORY_TYPE_OPTIONS = [
+  'Tort va pishiriqlar',
+  'Kafe va taomlar',
+  'Kiyim-kechak',
+  'Qurilish mollari',
+  'Oziq-ovqat',
+  'Elektronika',
+  "Gullar va sovg'alar",
+  'Boshqa',
+];
 
 const themePresets: {
   name: string;
@@ -103,65 +155,191 @@ const dayOptions = [
   { value: 7, label: 'Yak' },
 ];
 
+const MAX_PROMOS = 5;
+
 export default function Constructor() {
-  const [shop, setShop] = useState<Shop>(() => loadShop(demoShop.slug) as Shop);
-  const [categories, setCategories] = useState<Category[]>(demoCategories);
-  const [products, setProducts] = useState<Product[]>(demoProducts);
+  const { slug: routeSlug } = useParams<{ slug?: string }>();
+  const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
+
+  const initialSlug = routeSlug || searchParams.get('shop') || getActiveShopSlug();
+  const initialShop = normalizeShop(loadShop(initialSlug) ?? structuredClone(demoShop));
+  const initialCatalog = loadLocalCatalog(initialShop.slug);
+
+  const [shop, setShop] = useState<Shop>(initialShop);
+  const [savedSnapshot, setSavedSnapshot] = useState<string>(() => JSON.stringify(initialShop));
+  const [myShops, setMyShops] = useState<Shop[]>([]);
+  const [onlineLoaded, setOnlineLoaded] = useState(false);
+  const [isOwner, setIsOwner] = useState(true);
+
+  const [categories, setCategories] = useState<Category[]>(initialCatalog.categories);
+  const [products, setProducts] = useState<Product[]>(initialCatalog.products);
   const [effectivePlan, setEffectivePlan] = useState<string>('trial');
+  const [trialEndsAt, setTrialEndsAt] = useState<string | null>(null);
   const [walletBalance, setWalletBalance] = useState<number>(0);
   const [customBots, setCustomBots] = useState<CustomBotInfo[]>([]);
+
   const [botToken, setBotToken] = useState('');
   const [botMsg, setBotMsg] = useState('');
+  const [upgradingPlan, setUpgradingPlan] = useState(false);
+  const [connectingBot, setConnectingBot] = useState(false);
+
+  const [catName, setCatName] = useState('');
+  const [catEmoji, setCatEmoji] = useState('🛍️');
+  const [catSaving, setCatSaving] = useState(false);
+
+  const [editingProductId, setEditingProductId] = useState<number | null>(null);
   const [prodName, setProdName] = useState('');
   const [prodPrice, setProdPrice] = useState('');
   const [prodUnit, setProdUnit] = useState('1 dona');
+  const [prodDesc, setProdDesc] = useState('');
   const [prodImg, setProdImg] = useState('');
-  const [prodCatId, setProdCatId] = useState<number>(demoCategories[0].id);
+  const [prodCatId, setProdCatId] = useState<number | null>(
+    initialCatalog.categories[0]?.id ?? null,
+  );
   const [prodMsg, setProdMsg] = useState('');
+  const [prodSaving, setProdSaving] = useState(false);
+
   const [tab, setTab] = useState<TabKey>('theme');
-  const [savedFlag, setSavedFlag] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [savedFlag, setSavedFlag] = useState<'idle' | 'saved' | 'offline'>('idle');
+  const [saveError, setSaveError] = useState('');
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const [newShopOpen, setNewShopOpen] = useState(false);
+  const [newShopName, setNewShopName] = useState('');
+  const [newShopRegion, setNewShopRegion] = useState(REGION_OPTIONS[0]);
+  const [newShopDistrict, setNewShopDistrict] = useState('');
+  const [newShopCatType, setNewShopCatType] = useState(CATEGORY_TYPE_OPTIONS[0]);
+  const [newShopPublic, setNewShopPublic] = useState(true);
+  const [newShopErr, setNewShopErr] = useState('');
+  const [creatingShop, setCreatingShop] = useState(false);
 
   useEffect(() => {
     let active = true;
-    fetchStorefront(demoShop.slug)
-      .then((res) => {
+    const requestedSlug = routeSlug || searchParams.get('shop') || '';
+
+    async function loadData() {
+      let ownedList: Shop[] = [];
+      let apiReachable = false;
+
+      try {
+        ownedList = await fetchMyShopsApi();
+        apiReachable = true;
+        if (active) setMyShops(ownedList.map(normalizeShop));
+      } catch {
+        /* offline yoki avtorizatsiya yo'q */
+      }
+
+      const targetSlug =
+        requestedSlug ||
+        (ownedList.length > 0
+          ? ownedList.find((s) => s.slug === getActiveShopSlug())?.slug ?? ownedList[0].slug
+          : getActiveShopSlug() || demoShop.slug);
+
+      try {
+        const res = await fetchStorefront(targetSlug);
         if (!active) return;
-        setShop(res.shop);
-        if (res.categories.length > 0) {
-          setCategories(res.categories);
-          setProdCatId(res.categories[0].id);
-        }
+        const norm = normalizeShop(res.shop);
+        setShop(norm);
+        setSavedSnapshot(JSON.stringify(norm));
+        setActiveShopSlug(norm.slug);
+        setCategories(res.categories);
         setProducts(res.products.map((p) => ({ ...p, price: Number(p.price) })));
+        setProdCatId(res.categories[0]?.id ?? null);
         setEffectivePlan(res.effective_plan);
-      })
-      .catch(() => {
-        /* localStorage dan foydalanishda davom etamiz */
-      });
-    fetchWalletApi()
-      .then((w) => {
-        if (active) setWalletBalance(Number(w.balance));
-      })
-      .catch(() => {});
-    fetchCustomBotsApi()
-      .then((bots) => {
-        if (active) setCustomBots(bots);
-      })
-      .catch(() => {});
+        setTrialEndsAt(res.trial_ends_at ?? null);
+        setOnlineLoaded(true);
+        setIsOwner(ownedList.some((s) => s.slug === norm.slug));
+        setSaveError('');
+      } catch {
+        if (!active) return;
+        const local = loadShop(targetSlug) ?? loadShop(demoShop.slug) ?? structuredClone(demoShop);
+        const norm = normalizeShop(local);
+        const cat = loadLocalCatalog(norm.slug);
+        setShop(norm);
+        setSavedSnapshot(JSON.stringify(norm));
+        setCategories(cat.categories);
+        setProducts(cat.products);
+        setProdCatId(cat.categories[0]?.id ?? null);
+        setOnlineLoaded(apiReachable);
+        setIsOwner(!apiReachable || ownedList.some((s) => s.slug === norm.slug));
+      }
+
+      fetchWalletApi()
+        .then((w) => {
+          if (active) setWalletBalance(Number(w.balance));
+        })
+        .catch(() => {});
+      fetchCustomBotsApi()
+        .then((bots) => {
+          if (active) setCustomBots(bots);
+        })
+        .catch(() => {});
+    }
+
+    loadData();
     return () => {
       active = false;
     };
-  }, []);
+  }, [routeSlug, searchParams]);
 
   const theme = shop.theme_config;
+  const isDirty = useMemo(() => JSON.stringify(shop) !== savedSnapshot, [shop, savedSnapshot]);
+  const shopBots = useMemo(
+    () => customBots.filter((b) => b.target_type === 'shop' && b.target_id === shop.id),
+    [customBots, shop.id],
+  );
 
   const patch = {
     theme: (p: Partial<ThemeConfig['theme']>) =>
-      setShop((s) => ({ ...s, theme_config: { ...s.theme_config, theme: { ...s.theme_config.theme, ...p } } })),
+      setShop((s) => ({
+        ...s,
+        theme_config: { ...s.theme_config, theme: { ...s.theme_config.theme, ...p } },
+      })),
     texts: (p: Partial<ThemeConfig['texts']>) =>
-      setShop((s) => ({ ...s, theme_config: { ...s.theme_config, texts: { ...s.theme_config.texts, ...p } } })),
+      setShop((s) => ({
+        ...s,
+        theme_config: { ...s.theme_config, texts: { ...s.theme_config.texts, ...p } },
+      })),
     branding: (p: Partial<ThemeConfig['branding']>) =>
-      setShop((s) => ({ ...s, theme_config: { ...s.theme_config, branding: { ...s.theme_config.branding, ...p } } })),
+      setShop((s) => ({
+        ...s,
+        theme_config: { ...s.theme_config, branding: { ...s.theme_config.branding, ...p } },
+      })),
     shop: (p: Partial<Shop>) => setShop((s) => ({ ...s, ...p })),
+  };
+
+  const handleModeChange = (mode: ThemeMode) => {
+    const bgIsLight = isLightHex(theme.theme.background_color);
+    if (mode === 'light' && !bgIsLight) {
+      patch.theme({
+        mode: 'light',
+        background_color: '#F8FAFC',
+        card_color: '#FFFFFF',
+        text_color: '#0F172A',
+      });
+    } else if (mode === 'dark' && bgIsLight) {
+      patch.theme({
+        mode: 'dark',
+        background_color: '#0B0F17',
+        card_color: '#151B28',
+        text_color: '#F8FAFC',
+      });
+    } else {
+      patch.theme({ mode });
+    }
+  };
+
+  const handleBackgroundColorChange = (background_color: string) => {
+    if (theme.theme.mode !== 'auto' && /^#[0-9A-Fa-f]{6}$/.test(background_color)) {
+      patch.theme({
+        background_color,
+        mode: isLightHex(background_color) ? 'light' : 'dark',
+      });
+    } else {
+      patch.theme({ background_color });
+    }
   };
 
   const moveSection = (index: number, dir: -1 | 1) => {
@@ -196,76 +374,295 @@ export default function Constructor() {
     });
   };
 
-  const newOrdersCount = loadOrders().filter((o) => o.status === 'new').length;
+  const newOrdersCount = loadOrders(shop.slug).filter((o) => o.status === 'new').length;
 
   const patchPromo = (id: number, p: Partial<PromoBanner>) =>
     patch.branding({
       promo_banners: theme.branding.promo_banners.map((b) => (b.id === id ? { ...b, ...p } : b)),
     });
 
-  const addPromo = () =>
+  const addPromo = () => {
+    if (theme.branding.promo_banners.length >= MAX_PROMOS) return;
     patch.branding({
       promo_banners: [
         ...theme.branding.promo_banners,
         { id: Date.now(), title: 'Yangi aksiya' },
       ],
     });
+  };
 
   const removePromo = (id: number) =>
     patch.branding({
       promo_banners: theme.branding.promo_banners.filter((b) => b.id !== id),
     });
 
+  const validateShopBeforeSave = (): string | null => {
+    if (shop.name.trim().length < 2) return "Do'kon nomi kamida 2 ta belgidan iborat bo'lishi kerak";
+    if (shop.region.trim().length < 2) return 'Viloyatni tanlang';
+    if (shop.district.trim().length < 2) return 'Shahar yoki tumanni kiriting';
+    if (shop.category_type.trim().length < 2) return 'Sohani tanlang';
+    if (!shop.payment_cash_enabled && !shop.payment_card_enabled) {
+      return "Kamida bitta to'lov usuli (Naqd yoki Karta) yoqilgan bo'lishi kerak";
+    }
+    if (shop.payment_card_enabled) {
+      const digits = (shop.payment_card_number ?? '').replace(/\s+/g, '');
+      if (digits.length < 12) {
+        return "Kartaga o'tkazma yoqilganda to'liq karta raqamini kiriting";
+      }
+    }
+    if (shop.work_hours_json?.enabled) {
+      if (!shop.work_hours_json.open || !shop.work_hours_json.close) {
+        return 'Ochilish va yopilish vaqtini kiriting';
+      }
+      if (!shop.work_hours_json.days || shop.work_hours_json.days.length === 0) {
+        return 'Ish kunlaridan kamida bittasini tanlang';
+      }
+    }
+    return null;
+  };
+
   const handleSave = async () => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(shop));
-    } catch {
-      /* ignore localStorage quota */
+    setSaveError('');
+    const validationErr = validateShopBeforeSave();
+    if (validationErr) {
+      setSaveError(validationErr);
+      return;
     }
+
+    const normalizedTheme = normalizeThemeConfig(shop.theme_config);
+    const preparedShop: Shop = {
+      ...shop,
+      name: shop.name.trim(),
+      region: shop.region.trim(),
+      district: shop.district.trim(),
+      category_type: shop.category_type.trim(),
+      channel_id: shop.channel_id?.trim() || null,
+      payment_card_number: shop.payment_card_number?.trim() || null,
+      payment_card_holder: shop.payment_card_holder?.trim() || null,
+      theme_config: normalizedTheme,
+    };
+
+    setSaving(true);
+    saveShopConfig(preparedShop);
+    setActiveShopSlug(preparedShop.slug);
+
     try {
-      await saveShopThemeApi(shop.slug, shop.theme_config);
-      await updateShopApi(shop.slug, {
-        name: shop.name,
-        is_public: shop.is_public,
-        region: shop.region,
-        district: shop.district,
-        category_type: shop.category_type,
-        channel_id: shop.channel_id,
-        payment_cash_enabled: shop.payment_cash_enabled,
-        payment_card_enabled: shop.payment_card_enabled,
-        payment_card_number: shop.payment_card_number,
-        payment_card_holder: shop.payment_card_holder,
-        work_hours_json: shop.work_hours_json,
-        min_prep_hours: shop.min_prep_hours,
+      await saveShopThemeApi(preparedShop.slug, normalizedTheme);
+      const updated = await updateShopApi(preparedShop.slug, {
+        name: preparedShop.name,
+        is_public: preparedShop.is_public,
+        region: preparedShop.region,
+        district: preparedShop.district,
+        category_type: preparedShop.category_type,
+        channel_id: preparedShop.channel_id,
+        payment_cash_enabled: preparedShop.payment_cash_enabled,
+        payment_card_enabled: Boolean(preparedShop.payment_card_enabled),
+        payment_card_number: preparedShop.payment_card_number,
+        payment_card_holder: preparedShop.payment_card_holder,
+        work_hours_json: preparedShop.work_hours_json,
+        min_prep_hours: preparedShop.min_prep_hours ?? 0,
       });
-    } catch {
-      /* Offline demo rejimda faqat localStorage ga saqlanadi */
+      const normUpdated = normalizeShop(updated);
+      setShop(normUpdated);
+      setSavedSnapshot(JSON.stringify(normUpdated));
+      saveShopConfig(normUpdated);
+      setMyShops((prev) => prev.map((s) => (s.slug === normUpdated.slug ? normUpdated : s)));
+      setSavedFlag('saved');
+      setTimeout(() => setSavedFlag('idle'), 2200);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setSaveError(err.message);
+      } else {
+        setShop(preparedShop);
+        setSavedSnapshot(JSON.stringify(preparedShop));
+        setSavedFlag('offline');
+        setTimeout(() => setSavedFlag('idle'), 2400);
+      }
+    } finally {
+      setSaving(false);
     }
-    setSavedFlag(true);
-    setTimeout(() => setSavedFlag(false), 2000);
   };
 
   const handleReset = () => {
-    localStorage.removeItem(STORAGE_KEY);
-    setShop(structuredClone(demoShop));
+    clearShopConfig(shop.slug);
+    const resetTheme = normalizeThemeConfig({
+      ...structuredClone(defaultTheme),
+      texts: {
+        ...structuredClone(defaultTheme.texts),
+        hero_title: shop.name,
+      },
+    });
+    setShop((s) => ({ ...s, theme_config: resetTheme }));
+    setSaveError('');
   };
 
-  const handleAddProduct = async () => {
-    if (!prodName.trim() || !Number(prodPrice)) return;
+  const handleAddCategory = async () => {
+    const cleanName = catName.trim();
+    if (!cleanName || catSaving) return;
     setProdMsg('');
+    setCatSaving(true);
+    try {
+      const created = await createCategoryApi(shop.slug, {
+        name: cleanName,
+        emoji: catEmoji.trim() || undefined,
+        sort_order: categories.length + 1,
+      });
+      const nextCats = [...categories, created];
+      setCategories(nextCats);
+      saveLocalCatalog(shop.slug, nextCats, products);
+      setProdCatId((prev) => prev ?? created.id);
+      setCatName('');
+    } catch (e) {
+      if (e instanceof ApiError) {
+        setProdMsg(e.message);
+      } else {
+        const localCat: Category = {
+          id: Date.now(),
+          shop_id: shop.id,
+          name: cleanName,
+          emoji: catEmoji.trim() || undefined,
+          sort_order: categories.length + 1,
+        };
+        const nextCats = [...categories, localCat];
+        setCategories(nextCats);
+        saveLocalCatalog(shop.slug, nextCats, products);
+        setProdCatId((prev) => prev ?? localCat.id);
+        setCatName('');
+      }
+    } finally {
+      setCatSaving(false);
+    }
+  };
+
+  const handleDeleteCategory = async (categoryId: number) => {
+    setProdMsg('');
+    const prevCats = categories;
+    const prevProds = products;
+    const nextCats = categories.filter((c) => c.id !== categoryId);
+    const nextProds = products.map((p) =>
+      p.category_id === categoryId ? { ...p, category_id: null } : p,
+    );
+    setCategories(nextCats);
+    setProducts(nextProds);
+    if (prodCatId === categoryId) {
+      setProdCatId(nextCats[0]?.id ?? null);
+    }
+    patch.branding({
+      promo_banners: theme.branding.promo_banners.map((b) =>
+        b.link_category_id === categoryId ? { ...b, link_category_id: undefined } : b,
+      ),
+    });
+
+    try {
+      await deleteCategoryApi(shop.slug, categoryId);
+      saveLocalCatalog(shop.slug, nextCats, nextProds);
+    } catch (e) {
+      if (e instanceof ApiError) {
+        setCategories(prevCats);
+        setProducts(prevProds);
+        setProdMsg(e.message);
+      } else {
+        saveLocalCatalog(shop.slug, nextCats, nextProds);
+      }
+    }
+  };
+
+  const resetProductForm = () => {
+    setEditingProductId(null);
+    setProdName('');
+    setProdPrice('');
+    setProdUnit('1 dona');
+    setProdDesc('');
+    setProdImg('');
+  };
+
+  const startEditProduct = (p: Product) => {
+    setProdMsg('');
+    setEditingProductId(p.id);
+    setProdName(p.name);
+    setProdPrice(String(p.price));
+    setProdUnit(p.unit ?? '');
+    setProdDesc(p.description ?? '');
+    setProdImg(p.image_url ?? '');
+    setProdCatId(p.category_id ?? null);
+  };
+
+  const handleSaveProduct = async () => {
+    const cleanName = prodName.trim();
+    const numericPrice = Number(prodPrice);
+    if (!cleanName) {
+      setProdMsg('Mahsulot nomini kiriting');
+      return;
+    }
+    if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
+      setProdMsg("Mahsulot narxi 0 dan katta bo'lishi kerak");
+      return;
+    }
+    if (prodSaving) return;
+
+    setProdMsg('');
+    setProdSaving(true);
+    const validCatId =
+      prodCatId !== null && categories.some((c) => c.id === prodCatId) ? prodCatId : null;
+
+    if (editingProductId !== null) {
+      const payload = {
+        category_id: validCatId,
+        name: cleanName,
+        description: prodDesc.trim() || null,
+        price: numericPrice,
+        unit: prodUnit.trim() || null,
+        image_url: prodImg || null,
+      };
+      try {
+        const updated = await updateProductApi(shop.slug, editingProductId, payload);
+        const nextProds = products.map((p) =>
+          p.id === editingProductId ? { ...updated, price: Number(updated.price) } : p,
+        );
+        setProducts(nextProds);
+        saveLocalCatalog(shop.slug, categories, nextProds);
+        resetProductForm();
+      } catch (e) {
+        if (e instanceof ApiError) {
+          setProdMsg(e.message);
+        } else {
+          const nextProds = products.map((p) =>
+            p.id === editingProductId
+              ? {
+                  ...p,
+                  category_id: validCatId,
+                  name: cleanName,
+                  description: prodDesc.trim() || undefined,
+                  price: numericPrice,
+                  unit: prodUnit.trim() || undefined,
+                  image_url: prodImg || undefined,
+                }
+              : p,
+          );
+          setProducts(nextProds);
+          saveLocalCatalog(shop.slug, categories, nextProds);
+          resetProductForm();
+        }
+      } finally {
+        setProdSaving(false);
+      }
+      return;
+    }
+
     try {
       const created = await createProductApi(shop.slug, {
-        category_id: prodCatId,
-        name: prodName.trim(),
-        price: Number(prodPrice),
+        category_id: validCatId,
+        name: cleanName,
+        description: prodDesc.trim() || undefined,
+        price: numericPrice,
         unit: prodUnit.trim() || undefined,
         image_url: prodImg || undefined,
         is_available: true,
       });
-      setProducts((prev) => [...prev, { ...created, price: Number(created.price) }]);
-      setProdName('');
-      setProdPrice('');
-      setProdImg('');
+      const nextProds = [...products, { ...created, price: Number(created.price) }];
+      setProducts(nextProds);
+      saveLocalCatalog(shop.slug, categories, nextProds);
+      resetProductForm();
     } catch (e) {
       if (e instanceof ApiError) {
         setProdMsg(e.message);
@@ -273,43 +670,67 @@ export default function Constructor() {
         const localProd: Product = {
           id: Date.now(),
           shop_id: shop.id,
-          category_id: prodCatId,
-          name: prodName.trim(),
-          price: Number(prodPrice),
+          category_id: validCatId,
+          name: cleanName,
+          description: prodDesc.trim() || undefined,
+          price: numericPrice,
           unit: prodUnit.trim() || undefined,
           image_url: prodImg || undefined,
           emoji: '🛍️',
           is_available: true,
         };
-        setProducts((prev) => [...prev, localProd]);
-        setProdName('');
-        setProdPrice('');
-        setProdImg('');
+        const nextProds = [...products, localProd];
+        setProducts(nextProds);
+        saveLocalCatalog(shop.slug, categories, nextProds);
+        resetProductForm();
       }
+    } finally {
+      setProdSaving(false);
     }
   };
 
   const handleToggleProductAvail = async (p: Product) => {
+    setProdMsg('');
     const next = !p.is_available;
-    setProducts((prev) => prev.map((x) => (x.id === p.id ? { ...x, is_available: next } : x)));
+    const prevProds = products;
+    const nextProds = products.map((x) => (x.id === p.id ? { ...x, is_available: next } : x));
+    setProducts(nextProds);
     try {
       await updateProductApi(shop.slug, p.id, { is_available: next });
-    } catch {
-      /* offline demo */
+      saveLocalCatalog(shop.slug, categories, nextProds);
+    } catch (e) {
+      if (e instanceof ApiError) {
+        setProducts(prevProds);
+        setProdMsg(e.message);
+      } else {
+        saveLocalCatalog(shop.slug, categories, nextProds);
+      }
     }
   };
 
   const handleDeleteProduct = async (id: number) => {
-    setProducts((prev) => prev.filter((x) => x.id !== id));
+    setProdMsg('');
+    const prevProds = products;
+    const nextProds = products.filter((x) => x.id !== id);
+    setProducts(nextProds);
+    if (editingProductId === id) resetProductForm();
     try {
       await deleteProductApi(shop.slug, id);
-    } catch {
-      /* offline demo */
+      saveLocalCatalog(shop.slug, categories, nextProds);
+    } catch (e) {
+      if (e instanceof ApiError) {
+        setProducts(prevProds);
+        setProdMsg(e.message);
+      } else {
+        saveLocalCatalog(shop.slug, categories, nextProds);
+      }
     }
   };
 
   const handleUpgradePro = async () => {
+    if (upgradingPlan) return;
     setBotMsg('');
+    setUpgradingPlan(true);
     try {
       const sub = await upgradeShopToProApi(shop.id);
       setEffectivePlan(sub.plan);
@@ -318,12 +739,15 @@ export default function Constructor() {
       setBotMsg('✅ PRO tarif 30 kunga faollashtirildi!');
     } catch (e) {
       setBotMsg(e instanceof Error ? e.message : 'Tarifni yangilashda xatolik');
+    } finally {
+      setUpgradingPlan(false);
     }
   };
 
   const handleConnectBot = async () => {
-    if (!botToken.trim()) return;
+    if (!botToken.trim() || connectingBot) return;
     setBotMsg('');
+    setConnectingBot(true);
     try {
       const bot = await registerCustomBotApi({
         token: botToken.trim(),
@@ -335,6 +759,50 @@ export default function Constructor() {
       setBotMsg(`✅ @${bot.bot_username} shaxsiy boti webhookka ulandi!`);
     } catch (e) {
       setBotMsg(e instanceof Error ? e.message : 'Botni ulashda xatolik');
+    } finally {
+      setConnectingBot(false);
+    }
+  };
+
+  const handleCreateShop = async () => {
+    setNewShopErr('');
+    if (newShopName.trim().length < 2) {
+      setNewShopErr("Do'kon nomi kamida 2 ta belgidan iborat bo'lsin");
+      return;
+    }
+    if (newShopDistrict.trim().length < 2) {
+      setNewShopErr('Shahar yoki tumanni kiriting');
+      return;
+    }
+    setCreatingShop(true);
+    try {
+      const created = await createShopApi({
+        name: newShopName.trim(),
+        region: newShopRegion,
+        district: newShopDistrict.trim(),
+        category_type: newShopCatType,
+        is_public: newShopPublic,
+      });
+      setNewShopOpen(false);
+      setNewShopName('');
+      setNewShopDistrict('');
+      setActiveShopSlug(created.slug);
+      navigate(`/constructor/${created.slug}`);
+    } catch (e) {
+      setNewShopErr(e instanceof Error ? e.message : "Do'kon yaratishda xatolik");
+    } finally {
+      setCreatingShop(false);
+    }
+  };
+
+  const handleCopyShopLink = async () => {
+    const url = `${window.location.origin}/shop/${shop.slug}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 1800);
+    } catch {
+      /* ignore */
     }
   };
 
@@ -344,31 +812,62 @@ export default function Constructor() {
     <div className="min-h-screen bg-[#09090B] text-zinc-100 lg:flex lg:h-screen lg:flex-col lg:overflow-hidden">
       <header className="sticky top-0 z-30 shrink-0 border-b border-white/10 bg-[#09090B]/90 backdrop-blur-xl">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
-          <div className="flex min-w-0 items-center gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
             <Link
-              to={`/shop/${demoShop.slug}`}
+              to={`/shop/${shop.slug}`}
               className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/10 bg-zinc-900 text-zinc-300 transition hover:border-white/20 hover:text-white"
               aria-label="Do'konga qaytish"
             >
               <ArrowLeftIcon className="text-sm" />
             </Link>
             <div className="min-w-0">
-              <h1 className="truncate text-sm font-extrabold tracking-tight sm:text-base">
-                Do'kon konstruktori
-              </h1>
-              <p className="truncate text-[11px] text-zinc-500">{shop.name}</p>
+              <div className="flex items-center gap-2">
+                <h1 className="truncate text-sm font-extrabold tracking-tight sm:text-base">
+                  Do'kon konstruktori
+                </h1>
+                {myShops.length > 1 && (
+                  <select
+                    value={shop.slug}
+                    onChange={(e) => {
+                      setActiveShopSlug(e.target.value);
+                      navigate(`/constructor/${e.target.value}`);
+                    }}
+                    className="hidden rounded-lg border border-white/10 bg-zinc-900 px-2 py-1 text-xs font-semibold text-zinc-200 outline-none focus:border-indigo-400 sm:block"
+                    aria-label="Do'konni tanlash"
+                  >
+                    {myShops.map((s) => (
+                      <option key={s.slug} value={s.slug}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              <p className="truncate text-[11px] text-zinc-500">
+                {shop.name} · /{shop.slug}
+              </p>
             </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setNewShopErr('');
+                setNewShopOpen(true);
+              }}
+              className="hidden items-center gap-1 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-200 transition hover:border-indigo-400/50 hover:text-white md:inline-flex"
+            >
+              <PlusIcon className="text-xs text-indigo-400" /> Yangi do'kon
+            </button>
             <Link
               to="/catalog"
-              className="hidden items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-white/20 hover:text-white md:inline-flex"
+              className="hidden items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-white/20 hover:text-white lg:inline-flex"
             >
               Katalog
             </Link>
             <Link
-              to="/orders"
+              to={`/orders/${shop.slug}`}
               className="relative inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-white/20 hover:text-white"
             >
               <PackageIcon className="text-sm text-indigo-400" />
@@ -380,29 +879,43 @@ export default function Constructor() {
               )}
             </Link>
             <Link
-              to={`/shop/${demoShop.slug}`}
+              to={`/shop/${shop.slug}`}
               className="hidden items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-white/20 hover:text-white sm:inline-flex"
             >
-              <EyeIcon className="text-sm" /> Vitrini ochish
+              <EyeIcon className="text-sm" /> Vitrin
             </Link>
             <button
+              type="button"
               onClick={handleReset}
               className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-400 transition hover:border-white/20 hover:text-white"
-              title="Asl holatiga qaytarish"
+              title="Dizaynni asl holatiga qaytarish"
             >
               <RotateCcwIcon className="text-xs" />
               <span className="hidden md:inline">Tiklash</span>
             </button>
             <button
+              type="button"
+              disabled={saving}
               onClick={handleSave}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white transition ${
-                savedFlag
+              className={`relative inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white transition disabled:opacity-60 ${
+                savedFlag === 'saved'
                   ? 'bg-emerald-500 shadow-[0_6px_20px_-4px_rgba(16,185,129,0.5)]'
+                  : savedFlag === 'offline'
+                  ? 'bg-amber-500 shadow-[0_6px_20px_-4px_rgba(245,158,11,0.5)]'
                   : 'bg-indigo-500 shadow-[0_6px_20px_-4px_rgba(99,102,241,0.5)] hover:bg-indigo-400'
               }`}
             >
-              {savedFlag && <CheckIcon className="text-xs" />}
-              {savedFlag ? 'Saqlandi' : 'Saqlash'}
+              {savedFlag !== 'idle' && <CheckIcon className="text-xs" />}
+              {saving
+                ? 'Saqlanmoqda...'
+                : savedFlag === 'saved'
+                ? 'Saqlandi'
+                : savedFlag === 'offline'
+                ? 'Offline saqlandi'
+                : 'Saqlash'}
+              {isDirty && savedFlag === 'idle' && !saving && (
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-300" title="Saqlanmagan o'zgarishlar" />
+              )}
             </button>
           </div>
         </div>
@@ -411,10 +924,73 @@ export default function Constructor() {
       <main className="mx-auto grid w-full max-w-6xl flex-1 gap-6 px-4 py-5 lg:min-h-0 lg:grid-cols-[1fr_390px]">
         {/* Boshqaruv paneli */}
         <div className="order-2 flex min-h-0 flex-col lg:order-1">
+          {myShops.length > 0 && (
+            <div className="mb-3 flex items-center gap-2 md:hidden">
+              <select
+                value={shop.slug}
+                onChange={(e) => {
+                  setActiveShopSlug(e.target.value);
+                  navigate(`/constructor/${e.target.value}`);
+                }}
+                className="flex-1 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-200 outline-none focus:border-indigo-400"
+                aria-label="Do'konni tanlash"
+              >
+                {myShops.map((s) => (
+                  <option key={s.slug} value={s.slug}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewShopErr('');
+                  setNewShopOpen(true);
+                }}
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-200 hover:border-indigo-400/50"
+              >
+                <PlusIcon className="text-xs text-indigo-400" /> Yangi
+              </button>
+            </div>
+          )}
+
+          {onlineLoaded && !isOwner && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+              <span>
+                Siz hozir namuna do'konni ko'ryapsiz (egasi emassiz). O'z do'koningizni ochib tahrirlashingiz mumkin.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewShopErr('');
+                  setNewShopOpen(true);
+                }}
+                className="inline-flex items-center gap-1 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-zinc-950 hover:bg-amber-400"
+              >
+                <PlusIcon className="text-xs" /> O'z do'konimni ochish
+              </button>
+            </div>
+          )}
+
+          {saveError && (
+            <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+              <span>{saveError}</span>
+              <button
+                type="button"
+                onClick={() => setSaveError('')}
+                className="text-rose-300 hover:text-white"
+                aria-label="Yopish"
+              >
+                <XIcon className="text-xs" />
+              </button>
+            </div>
+          )}
+
           <div className="no-scrollbar mb-4 flex shrink-0 gap-1 overflow-x-auto rounded-2xl border border-white/10 bg-zinc-900/90 p-1">
             {tabs.map((t) => (
               <button
                 key={t.key}
+                type="button"
                 onClick={() => setTab(t.key)}
                 className={`flex-1 shrink-0 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                   tab === t.key
@@ -439,6 +1015,7 @@ export default function Constructor() {
                       return (
                         <button
                           key={p.name}
+                          type="button"
                           onClick={() =>
                             patch.theme({
                               mode: p.mode,
@@ -493,7 +1070,7 @@ export default function Constructor() {
                       { value: 'dark', label: 'Tungi' },
                       { value: 'auto', label: 'Avto' },
                     ]}
-                    onChange={(mode) => patch.theme({ mode })}
+                    onChange={handleModeChange}
                   />
 
                   <SegmentedControl
@@ -519,7 +1096,7 @@ export default function Constructor() {
                   <ColorField
                     label="Fon"
                     value={theme.theme.background_color}
-                    onChange={(background_color) => patch.theme({ background_color })}
+                    onChange={handleBackgroundColorChange}
                   />
                   <ColorField
                     label="Karta foni"
@@ -555,13 +1132,15 @@ export default function Constructor() {
                     label="Logo"
                     rounded
                     value={theme.branding.logo_url ?? ''}
-                    onChange={(logo_url) => patch.branding({ logo_url })}
+                    onChange={(logo_url) => patch.branding({ logo_url: logo_url || undefined })}
                     hint="Kvadrat rasm (512×512)"
                   />
                   <ImageUpload
                     label="Hero banner"
                     value={theme.branding.hero_banner_url ?? ''}
-                    onChange={(hero_banner_url) => patch.branding({ hero_banner_url })}
+                    onChange={(hero_banner_url) =>
+                      patch.branding({ hero_banner_url: hero_banner_url || undefined })
+                    }
                     hint="Keng muqova (1200×620). Bo'sh bo'lsa gradient ko'rinadi"
                   />
                 </div>
@@ -569,11 +1148,13 @@ export default function Constructor() {
                 <div className="space-y-3 border-t border-white/10 pt-4">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                      Aksiya bannerlari
+                      Aksiya bannerlari ({theme.branding.promo_banners.length}/{MAX_PROMOS})
                     </span>
                     <button
+                      type="button"
+                      disabled={theme.branding.promo_banners.length >= MAX_PROMOS}
                       onClick={addPromo}
-                      className="inline-flex items-center gap-1 rounded-xl bg-indigo-500 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-indigo-400"
+                      className="inline-flex items-center gap-1 rounded-xl bg-indigo-500 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-indigo-400 disabled:opacity-40"
                     >
                       <PlusIcon className="text-xs" /> Qo'shish
                     </button>
@@ -605,8 +1186,9 @@ export default function Constructor() {
                               className="w-full rounded-xl border border-white/10 bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-100 outline-none focus:border-indigo-400"
                             >
                               <option value="">— Havolasiz —</option>
-                              {demoCategories.map((c) => (
+                              {categories.map((c) => (
                                 <option key={c.id} value={c.id}>
+                                  {c.emoji ? `${c.emoji} ` : ''}
                                   {c.name}
                                 </option>
                               ))}
@@ -614,6 +1196,7 @@ export default function Constructor() {
                           </Field>
                         </div>
                         <button
+                          type="button"
                           onClick={() => removePromo(b.id)}
                           className="mt-6 grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-white/10 text-zinc-400 transition hover:border-rose-500/50 hover:text-rose-400"
                           aria-label="O'chirish"
@@ -624,7 +1207,9 @@ export default function Constructor() {
                       <ImageUpload
                         label="Banner rasmi (ixtiyoriy)"
                         value={b.image_url ?? ''}
-                        onChange={(image_url) => patchPromo(b.id, { image_url })}
+                        onChange={(image_url) =>
+                          patchPromo(b.id, { image_url: image_url || undefined })
+                        }
                       />
                     </div>
                   ))}
@@ -638,7 +1223,7 @@ export default function Constructor() {
                   label="Hero sarlavha"
                   value={theme.texts.hero_title ?? ''}
                   onChange={(hero_title) => patch.texts({ hero_title })}
-                  placeholder="Do'kon nomi"
+                  placeholder={shop.name}
                 />
                 <TextAreaField
                   label="Hero tagmatn"
@@ -693,6 +1278,7 @@ export default function Constructor() {
                         <span className="flex-1 text-sm font-semibold">{sectionLabels[key]}</span>
                         <div className="flex gap-1">
                           <button
+                            type="button"
                             onClick={() => toggleSection(key)}
                             className={`grid h-8 w-8 place-items-center rounded-lg border border-white/10 transition ${
                               isHidden
@@ -705,6 +1291,7 @@ export default function Constructor() {
                             {isHidden ? <EyeOffIcon className="text-sm" /> : <EyeIcon className="text-sm" />}
                           </button>
                           <button
+                            type="button"
                             onClick={() => moveSection(i, -1)}
                             disabled={i === 0}
                             className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 text-zinc-300 transition hover:bg-white/5 disabled:opacity-25"
@@ -713,6 +1300,7 @@ export default function Constructor() {
                             <ChevronUpIcon className="text-sm" />
                           </button>
                           <button
+                            type="button"
                             onClick={() => moveSection(i, 1)}
                             disabled={i === theme.sections_order.length - 1}
                             className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 text-zinc-300 transition hover:bg-white/5 disabled:opacity-25"
@@ -730,16 +1318,82 @@ export default function Constructor() {
 
             {tab === 'shop' && (
               <>
+                <div className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/40 p-4">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                    Asosiy ma'lumotlar
+                  </p>
+                  <TextField
+                    label="Do'kon nomi"
+                    value={shop.name}
+                    onChange={(name) => patch.shop({ name })}
+                    placeholder="Masalan: Madina Tortlari"
+                  />
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label="Viloyat">
+                      <select
+                        value={shop.region}
+                        onChange={(e) => patch.shop({ region: e.target.value })}
+                        className="w-full rounded-xl border border-white/10 bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-100 outline-none focus:border-indigo-400"
+                      >
+                        {!REGION_OPTIONS.includes(shop.region) && (
+                          <option value={shop.region}>{shop.region}</option>
+                        )}
+                        {REGION_OPTIONS.map((r) => (
+                          <option key={r} value={r}>
+                            {r}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <TextField
+                      label="Shahar / Tuman"
+                      value={shop.district}
+                      onChange={(district) => patch.shop({ district })}
+                      placeholder="Masalan: Farg'ona shahri"
+                    />
+                  </div>
+                  <Field label="Soha">
+                    <select
+                      value={shop.category_type}
+                      onChange={(e) => patch.shop({ category_type: e.target.value })}
+                      className="w-full rounded-xl border border-white/10 bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-100 outline-none focus:border-indigo-400"
+                    >
+                      {!CATEGORY_TYPE_OPTIONS.includes(shop.category_type) && (
+                        <option value={shop.category_type}>{shop.category_type}</option>
+                      )}
+                      {CATEGORY_TYPE_OPTIONS.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
+
                 <Toggle
                   label="Naqd pul"
                   checked={shop.payment_cash_enabled}
-                  onChange={(payment_cash_enabled) => patch.shop({ payment_cash_enabled })}
+                  onChange={(nextCash) => {
+                    if (!nextCash && !shop.payment_card_enabled) {
+                      setSaveError("Kamida bitta to'lov usuli yoqilgan bo'lishi kerak");
+                      return;
+                    }
+                    setSaveError('');
+                    patch.shop({ payment_cash_enabled: nextCash });
+                  }}
                   hint="Buyurtmani qabul qilganda naqd to'lash"
                 />
                 <Toggle
                   label="Kartaga o'tkazma"
                   checked={Boolean(shop.payment_card_enabled)}
-                  onChange={(payment_card_enabled) => patch.shop({ payment_card_enabled })}
+                  onChange={(nextCard) => {
+                    if (!nextCard && !shop.payment_cash_enabled) {
+                      setSaveError("Kamida bitta to'lov usuli yoqilgan bo'lishi kerak");
+                      return;
+                    }
+                    setSaveError('');
+                    patch.shop({ payment_card_enabled: nextCard });
+                  }}
                   hint="Mijoz karta raqamini ko'rib, o'zi o'tkazadi"
                 />
                 {shop.payment_card_enabled && (
@@ -762,8 +1416,11 @@ export default function Constructor() {
                   <input
                     type="number"
                     min={0}
+                    max={720}
                     value={shop.min_prep_hours ?? 0}
-                    onChange={(e) => patch.shop({ min_prep_hours: Math.max(0, Number(e.target.value) || 0) })}
+                    onChange={(e) =>
+                      patch.shop({ min_prep_hours: Math.min(720, Math.max(0, Number(e.target.value) || 0)) })
+                    }
                     className="w-full rounded-xl border border-white/10 bg-zinc-950/70 px-3.5 py-2.5 text-sm text-zinc-100 outline-none focus:border-indigo-400"
                   />
                 </Field>
@@ -778,7 +1435,10 @@ export default function Constructor() {
                           enabled,
                           open: shop.work_hours_json?.open ?? '09:00',
                           close: shop.work_hours_json?.close ?? '20:00',
-                          days: shop.work_hours_json?.days ?? [1, 2, 3, 4, 5, 6, 7],
+                          days:
+                            shop.work_hours_json?.days && shop.work_hours_json.days.length > 0
+                              ? shop.work_hours_json.days
+                              : [1, 2, 3, 4, 5, 6, 7],
                         },
                       })
                     }
@@ -852,15 +1512,89 @@ export default function Constructor() {
                 </div>
 
                 {prodMsg && (
-                  <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
-                    {prodMsg}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+                    <span>{prodMsg}</span>
+                    {prodMsg.toLowerCase().includes('pro') && (
+                      <button
+                        type="button"
+                        onClick={() => setTab('bot')}
+                        className="rounded-lg bg-indigo-500 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-indigo-400"
+                      >
+                        PRO ga o'tish
+                      </button>
+                    )}
                   </div>
                 )}
 
+                {/* Kategoriyalar boshqaruvi */}
                 <div className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/50 p-3.5">
                   <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    Yangi mahsulot qo'shish
+                    Kategoriyalar ({categories.length})
                   </p>
+                  {categories.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {categories.map((c) => (
+                        <span
+                          key={c.id}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-zinc-900 px-3 py-1 text-xs font-semibold text-zinc-200"
+                        >
+                          <span>
+                            {c.emoji ? `${c.emoji} ` : ''}
+                            {c.name}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCategory(c.id)}
+                            className="text-zinc-400 transition hover:text-rose-400"
+                            aria-label={`${c.name} kategoriyasini o'chirish`}
+                          >
+                            <XIcon className="text-[11px]" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <input
+                      value={catEmoji}
+                      onChange={(e) => setCatEmoji(e.target.value)}
+                      placeholder="🎂"
+                      maxLength={4}
+                      className="w-12 rounded-xl border border-white/10 bg-zinc-900 px-2 py-2 text-center text-xs text-white outline-none focus:border-indigo-400"
+                    />
+                    <input
+                      value={catName}
+                      onChange={(e) => setCatName(e.target.value)}
+                      placeholder="Yangi kategoriya nomi"
+                      className="flex-1 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
+                    />
+                    <button
+                      type="button"
+                      disabled={!catName.trim() || catSaving}
+                      onClick={handleAddCategory}
+                      className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-zinc-800 px-3 py-2 text-xs font-bold text-white transition hover:bg-zinc-700 disabled:opacity-40"
+                    >
+                      <PlusIcon className="text-xs" /> Qo'shish
+                    </button>
+                  </div>
+                </div>
+
+                {/* Mahsulot qo'shish / tahrirlash */}
+                <div className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/50 p-3.5">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                      {editingProductId !== null ? 'Mahsulotni tahrirlash' : "Yangi mahsulot qo'shish"}
+                    </p>
+                    {editingProductId !== null && (
+                      <button
+                        type="button"
+                        onClick={resetProductForm}
+                        className="text-xs font-semibold text-zinc-400 hover:text-white"
+                      >
+                        Bekor qilish
+                      </button>
+                    )}
+                  </div>
                   <div className="grid gap-2.5 sm:grid-cols-2">
                     <input
                       value={prodName}
@@ -870,6 +1604,7 @@ export default function Constructor() {
                     />
                     <input
                       type="number"
+                      min={1}
                       value={prodPrice}
                       onChange={(e) => setProdPrice(e.target.value)}
                       placeholder="Narxi (so'm)"
@@ -882,17 +1617,28 @@ export default function Constructor() {
                       className="rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
                     />
                     <select
-                      value={prodCatId}
-                      onChange={(e) => setProdCatId(Number(e.target.value))}
+                      value={prodCatId ?? ''}
+                      onChange={(e) =>
+                        setProdCatId(e.target.value ? Number(e.target.value) : null)
+                      }
                       className="rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
                     >
+                      <option value="">— Kategoriyasiz —</option>
                       {categories.map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.emoji} {c.name}
+                          {c.emoji ? `${c.emoji} ` : ''}
+                          {c.name}
                         </option>
                       ))}
                     </select>
                   </div>
+                  <textarea
+                    value={prodDesc}
+                    onChange={(e) => setProdDesc(e.target.value)}
+                    rows={2}
+                    placeholder="Qisqa tavsif (ixtiyoriy)"
+                    className="w-full resize-none rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
+                  />
                   <ImageUpload
                     label="Mahsulot rasmi (WebP ≤ 150 KB)"
                     value={prodImg}
@@ -900,46 +1646,74 @@ export default function Constructor() {
                   />
                   <button
                     type="button"
-                    onClick={handleAddProduct}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-400"
+                    disabled={prodSaving}
+                    onClick={handleSaveProduct}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-400 disabled:opacity-50"
                   >
-                    <PlusIcon className="text-xs" /> Mahsulot qo'shish
+                    {editingProductId !== null ? (
+                      <>
+                        <CheckIcon className="text-xs" /> O'zgarishni saqlash
+                      </>
+                    ) : (
+                      <>
+                        <PlusIcon className="text-xs" /> Mahsulot qo'shish
+                      </>
+                    )}
                   </button>
                 </div>
 
                 <div className="space-y-2">
-                  {products.map((p) => (
-                    <div
-                      key={p.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-zinc-950/60 px-3.5 py-2.5"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-bold text-white">{p.name}</p>
-                        <p className="text-[11px] text-zinc-400 tabular-nums">
-                          {formatPrice(p.price)} {p.unit ? `· ${p.unit}` : ''}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleProductAvail(p)}
-                        className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                          p.is_available
-                            ? 'bg-emerald-500/15 text-emerald-300'
-                            : 'bg-rose-500/15 text-rose-300'
+                  {products.map((p) => {
+                    const cat = categories.find((c) => c.id === p.category_id);
+                    return (
+                      <div
+                        key={p.id}
+                        className={`flex items-center justify-between gap-2 rounded-xl border bg-zinc-950/60 px-3.5 py-2.5 ${
+                          editingProductId === p.id ? 'border-indigo-500' : 'border-white/10'
                         }`}
                       >
-                        {p.is_available ? 'Mavjud' : 'Tugadi'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteProduct(p.id)}
-                        className="grid h-7 w-7 place-items-center rounded-lg border border-white/10 text-zinc-400 hover:bg-rose-500/15 hover:text-rose-300"
-                        aria-label="O'chirish"
-                      >
-                        <XIcon className="text-xs" />
-                      </button>
-                    </div>
-                  ))}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <p className="truncate text-xs font-bold text-white">{p.name}</p>
+                            {cat && (
+                              <span className="shrink-0 rounded-md bg-white/5 px-1.5 py-0.5 text-[10px] text-zinc-400">
+                                {cat.name}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-zinc-400 tabular-nums">
+                            {formatPrice(p.price)} {p.unit ? `· ${p.unit}` : ''}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => startEditProduct(p)}
+                          className="rounded-lg border border-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 transition hover:border-indigo-400 hover:text-white"
+                        >
+                          Tahrir
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleProductAvail(p)}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                            p.is_available
+                              ? 'bg-emerald-500/15 text-emerald-300'
+                              : 'bg-rose-500/15 text-rose-300'
+                          }`}
+                        >
+                          {p.is_available ? 'Mavjud' : 'Tugadi'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteProduct(p.id)}
+                          className="grid h-7 w-7 place-items-center rounded-lg border border-white/10 text-zinc-400 hover:bg-rose-500/15 hover:text-rose-300"
+                          aria-label="O'chirish"
+                        >
+                          <XIcon className="text-xs" />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </>
             )}
@@ -952,6 +1726,31 @@ export default function Constructor() {
                   onChange={(is_public) => patch.shop({ is_public })}
                   hint="Yoqilsa, do'kon Viloyat → Shahar → Soha bo'yicha katalogga chiqadi"
                 />
+
+                <div className="rounded-xl border border-white/10 bg-zinc-950/60 p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        Do'kon vitrinasi havolasi
+                      </p>
+                      <p className="mt-1 truncate font-mono text-xs text-zinc-200">
+                        /shop/{shop.slug}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-zinc-500">
+                        Telegram deep-link: <span className="font-mono">startapp=shop_{shop.slug}</span>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCopyShopLink}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-200 hover:border-indigo-400"
+                    >
+                      {copiedLink ? <CheckIcon className="text-emerald-400" /> : <CopyIcon />}
+                      {copiedLink ? 'Nusxalandi' : 'Nusxalash'}
+                    </button>
+                  </div>
+                </div>
+
                 <TextField
                   label="Buyurtmalar Telegram kanali (channel_id)"
                   value={shop.channel_id ?? ''}
@@ -960,7 +1759,7 @@ export default function Constructor() {
                   hint="Yangi buyurtma cheklari shu kanalga inline tugmalar bilan boradi"
                 />
 
-                <div className="rounded-xl border border-white/10 bg-zinc-950/60 p-4 space-y-2.5">
+                <div className="space-y-2.5 rounded-xl border border-white/10 bg-zinc-950/60 p-4">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-zinc-400">Hamyon balansi:</span>
                     <strong className="text-emerald-400 tabular-nums">{formatPrice(walletBalance)}</strong>
@@ -969,16 +1768,29 @@ export default function Constructor() {
                     <span className="text-zinc-400">Joriy tarif:</span>
                     <strong className="uppercase text-indigo-400">{effectivePlan}</strong>
                   </div>
+                  {effectivePlan === 'trial' && trialEndsAt && (
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-zinc-400">Trial tugash sanasi:</span>
+                      <span className="text-zinc-200 tabular-nums">
+                        {new Date(trialEndsAt).toLocaleDateString('uz-UZ')}
+                      </span>
+                    </div>
+                  )}
                   <button
                     type="button"
+                    disabled={upgradingPlan}
                     onClick={handleUpgradePro}
-                    className="w-full rounded-xl bg-indigo-500 py-2.5 text-xs font-bold text-white hover:bg-indigo-400"
+                    className="w-full rounded-xl bg-indigo-500 py-2.5 text-xs font-bold text-white hover:bg-indigo-400 disabled:opacity-50"
                   >
-                    PRO tarifni hamyondan faollashtirish (49 000 so'm/oy)
+                    {upgradingPlan
+                      ? 'Faollashtirilmoqda...'
+                      : effectivePlan === 'pro'
+                      ? "PRO tarifni 30 kunga uzaytirish (49 000 so'm)"
+                      : "PRO tarifni hamyondan faollashtirish (49 000 so'm/oy)"}
                   </button>
                 </div>
 
-                <div className="rounded-xl border border-white/10 bg-zinc-950/60 p-4 space-y-3">
+                <div className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/60 p-4">
                   <p className="text-xs font-bold text-white">Shaxsiy Sub-Bot ulash (PRO)</p>
                   <p className="text-[11px] text-zinc-400">
                     @BotFather dan olingan tokenni kiriting — tizim avtomatik webhook ulab, mijozlarga faqat sizning do'koningizni ochadi.
@@ -993,15 +1805,16 @@ export default function Constructor() {
                     />
                     <button
                       type="button"
+                      disabled={!botToken.trim() || connectingBot}
                       onClick={handleConnectBot}
-                      className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-400"
+                      className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-50"
                     >
-                      Ulash
+                      {connectingBot ? 'Ulanmoqda...' : 'Ulash'}
                     </button>
                   </div>
-                  {customBots.length > 0 && (
+                  {shopBots.length > 0 && (
                     <div className="space-y-1 pt-1">
-                      {customBots.map((b) => (
+                      {shopBots.map((b) => (
                         <div key={b.id} className="text-[11px] text-emerald-300">
                           ✅ Ulangan bot: <strong>@{b.bot_username}</strong> (ID: {b.bot_id})
                         </div>
@@ -1044,6 +1857,95 @@ export default function Constructor() {
           </div>
         </div>
       </main>
+
+      {/* Yangi do'kon yaratish modali */}
+      {newShopOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="absolute inset-0 bg-black/75 backdrop-blur-sm"
+            onClick={() => setNewShopOpen(false)}
+          />
+          <div className="relative w-full max-w-md space-y-4 rounded-2xl border border-white/10 bg-zinc-900 p-5 text-zinc-100 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-extrabold">Yangi do'kon ochish</h2>
+              <button
+                type="button"
+                onClick={() => setNewShopOpen(false)}
+                className="grid h-8 w-8 place-items-center rounded-xl border border-white/10 text-zinc-400 hover:text-white"
+                aria-label="Yopish"
+              >
+                <XIcon className="text-xs" />
+              </button>
+            </div>
+            <TextField
+              label="Do'kon nomi"
+              value={newShopName}
+              onChange={setNewShopName}
+              placeholder="Masalan: Vodiy Shirinliklari"
+            />
+            <Field label="Viloyat">
+              <select
+                value={newShopRegion}
+                onChange={(e) => setNewShopRegion(e.target.value)}
+                className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 outline-none focus:border-indigo-400"
+              >
+                {REGION_OPTIONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <TextField
+              label="Shahar / Tuman"
+              value={newShopDistrict}
+              onChange={setNewShopDistrict}
+              placeholder="Masalan: Marg'ilon shahri"
+            />
+            <Field label="Soha">
+              <select
+                value={newShopCatType}
+                onChange={(e) => setNewShopCatType(e.target.value)}
+                className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 outline-none focus:border-indigo-400"
+              >
+                {CATEGORY_TYPE_OPTIONS.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Toggle
+              label="Umumiy katalogda ko'rinsin"
+              checked={newShopPublic}
+              onChange={setNewShopPublic}
+              hint="14 kunlik PRO trial avtomatik yoqiladi"
+            />
+            {newShopErr && (
+              <p className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                {newShopErr}
+              </p>
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setNewShopOpen(false)}
+                className="rounded-xl border border-white/10 px-4 py-2 text-xs font-semibold text-zinc-300 hover:text-white"
+              >
+                Bekor qilish
+              </button>
+              <button
+                type="button"
+                disabled={creatingShop}
+                onClick={handleCreateShop}
+                className="rounded-xl bg-indigo-500 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-400 disabled:opacity-50"
+              >
+                {creatingShop ? 'Yaratilmoqda...' : "Do'konni ochish"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

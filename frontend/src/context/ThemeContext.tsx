@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
-import { getColorScheme } from '@/sdk/telegram';
+import { getColorScheme, isTelegram } from '@/sdk/telegram';
 import type { BorderRadius, ThemeConfig } from '@/types';
 
 const radiusMap: Record<BorderRadius, string> = {
@@ -61,21 +61,29 @@ function resolveEffectivePalette(theme: ThemeConfig) {
   let card = t.card_color;
   let text = t.text_color;
 
-  if (t.mode === 'auto') {
-    const prefersDark =
+  const bgIsLight = isLightHex(bg);
+  let targetDark: boolean | null = null;
+
+  if (t.mode === 'light') {
+    targetDark = false;
+  } else if (t.mode === 'dark') {
+    targetDark = true;
+  } else if (t.mode === 'auto') {
+    targetDark =
       typeof window !== 'undefined' &&
-      (getColorScheme() === 'dark' ||
-        window.matchMedia?.('(prefers-color-scheme: dark)').matches);
-    const bgIsLight = isLightHex(bg);
-    if (prefersDark && bgIsLight) {
-      bg = '#0B0F17';
-      card = '#151B28';
-      text = '#F8FAFC';
-    } else if (!prefersDark && !bgIsLight) {
-      bg = '#F8FAFC';
-      card = '#FFFFFF';
-      text = '#0F172A';
-    }
+      (isTelegram()
+        ? getColorScheme() === 'dark'
+        : Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches));
+  }
+
+  if (targetDark === true && bgIsLight) {
+    bg = '#0B0F17';
+    card = '#151B28';
+    text = '#F8FAFC';
+  } else if (targetDark === false && !bgIsLight) {
+    bg = '#F8FAFC';
+    card = '#FFFFFF';
+    text = '#0F172A';
   }
 
   const lightBg = isLightHex(bg);

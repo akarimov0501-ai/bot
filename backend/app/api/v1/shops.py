@@ -1,10 +1,10 @@
 import re
 import uuid
 from decimal import Decimal
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -47,6 +47,95 @@ from app.services.subscription import (
 )
 
 router = APIRouter(tags=["Modul A: Do'kon va Konstruktor"])
+
+
+_VALID_SECTIONS = ("hero", "announcement", "promos", "categories", "products", "footer")
+_VALID_MODES = {"light", "dark", "auto"}
+_VALID_LAYOUTS = {"grid_2", "list_1", "banner"}
+_VALID_RADII = {"none", "sm", "md", "lg", "xl"}
+
+
+def _normalize_theme_config(raw: Optional[dict[str, Any]]) -> dict[str, Any]:
+    base = default_theme_config()
+    if not isinstance(raw, dict):
+        return base
+
+    raw_theme = raw.get("theme")
+    if isinstance(raw_theme, dict):
+        for key in ("primary_color", "background_color", "card_color", "text_color"):
+            val = raw_theme.get(key)
+            if isinstance(val, str) and val.strip():
+                base["theme"][key] = val.strip()
+        if raw_theme.get("mode") in _VALID_MODES:
+            base["theme"]["mode"] = raw_theme["mode"]
+        if raw_theme.get("layout") in _VALID_LAYOUTS:
+            base["theme"]["layout"] = raw_theme["layout"]
+        if raw_theme.get("border_radius") in _VALID_RADII:
+            base["theme"]["border_radius"] = raw_theme["border_radius"]
+
+    raw_branding = raw.get("branding")
+    if isinstance(raw_branding, dict):
+        for key in ("logo_url", "hero_banner_url"):
+            val = raw_branding.get(key)
+            base["branding"][key] = val.strip() if isinstance(val, str) and val.strip() else None
+        raw_promos = raw_branding.get("promo_banners")
+        if isinstance(raw_promos, list):
+            cleaned_promos = []
+            for idx, item in enumerate(raw_promos[:5], start=1):
+                if not isinstance(item, dict):
+                    continue
+                title = str(item.get("title") or "").strip() or f"Aksiya #{idx}"
+                banner: dict[str, Any] = {
+                    "id": item.get("id") if isinstance(item.get("id"), int) else idx,
+                    "title": title[:120],
+                }
+                img = item.get("image_url")
+                if isinstance(img, str) and img.strip():
+                    banner["image_url"] = img.strip()
+                link_id = item.get("link_category_id")
+                if isinstance(link_id, int):
+                    banner["link_category_id"] = link_id
+                cleaned_promos.append(banner)
+            base["branding"]["promo_banners"] = cleaned_promos
+
+    raw_texts = raw.get("texts")
+    if isinstance(raw_texts, dict):
+        for key in (
+            "hero_title",
+            "hero_subtitle",
+            "announcement",
+            "add_to_cart_label",
+            "checkout_label",
+            "footer_note",
+        ):
+            if key in raw_texts:
+                val = raw_texts.get(key)
+                base["texts"][key] = val.strip() if isinstance(val, str) and val.strip() else None
+        if not base["texts"].get("add_to_cart_label"):
+            base["texts"]["add_to_cart_label"] = "Savatga"
+        if not base["texts"].get("checkout_label"):
+            base["texts"]["checkout_label"] = "Buyurtma berish"
+
+    raw_order = raw.get("sections_order")
+    if isinstance(raw_order, list):
+        order: list[str] = []
+        for s in raw_order:
+            if isinstance(s, str) and s in _VALID_SECTIONS and s not in order:
+                order.append(s)
+        for s in _VALID_SECTIONS:
+            if s not in order:
+                order.append(s)
+        base["sections_order"] = order
+
+    raw_hidden = raw.get("sections_hidden")
+    if isinstance(raw_hidden, list):
+        hidden: list[str] = []
+        for s in raw_hidden:
+            if isinstance(s, str) and s in _VALID_SECTIONS and s not in hidden:
+                hidden.append(s)
+        base["sections_hidden"] = hidden
+
+    return base
 
 
 def _slugify(value: str) -> str:
@@ -172,8 +261,47 @@ async def update_shop(
     db: AsyncSession = Depends(get_db),
 ):
     shop = await _get_owned_shop(db, slug, user)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    for str_field in ("name", "region", "district", "category_type"):
+        if str_field in updates and updates[str_field] is not None:
+            cleaned = str(updates[str_field]).strip()
+            if len(cleaned) < 2:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Do'kon nomi, viloyat, tuman va soha kamida 2 ta belgidan iborat bo'lishi kerak",
+                )
+            updates[str_field] = cleaned
+    if "channel_id" in updates:
+        ch = updates["channel_id"]
+        updates["channel_id"] = ch.strip() if isinstance(ch, str) and ch.strip() else None
+    if "payment_card_number" in updates:
+        cn = updates["payment_card_number"]
+        updates["payment_card_number"] = cn.strip() if isinstance(cn, str) and cn.strip() else None
+    if "payment_card_holder" in updates:
+        cholder = updates["payment_card_holder"]
+        updates["payment_card_holder"] = cholder.strip() if isinstance(cholder, str) and cholder.strip() else None
+
+    for field, value in updates.items():
         setattr(shop, field, value)
+
+    if not shop.payment_cash_enabled and not shop.payment_card_enabled:
+        raise HTTPException(
+            status_code=400,
+            detail="Kamida bitta to'lov usuli (naqd yoki karta) yoqilgan bo'lishi kerak",
+        )
+    if shop.payment_card_enabled and not (shop.payment_card_number or "").strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Kartaga o'tkazma yoqilganda karta raqami kiritilishi shart",
+        )
+    wh = shop.work_hours_json
+    if isinstance(wh, dict) and wh.get("enabled"):
+        if not wh.get("open") or not wh.get("close"):
+            raise HTTPException(status_code=400, detail="Ochilish va yopilish vaqtini kiriting")
+        days = wh.get("days")
+        if not isinstance(days, list) or len(days) == 0:
+            raise HTTPException(status_code=400, detail="Kamida bitta ish kunini tanlang")
+
     await db.commit()
     await db.refresh(shop)
     return shop
@@ -187,7 +315,7 @@ async def update_shop_theme(
     db: AsyncSession = Depends(get_db),
 ):
     shop = await _get_owned_shop(db, slug, user)
-    shop.theme_config = payload.theme_config
+    shop.theme_config = _normalize_theme_config(payload.theme_config)
     await db.commit()
     await db.refresh(shop)
     return shop
@@ -229,6 +357,20 @@ async def delete_category(
     cat = res.scalar_one_or_none()
     if cat is None:
         raise HTTPException(status_code=404, detail="Kategoriya topilmadi")
+    await db.execute(
+        update(ShopProduct)
+        .where(ShopProduct.shop_id == shop.id, ShopProduct.category_id == category_id)
+        .values(category_id=None)
+    )
+    if isinstance(shop.theme_config, dict):
+        theme_copy = _normalize_theme_config(shop.theme_config)
+        promos = theme_copy["branding"].get("promo_banners", [])
+        cleaned = [
+            {k: v for k, v in b.items() if not (k == "link_category_id" and v == category_id)}
+            for b in promos
+        ]
+        theme_copy["branding"]["promo_banners"] = cleaned
+        shop.theme_config = theme_copy
     await db.delete(cat)
     await db.commit()
 

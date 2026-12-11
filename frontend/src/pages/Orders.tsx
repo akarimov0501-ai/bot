@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { fetchShopOrdersApi, mapApiOrderToUi, updateOrderStatusApi } from '@/api/client';
-import { loadOrders, updateOrderStatus } from '@/data/shopStore';
+import { getActiveShopSlug, loadOrders, updateOrderStatus } from '@/data/shopStore';
 import { demoShop, formatPrice } from '@/data/mock';
 import { haptic } from '@/sdk/telegram';
 import {
@@ -57,13 +57,16 @@ function formatWhen(iso: string): string {
 }
 
 export default function Orders() {
-  const [orders, setOrders] = useState<Order[]>(loadOrders);
+  const { slug } = useParams<{ slug?: string }>();
+  const activeSlug = slug || getActiveShopSlug() || demoShop.slug;
+  const [orders, setOrders] = useState<Order[]>(() => loadOrders(activeSlug));
   const [filter, setFilter] = useState<OrderStatus | 'all'>('all');
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
-    fetchShopOrdersApi(demoShop.slug)
+    setOrders(loadOrders(activeSlug));
+    fetchShopOrdersApi(activeSlug)
       .then((list) => {
         if (active && list.length > 0) setOrders(list.map(mapApiOrderToUi));
       })
@@ -73,7 +76,7 @@ export default function Orders() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [activeSlug]);
 
   const newCount = useMemo(() => orders.filter((o) => o.status === 'new').length, [orders]);
   const totalRevenue = useMemo(
@@ -87,10 +90,10 @@ export default function Orders() {
   );
 
   const changeStatus = async (id: number, status: OrderStatus) => {
-    setOrders(updateOrderStatus(id, status));
+    setOrders(updateOrderStatus(id, status, activeSlug));
     haptic(status === 'cancelled' ? 'warning' : 'success');
     try {
-      await updateOrderStatusApi(demoShop.slug, id, status);
+      await updateOrderStatusApi(activeSlug, id, status);
     } catch {
       /* offline demo fallback */
     }
@@ -102,7 +105,7 @@ export default function Orders() {
         <div className="mx-auto flex h-14 max-w-3xl items-center justify-between gap-3 px-4">
           <div className="flex items-center gap-3">
             <Link
-              to="/constructor"
+              to={`/constructor/${activeSlug}`}
               className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/10 bg-zinc-900 text-zinc-300 transition hover:border-white/20 hover:text-white"
               aria-label="Konstruktorga qaytish"
             >
@@ -116,7 +119,7 @@ export default function Orders() {
             </div>
           </div>
           <Link
-            to="/constructor"
+            to={`/constructor/${activeSlug}`}
             className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-white/20 hover:text-white"
           >
             <SlidersIcon className="text-sm text-indigo-400" /> Konstruktor
@@ -176,7 +179,7 @@ export default function Orders() {
               do'kon vitrini orqali buyurtma berib ko'ring.
             </p>
             <Link
-              to="/shop/madina-tortlari"
+              to={`/shop/${activeSlug}`}
               className="mt-5 inline-flex items-center gap-2 rounded-xl bg-indigo-500 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-indigo-400"
             >
               <StoreIcon /> Vitrinni ochish

@@ -56,29 +56,30 @@ export interface Category {
 export interface Product {
   id: number;
   shop_id: number;
-  category_id: number;
+  category_id?: number | null;
   name: string;
-  description?: string;
+  description?: string | null;
   price: number;
-  unit?: string;
-  image_url?: string;
-  emoji?: string;
+  unit?: string | null;
+  image_url?: string | null;
+  emoji?: string | null;
   is_available: boolean;
 }
 
 export interface Shop {
   id: number;
+  owner_id?: number;
   slug: string;
   name: string;
   is_public: boolean;
   region: string;
   district: string;
   category_type: string;
-  channel_id?: string;
+  channel_id?: string | null;
   payment_cash_enabled: boolean;
   payment_card_enabled?: boolean;
-  payment_card_number?: string;
-  payment_card_holder?: string;
+  payment_card_number?: string | null;
+  payment_card_holder?: string | null;
   work_hours_json?: {
     enabled: boolean;
     open: string;

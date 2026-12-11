@@ -412,3 +412,120 @@ def test_full_ecosystem_api_flows():
             assert me_custom.json()["telegram_id"] == 40004
 
     anyio.run(scenario)
+
+
+def test_shop_constructor_validation_and_category_cleanup():
+    async def scenario():
+        await _reset_db()
+        transport = httpx.ASGITransport(app=app)
+        owner_headers = {"Authorization": "tma dev:10002:Konstruktor"}
+
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            create_resp = await client.post(
+                "/api/v1/shops",
+                headers=owner_headers,
+                json={
+                    "name": "Test Konstruktor",
+                    "slug": "test-konstruktor",
+                    "is_public": True,
+                    "region": "Farg'ona viloyati",
+                    "district": "Farg'ona shahri",
+                    "category_type": "Tort va pishiriqlar",
+                },
+            )
+            assert create_resp.status_code == 201
+
+            # Har ikkala to'lov usulini o'chirish rad etilishi kerak
+            bad_pay = await client.patch(
+                "/api/v1/shops/test-konstruktor",
+                headers=owner_headers,
+                json={"payment_cash_enabled": False, "payment_card_enabled": False},
+            )
+            assert bad_pay.status_code == 400
+
+            # Karta to'lovini karta raqamisiz yoqish rad etilishi kerak
+            bad_card = await client.patch(
+                "/api/v1/shops/test-konstruktor",
+                headers=owner_headers,
+                json={"payment_card_enabled": True, "payment_card_number": ""},
+            )
+            assert bad_card.status_code == 400
+
+            # To'g'ri karta ma'lumotlari bilan saqlash
+            ok_patch = await client.patch(
+                "/api/v1/shops/test-konstruktor",
+                headers=owner_headers,
+                json={
+                    "payment_card_enabled": True,
+                    "payment_card_number": "8600 1234 5678 9012",
+                    "payment_card_holder": "TEST EGASI",
+                },
+            )
+            assert ok_patch.status_code == 200
+            assert ok_patch.json()["payment_card_enabled"] is True
+
+            # Kategoriya va mahsulot yaratish
+            cat_resp = await client.post(
+                "/api/v1/shops/test-konstruktor/categories",
+                headers=owner_headers,
+                json={"name": "Pishiriqlar", "emoji": "🥐", "sort_order": 1},
+            )
+            assert cat_resp.status_code == 201
+            cat_id = cat_resp.json()["id"]
+
+            prod_resp = await client.post(
+                "/api/v1/shops/test-konstruktor/products",
+                headers=owner_headers,
+                json={"category_id": cat_id, "name": "Kruassan", "price": 25000},
+            )
+            assert prod_resp.status_code == 201
+            prod_id = prod_resp.json()["id"]
+
+            # Mahsulotni tahrirlash
+            edit_prod = await client.patch(
+                f"/api/v1/shops/test-konstruktor/products/{prod_id}",
+                headers=owner_headers,
+                json={"name": "Shokoladli kruassan", "price": 30000, "description": "Yangi"},
+            )
+            assert edit_prod.status_code == 200
+            assert edit_prod.json()["name"] == "Shokoladli kruassan"
+
+            # Qisman theme_config normalizatsiya qilinishi va promo havola saqlanishi kerak
+            norm_theme = await client.put(
+                "/api/v1/shops/test-konstruktor/theme",
+                headers=owner_headers,
+                json={
+                    "theme_config": {
+                        "theme": {"mode": "light", "primary_color": "#0284C7"},
+                        "branding": {
+                            "promo_banners": [
+                                {"id": 1, "title": "Aksiya", "link_category_id": cat_id}
+                            ]
+                        },
+                        "sections_order": ["hero", "invalid_section"],
+                    }
+                },
+            )
+            assert norm_theme.status_code == 200
+            tc = norm_theme.json()["theme_config"]
+            assert tc["sections_order"] == [
+                "hero",
+                "announcement",
+                "promos",
+                "categories",
+                "products",
+                "footer",
+            ]
+
+            # Kategoriya o'chirilganda mahsulot category_id=None va promo link_category_id tozalanishi kerak
+            del_cat = await client.delete(
+                f"/api/v1/shops/test-konstruktor/categories/{cat_id}",
+                headers=owner_headers,
+            )
+            assert del_cat.status_code == 204
+
+            sf = (await client.get("/api/v1/shops/test-konstruktor")).json()
+            assert sf["products"][0]["category_id"] is None
+            assert "link_category_id" not in sf["shop"]["theme_config"]["branding"]["promo_banners"][0]
+
+    anyio.run(scenario)

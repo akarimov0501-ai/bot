@@ -15,7 +15,9 @@ export default function App() {
         <Route path="/catalog" element={<Catalog />} />
         <Route path="/shop/:slug" element={<Storefront />} />
         <Route path="/constructor" element={<Constructor />} />
+        <Route path="/constructor/:slug" element={<Constructor />} />
         <Route path="/orders" element={<Orders />} />
+        <Route path="/orders/:slug" element={<Orders />} />
         <Route path="/erp" element={<Erp />} />
         <Route path="/liga" element={<Liga />} />
         <Route path="*" element={<Navigate to="/shop/madina-tortlari" replace />} />

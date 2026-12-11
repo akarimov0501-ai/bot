@@ -70,6 +70,25 @@ export function fetchPublicCatalog(params?: {
   return request<Shop[]>(`/catalog${qs ? `?${qs}` : ''}`);
 }
 
+export function fetchMyShopsApi(): Promise<Shop[]> {
+  return request<Shop[]>('/my-shops');
+}
+
+export function createShopApi(payload: {
+  name: string;
+  slug?: string;
+  is_public?: boolean;
+  region: string;
+  district: string;
+  category_type: string;
+  channel_id?: string;
+}): Promise<Shop> {
+  return request<Shop>('/shops', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function fetchStorefront(slug: string): Promise<StorefrontApiResponse> {
   return request<StorefrontApiResponse>(`/shops/${encodeURIComponent(slug)}`);
 }
@@ -254,16 +273,22 @@ export function createCategoryApi(
   });
 }
 
+export function deleteCategoryApi(slug: string, categoryId: number): Promise<void> {
+  return request<void>(`/shops/${encodeURIComponent(slug)}/categories/${categoryId}`, {
+    method: 'DELETE',
+  });
+}
+
 export function createProductApi(
   slug: string,
   payload: {
-    category_id?: number;
+    category_id?: number | null;
     name: string;
-    description?: string;
+    description?: string | null;
     price: number;
-    unit?: string;
-    image_url?: string;
-    emoji?: string;
+    unit?: string | null;
+    image_url?: string | null;
+    emoji?: string | null;
     is_available?: boolean;
   },
 ): Promise<Product> {

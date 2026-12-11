@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
-import { uploadMediaApi } from '@/api/client';
+import { ApiError, uploadMediaApi } from '@/api/client';
 import { ImageIcon, XIcon } from '@/components/ui/icons';
 
 const inputClass =
@@ -201,6 +201,35 @@ export function Toggle({
   );
 }
 
+async function compressImageLocally(file: File, maxDim = 900): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Faylni o'qib bo'lmadi"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => resolve(String(reader.result));
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(String(reader.result));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const webp = canvas.toDataURL('image/webp', 0.78);
+        resolve(webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', 0.78));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export function ImageUpload({
   label,
   value,
@@ -216,19 +245,28 @@ export function ImageUpload({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
 
   const handleFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setUploading(true);
+    setUploadError('');
     try {
       const res = await uploadMediaApi(file, 'shops');
       onChange(res.url);
-    } catch {
-      const reader = new FileReader();
-      reader.onload = () => onChange(String(reader.result));
-      reader.readAsDataURL(file);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setUploadError(err.message);
+      } else {
+        try {
+          const dataUrl = await compressImageLocally(file);
+          onChange(dataUrl);
+        } catch {
+          setUploadError("Rasmni yuklab bo'lmadi");
+        }
+      }
     } finally {
       setUploading(false);
     }
@@ -247,7 +285,10 @@ export function ImageUpload({
             <div className="absolute inset-0 bg-black/0 transition group-hover:bg-black/25" />
             <button
               type="button"
-              onClick={() => onChange('')}
+              onClick={() => {
+                setUploadError('');
+                onChange('');
+              }}
               className="absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-full border border-white/20 bg-black/75 text-white backdrop-blur transition hover:bg-rose-600"
               aria-label="O'chirish"
             >
@@ -257,8 +298,9 @@ export function ImageUpload({
         ) : (
           <button
             type="button"
+            disabled={uploading}
             onClick={() => inputRef.current?.click()}
-            className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-zinc-400 transition hover:text-zinc-100"
+            className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-zinc-400 transition hover:text-zinc-100 disabled:opacity-60"
           >
             <ImageIcon className="text-xl" />
             <span className="text-[11px] font-semibold">
@@ -274,6 +316,7 @@ export function ImageUpload({
           className="hidden"
         />
       </div>
+      {uploadError && <p className="mt-1.5 text-[11px] font-medium text-rose-400">{uploadError}</p>}
     </Field>
   );
 }

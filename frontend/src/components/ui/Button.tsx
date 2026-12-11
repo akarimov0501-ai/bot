@@ -8,9 +8,9 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const sizeClasses: Record<NonNullable<ButtonProps['size']>, string> = {
-  sm: 'px-3.5 py-2 text-xs',
-  md: 'px-4 py-2.5 text-sm',
-  lg: 'px-5 py-3.5 text-sm',
+  sm: 'min-h-[36px] px-3.5 py-2 text-xs',
+  md: 'min-h-[42px] px-4 py-2.5 text-sm',
+  lg: 'min-h-[48px] px-5 py-3.5 text-sm',
 };
 
 export function Button({
@@ -22,7 +22,7 @@ export function Button({
   ...rest
 }: ButtonProps) {
   const base =
-    'inline-flex items-center justify-center gap-2 font-semibold transition-all duration-150 active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none rounded-[var(--shop-radius)]';
+    'inline-flex items-center justify-center gap-2 font-semibold transition-all duration-150 active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none rounded-[var(--shop-radius)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--shop-primary)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--shop-bg)]';
 
   const variantClasses: Record<NonNullable<ButtonProps['variant']>, string> = {
     primary:
