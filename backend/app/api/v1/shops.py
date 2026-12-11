@@ -547,12 +547,15 @@ async def create_order(
             )
         )
 
-    max_num_res = await db.execute(
-        select(func.coalesce(func.max(ShopOrder.order_number), 100)).where(
-            ShopOrder.shop_id == shop.id
-        )
+    shop_lock_res = await db.execute(
+        select(Shop)
+        .where(Shop.id == shop.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
-    next_number = int(max_num_res.scalar_one()) + 1
+    locked_shop = shop_lock_res.scalar_one()
+    next_number = max(int(locked_shop.last_order_number or 100), 100) + 1
+    locked_shop.last_order_number = next_number
 
     order = ShopOrder(
         shop_id=shop.id,

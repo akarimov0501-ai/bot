@@ -1,25 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchPublicCatalog } from '@/api/client';
+import { SHOP_CATEGORY_TYPES, UZ_REGIONS } from '@/data/constants';
 import { demoShop } from '@/data/mock';
 import { MapPinIcon, SearchIcon, SlidersIcon, StoreIcon, TagIcon } from '@/components/ui/icons';
 import type { Shop } from '@/types';
 
-const REGIONS = [
-  'Barchasi',
-  "Farg'ona viloyati",
-  'Namangan viloyati',
-  'Andijon viloyati',
-  'Toshkent shahri',
-];
+const REGIONS = ['Barchasi', ...UZ_REGIONS];
 
-const CATEGORIES = [
-  'Barchasi',
-  'Tort va pishiriqlar',
-  'Kafe va taomlar',
-  'Kiyim-kechak',
-  'Qurilish mollari',
-];
+const CATEGORIES = ['Barchasi', ...SHOP_CATEGORY_TYPES];
 
 export default function Catalog() {
   const [shops, setShops] = useState<Shop[]>([demoShop]);

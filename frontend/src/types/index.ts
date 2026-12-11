@@ -105,6 +105,7 @@ export type OrderStatus =
   | 'accepted'
   | 'preparing'
   | 'on_the_way'
+  | 'completed'
   | 'cancelled';
 
 export interface Order {

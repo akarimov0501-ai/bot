@@ -2,12 +2,12 @@ import type { Category, Product, Shop, ThemeConfig } from '@/types';
 
 export const defaultTheme: ThemeConfig = {
   theme: {
-    mode: 'dark',
-    primary_color: '#E11D48',
-    background_color: '#0B0F17',
-    card_color: '#151B28',
-    text_color: '#F8FAFC',
-    border_radius: 'lg',
+    mode: 'light',
+    primary_color: '#1A6B72',
+    background_color: '#EEF2F5',
+    card_color: '#FFFFFF',
+    text_color: '#102542',
+    border_radius: 'md',
     layout: 'grid_2',
   },
   branding: {

@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.db.base import utcnow
 from app.models.core import Subscription, User, WalletTransaction
-from app.models.erp import CompanyMember
 from app.models.shop import ShopProduct
 
 
@@ -80,28 +79,6 @@ async def enforce_shop_product_limit(db: AsyncSession, shop_id: int) -> None:
             detail=(
                 f"Bepul tarifda maksimal {settings.SHOP_FREE_PRODUCT_LIMIT} ta mahsulot qo'shish mumkin. "
                 f"11-mahsulot va cheksiz katalog uchun hamyondan PRO tarifni ({settings.PRO_SHOP_MONTHLY_PRICE:,} so'm/oy) yoqing."
-            ),
-        )
-
-
-async def enforce_erp_worker_limit(db: AsyncSession, company_id: int) -> None:
-    plan, _ = await get_effective_plan(db, "erp", company_id)
-    if plan in ("trial", "pro"):
-        return
-
-    count_res = await db.execute(
-        select(func.count(CompanyMember.id)).where(
-            CompanyMember.company_id == company_id,
-            CompanyMember.is_active.is_(True),
-        )
-    )
-    count = count_res.scalar_one()
-    if count >= settings.ERP_FREE_WORKER_LIMIT:
-        raise HTTPException(
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail=(
-                f"Bepul tarifda maksimal {settings.ERP_FREE_WORKER_LIMIT} nafar faol ishchi qo'shish mumkin. "
-                f"Ko'proq ishchi uchun PRO tarifni ({settings.PRO_ERP_MONTHLY_PRICE:,} so'm/oy) yoqing."
             ),
         )
 

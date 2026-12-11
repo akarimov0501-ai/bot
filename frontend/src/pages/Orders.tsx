@@ -27,6 +27,7 @@ const statusMeta: Record<OrderStatus, { label: string; className: string }> = {
   accepted: { label: 'Qabul qilindi', className: 'bg-[#D7E5E2] text-[#102542] border-[#1A6B72]/30' },
   preparing: { label: 'Tayyorlanmoqda', className: 'bg-[#C98A2C]/15 text-[#8A5A10] border-[#C98A2C]/40' },
   on_the_way: { label: "Yo'lda", className: 'bg-[#1A6B72]/15 text-[#1A6B72] border-[#1A6B72]/35' },
+  completed: { label: 'Yakunlandi', className: 'bg-[#1A6B72] text-white border-[#1A6B72]' },
   cancelled: { label: 'Bekor qilindi', className: 'bg-[#B85D3B]/12 text-[#8C3B1E] border-[#B85D3B]/35' },
 };
 
@@ -36,14 +37,26 @@ const filters: { key: OrderStatus | 'all'; label: string }[] = [
   { key: 'accepted', label: 'Qabul qilindi' },
   { key: 'preparing', label: 'Tayyorlanmoqda' },
   { key: 'on_the_way', label: "Yo'lda" },
+  { key: 'completed', label: 'Yakunlandi' },
   { key: 'cancelled', label: 'Bekor' },
 ];
 
-const nextActions: Partial<Record<OrderStatus, { to: OrderStatus; label: string }>> = {
-  new: { to: 'accepted', label: 'Qabul qilish' },
-  accepted: { to: 'preparing', label: 'Tayyorlashga olish' },
-  preparing: { to: 'on_the_way', label: "Yo'lga chiqarish" },
-};
+function getNextAction(order: Order): { to: OrderStatus; label: string } | undefined {
+  switch (order.status) {
+    case 'new':
+      return { to: 'accepted', label: 'Qabul qilish' };
+    case 'accepted':
+      return { to: 'preparing', label: 'Tayyorlashga olish' };
+    case 'preparing':
+      return order.pickup_type === 'pickup'
+        ? { to: 'completed', label: 'Topshirildi' }
+        : { to: 'on_the_way', label: "Yo'lga chiqarish" };
+    case 'on_the_way':
+      return { to: 'completed', label: 'Yetkazildi' };
+    default:
+      return undefined;
+  }
+}
 
 function formatWhen(iso: string): string {
   try {
@@ -263,7 +276,7 @@ export default function Orders() {
           <div className="space-y-3">
             {visible.map((order) => {
               const meta = statusMeta[order.status];
-              const action = nextActions[order.status];
+              const action = getNextAction(order);
               const expanded = expandedId === order.id;
               return (
                 <article
@@ -401,7 +414,7 @@ export default function Orders() {
                               <CheckIcon /> {action.label}
                             </button>
                           )}
-                          {order.status !== 'cancelled' && order.status !== 'on_the_way' && (
+                          {order.status !== 'cancelled' && order.status !== 'completed' && (
                             <button
                               type="button"
                               onClick={() => changeStatus(order.id, 'cancelled')}
@@ -410,9 +423,9 @@ export default function Orders() {
                               <XIcon /> Bekor qilish
                             </button>
                           )}
-                          {order.status === 'on_the_way' && (
+                          {order.status === 'completed' && (
                             <p className="self-center text-xs text-[#465A73]">
-                              Buyurtma yetkazilmoqda — yakuniy holat.
+                              Buyurtma yakunlandi — yakuniy holat.
                             </p>
                           )}
                         </div>

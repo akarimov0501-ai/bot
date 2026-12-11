@@ -20,13 +20,19 @@ os.environ["LOCAL_MEDIA_DIR"] = "./test_media"
 
 from app.core.config import settings
 from app.core.redis import reset_memory_rate_limits
-from app.core.security import decrypt_token, encrypt_token, verify_telegram_init_data
+from app.core.security import (
+    decrypt_token,
+    derive_custom_webhook_secret,
+    encrypt_token,
+    verify_telegram_init_data,
+)
 from app.db.base import Base, utcnow
 from app.db.session import AsyncSessionLocal, engine
 from app.main import app
 from app.models.core import CustomBot, Subscription, User
-from app.models.erp import WorkLog
+from app.models.shop import Shop, ShopOrder, ShopOrderItem
 from app.services.media import compress_to_webp
+from app.services.receipt import build_order_keyboard, format_order_receipt_html
 
 
 def _build_signed_init_data(bot_token: str, user_obj: dict, auth_date: int | None = None) -> str:
@@ -236,10 +242,15 @@ def test_full_ecosystem_api_flows():
                         "payment_method": "cash",
                         "customer_name": "Aziz",
                         "customer_phone": "+998901112233",
+                        "payment_receipt_url": "/media/receipts/test-chek.webp",
                     },
                 )
                 assert ord_resp.status_code == 201
-                assert float(ord_resp.json()["total_amount"]) == 300000.0
+                ord_json = ord_resp.json()
+                assert float(ord_json["total_amount"]) == 300000.0
+                assert ord_json["order_number"] == 101 + idx
+
+            last_order_id = ord_json["id"]
 
             # 4-chi buyurtma 1 daqiqada rate-limit (429) bo'lishi kerak
             rl_resp = await client.post(
@@ -255,133 +266,36 @@ def test_full_ecosystem_api_flows():
             )
             assert rl_resp.status_code == 429
 
-            # 5. Sex ERP: 10 soniyalik shablon, rol izolyatsiyasi va 5 daqiqalik tahrir oynasi
-            comp_resp = await client.post(
-                "/api/v1/erp/companies",
+            # Buyurtma statusini "completed" ga o'tkazish + kanal cheki HTML tekshiruvi
+            comp_resp = await client.patch(
+                f"/api/v1/shops/fargona-tort/orders/{last_order_id}/status",
                 headers=owner_headers,
-                json={"name": "Vodiy Poyabzal Sexi", "industry_type": "poyabzal"},
+                json={"status": "completed"},
             )
-            assert comp_resp.status_code == 201
-            comp_id = comp_resp.json()["id"]
+            assert comp_resp.status_code == 200
+            assert comp_resp.json()["status"] == "completed"
 
-            stages = (
-                await client.get(f"/api/v1/erp/companies/{comp_id}/stages", headers=owner_headers)
-            ).json()
-            assert len(stages) == 5
-
-            # Brigadir (20002) va Usta (30003) qo'shamiz
-            brig_mem = (
-                await client.post(
-                    f"/api/v1/erp/companies/{comp_id}/members",
-                    headers=owner_headers,
-                    json={"full_name": "Aziz Brigadir", "telegram_id": 20002, "role": "brigadir"},
-                )
-            ).json()
-            usta_headers = {"Authorization": "tma dev:30003:Usta Olim"}
-            usta_mem = (
-                await client.post(
-                    f"/api/v1/erp/companies/{comp_id}/members",
-                    headers=owner_headers,
-                    json={"full_name": "Usta Olim", "telegram_id": 30003, "role": "usta"},
-                )
-            ).json()
-
-            # Usta ish kiritadi
-            log_resp = await client.post(
-                f"/api/v1/erp/companies/{comp_id}/work-logs",
-                headers=usta_headers,
-                json={"stage_id": stages[0]["id"], "quantity": 10},
-            )
-            assert log_resp.status_code == 201
-            log_id = log_resp.json()["id"]
-
-            # Brigadir dashboardida pul yashirin bo'lishi kerak
-            brig_dash = (
-                await client.get(f"/api/v1/erp/companies/{comp_id}/dashboard", headers=buyer_headers)
-            ).json()
-            assert brig_dash["role"] == "brigadir"
-            assert brig_dash["today_payroll"] is None
-            assert brig_dash["today_quantity"] == 10
-
-            # Usta 5 daqiqa ichida tahrirlay oladi
-            edit_ok = await client.patch(
-                f"/api/v1/erp/companies/{comp_id}/work-logs/{log_id}",
-                headers=usta_headers,
-                json={"quantity": 12},
-            )
-            assert edit_ok.status_code == 200
-            assert edit_ok.json()["quantity"] == 12
-
-            # 5 daqiqa tugagach usta tahrirlay olmasligi kerak (403)
             async with AsyncSessionLocal() as db:
-                wl_res = await db.execute(select(WorkLog).where(WorkLog.id == log_id))
-                wl = wl_res.scalar_one()
-                wl.editable_until = utcnow() - timedelta(minutes=1)
-                await db.commit()
-
-            edit_expired = await client.patch(
-                f"/api/v1/erp/companies/{comp_id}/work-logs/{log_id}",
-                headers=usta_headers,
-                json={"quantity": 15},
-            )
-            assert edit_expired.status_code == 403
-
-            # 6. Futbol Ligasi: qur'a va natija -> turnir jadvali
-            liga_resp = await client.post(
-                "/api/v1/liga/leagues",
-                headers=owner_headers,
-                json={"name": "Farg'ona Havaskorlar Ligasi", "season": "2026"},
-            )
-            assert liga_resp.status_code == 201
-            liga_id = liga_resp.json()["id"]
-
-            t1 = (
-                await client.post(
-                    f"/api/v1/liga/leagues/{liga_id}/teams",
-                    headers=owner_headers,
-                    json={"name": "Neftchi Junior"},
+                db_shop = (await db.execute(select(Shop).where(Shop.id == shop["id"]))).scalar_one()
+                assert db_shop.last_order_number == 103
+                db_order = (
+                    await db.execute(select(ShopOrder).where(ShopOrder.id == last_order_id))
+                ).scalar_one()
+                db_items = list(
+                    (await db.execute(select(ShopOrderItem).where(ShopOrderItem.order_id == last_order_id)))
+                    .scalars()
+                    .all()
                 )
-            ).json()
-            t2 = (
-                await client.post(
-                    f"/api/v1/liga/leagues/{liga_id}/teams",
-                    headers=owner_headers,
-                    json={"name": "Qo'qon 1912"},
-                )
-            ).json()
-            p1 = (
-                await client.post(
-                    f"/api/v1/liga/leagues/{liga_id}/players",
-                    headers=owner_headers,
-                    json={"team_id": t1["id"], "full_name": "Sardorbek", "shirt_number": 9},
-                )
-            ).json()
+                receipt_html = format_order_receipt_html(db_shop, db_order, db_items)
+                assert "🏁 Yakunlandi / Yetkazildi" in receipt_html
+                assert "To'lov chekini ko'rish" in receipt_html
+                assert f"{settings.WEBHOOK_BASE_URL.rstrip('/')}/media/receipts/test-chek.webp" in receipt_html
 
-            draw = (
-                await client.post(
-                    f"/api/v1/liga/leagues/{liga_id}/generate-draw",
-                    headers=owner_headers,
-                )
-            ).json()
-            assert len(draw) == 1
-            match_id = draw[0]["id"]
+                kb = build_order_keyboard(db_order.id, "completed")
+                kb_callbacks = [b.callback_data for row in kb.inline_keyboard for b in row]
+                assert f"order_status:{db_order.id}:completed" in kb_callbacks
 
-            res_match = await client.post(
-                f"/api/v1/liga/matches/{match_id}/result",
-                headers=owner_headers,
-                json={
-                    "home_score": 3,
-                    "away_score": 1,
-                    "scorers": [{"player_id": p1["id"], "goals": 2}],
-                },
-            )
-            assert res_match.status_code == 200
-
-            detail = (await client.get(f"/api/v1/liga/leagues/{liga_id}")).json()
-            assert detail["standings"][0]["points"] == 3
-            assert detail["players"][0]["goals"] == 2
-
-            # 7. Custom sub-bot initData tekshiruvi
+            # 5. Custom sub-bot initData tekshiruvi
             custom_token = "888777666:AAH_custom_bot_secret_token"
             async with AsyncSessionLocal() as db:
                 owner_res = await db.execute(select(User).where(User.telegram_id == 10001))
@@ -777,5 +691,276 @@ def test_bot_buyer_seller_menu_and_custom_bot_flows(monkeypatch):
             )
             assert del_bot.status_code == 204
             assert (await api_client.get("/api/v1/custom-bots", headers=seller_headers)).json() == []
+
+    anyio.run(scenario)
+
+
+def test_security_wallet_topup_and_custom_webhook_secret(monkeypatch):
+    async def scenario():
+        await _reset_db()
+        transport = httpx.ASGITransport(app=app)
+        owner_headers = {"Authorization": "tma dev:70001:AdminOwner"}
+
+        captured_webhook_payloads: list[dict] = []
+        custom_bot_token = "777888999:AAH_secure_custom_bot_token_12345"
+
+        def tg_mock_handler(request: httpx.Request) -> httpx.Response:
+            url_str = str(request.url)
+            if url_str.endswith("/getMe"):
+                return httpx.Response(
+                    200,
+                    json={"ok": True, "result": {"id": 777888999, "is_bot": True, "username": "SecureShopBot"}},
+                )
+            if url_str.endswith("/setWebhook"):
+                captured_webhook_payloads.append(json.loads(request.content.decode("utf-8")))
+                return httpx.Response(200, json={"ok": True, "result": True})
+            if url_str.endswith("/setChatMenuButton") or url_str.endswith("/deleteWebhook"):
+                return httpx.Response(200, json={"ok": True, "result": True})
+            return httpx.Response(404, json={"ok": False})
+
+        orig_async_client = httpx.AsyncClient
+
+        class MockedTgClient(orig_async_client):
+            def __init__(self, *args, **kwargs):
+                if "transport" not in kwargs:
+                    kwargs["transport"] = httpx.MockTransport(tg_mock_handler)
+                super().__init__(*args, **kwargs)
+
+        monkeypatch.setattr("app.services.custom_bot.httpx.AsyncClient", MockedTgClient)
+
+        async def fake_feed_update(bot_token: str, update_payload: dict, custom_bot=None):
+            return None
+
+        monkeypatch.setattr("app.bot.webhook.feed_update", fake_feed_update)
+
+        async with orig_async_client(transport=transport, base_url="http://test") as client:
+            sh = (
+                await client.post(
+                    "/api/v1/shops",
+                    headers=owner_headers,
+                    json={
+                        "name": "Secure Shop",
+                        "slug": "secure-shop",
+                        "is_public": False,
+                        "region": "Toshkent shahri",
+                        "district": "Chilonzor tumani",
+                        "category_type": "Kiyim-kechak",
+                    },
+                )
+            ).json()
+
+            # Custom bot ulashda setWebhook ga secret_token yuborilishi shart
+            reg_resp = await client.post(
+                "/api/v1/custom-bots",
+                headers=owner_headers,
+                json={"token": custom_bot_token, "target_type": "shop", "target_id": sh["id"]},
+            )
+            assert reg_resp.status_code == 201
+            expected_secret = derive_custom_webhook_secret(777888999)
+            assert expected_secret
+            assert len(captured_webhook_payloads) == 1
+            assert captured_webhook_payloads[0]["secret_token"] == expected_secret
+
+            # Production muhitida xavfsizlik tekshiruvlari
+            monkeypatch.setattr(settings, "ENV", "production")
+            monkeypatch.setattr(settings, "ADMIN_TELEGRAM_IDS", "70001")
+
+            regular_init = _build_signed_init_data(
+                settings.BOT_TOKEN, {"id": 70002, "first_name": "OddiyUser"}
+            )
+            admin_init = _build_signed_init_data(
+                settings.BOT_TOKEN, {"id": 70001, "first_name": "AdminOwner"}
+            )
+
+            # Oddiy foydalanuvchi productionda hamyonni to'ldira olmasligi kerak (403)
+            denied_topup = await client.post(
+                "/api/v1/wallet/topup",
+                headers={"Authorization": f"tma {regular_init}"},
+                json={"amount": 50000, "description": "Hack"},
+            )
+            assert denied_topup.status_code == 403
+
+            # ADMIN_TELEGRAM_IDS dagi admin to'ldira olishi kerak (200)
+            admin_topup = await client.post(
+                "/api/v1/wallet/topup",
+                headers={"Authorization": f"tma {admin_init}"},
+                json={"amount": 50000, "description": "Admin topup"},
+            )
+            assert admin_topup.status_code == 200
+            assert float(admin_topup.json()["balance"]) == 50000.0
+
+            # Custom bot webhook secret_token tekshiruvi (production)
+            no_secret = await client.post("/webhook/custom/777888999", json={"update_id": 1})
+            assert no_secret.status_code == 403
+
+            wrong_secret = await client.post(
+                "/webhook/custom/777888999",
+                headers={"X-Telegram-Bot-Api-Secret-Token": "wrong-token"},
+                json={"update_id": 2},
+            )
+            assert wrong_secret.status_code == 403
+
+            valid_secret = await client.post(
+                "/webhook/custom/777888999",
+                headers={"X-Telegram-Bot-Api-Secret-Token": expected_secret},
+                json={"update_id": 3},
+            )
+            assert valid_secret.status_code == 200
+            assert valid_secret.json() == {"ok": True}
+
+    anyio.run(scenario)
+
+
+def test_order_status_callback_authorization():
+    from aiogram import Bot
+    from aiogram.client.default import DefaultBotProperties
+    from aiogram.client.session.base import BaseSession
+    from aiogram.enums import ParseMode
+    from aiogram.types import (
+        ChatMemberAdministrator,
+        ChatMemberMember,
+        Message as TgMessage,
+        Update,
+        User as TgUser,
+    )
+
+    from app.bot.main_bot import dispatcher
+
+    class AuthCheckSession(BaseSession):
+        def __init__(self, admin_ids: set[int]):
+            super().__init__()
+            self.admin_ids = admin_ids
+            self.calls: list[tuple[str, dict]] = []
+
+        async def make_request(self, bot, method, timeout=None):
+            method_name = method.__api_method__
+            data = method.model_dump(exclude_none=True)
+            self.calls.append((method_name, data))
+            if method_name == "getChatMember":
+                uid = int(data["user_id"])
+                tg_user = TgUser(id=uid, is_bot=False, first_name=f"U{uid}")
+                if uid in self.admin_ids:
+                    return ChatMemberAdministrator.model_construct(
+                        status="administrator",
+                        user=tg_user,
+                        can_be_edited=False,
+                        is_anonymous=False,
+                        can_manage_chat=True,
+                    )
+                return ChatMemberMember(user=tg_user)
+            if method_name in ("sendMessage", "editMessageText"):
+                return TgMessage(
+                    message_id=200,
+                    date=int(time.time()),
+                    chat={"id": int(data.get("chat_id", -100123456)), "type": "channel"},
+                    from_user=TgUser(id=999, is_bot=True, first_name="SuperBot"),
+                    text=data.get("text", ""),
+                )
+            return True
+
+        async def stream_content(self, url, headers=None, timeout=30, chunk_size=65536, raise_for_status=True):
+            yield b""
+
+        async def close(self):
+            pass
+
+    async def scenario():
+        await _reset_db()
+        transport = httpx.ASGITransport(app=app)
+        owner_headers = {"Authorization": "tma dev:80001:ShopOwner"}
+        buyer_headers = {"Authorization": "tma dev:80002:Buyer"}
+        channel_id = -1001234567890
+        channel_admin_id = 80003
+        stranger_id = 80004
+
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            sh = (
+                await client.post(
+                    "/api/v1/shops",
+                    headers=owner_headers,
+                    json={
+                        "name": "Kanal Do'kon",
+                        "slug": "kanal-dokon",
+                        "is_public": True,
+                        "region": "Farg'ona viloyati",
+                        "district": "Farg'ona shahri",
+                        "category_type": "Oziq-ovqat",
+                        "channel_id": str(channel_id),
+                    },
+                )
+            ).json()
+            pr = (
+                await client.post(
+                    "/api/v1/shops/kanal-dokon/products",
+                    headers=owner_headers,
+                    json={"name": "Non", "price": 5000},
+                )
+            ).json()
+            ord_json = (
+                await client.post(
+                    "/api/v1/shops/kanal-dokon/orders",
+                    headers=buyer_headers,
+                    json={
+                        "items": [{"product_id": pr["id"], "quantity": 2}],
+                        "pickup_type": "pickup",
+                        "payment_method": "cash",
+                        "customer_name": "Buyer",
+                        "customer_phone": "+998901112233",
+                    },
+                )
+            ).json()
+            order_id = ord_json["id"]
+
+        session = AuthCheckSession(admin_ids={channel_admin_id})
+        bot = Bot(
+            token=settings.BOT_TOKEN,
+            session=session,
+            default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+        )
+        seq = 1
+
+        async def click_status(actor_id: int, chat_id: int, chat_type: str, target_status: str):
+            nonlocal seq
+            seq += 1
+            payload = {
+                "update_id": seq,
+                "callback_query": {
+                    "id": f"cb_{seq}",
+                    "from": {"id": actor_id, "is_bot": False, "first_name": f"User{actor_id}"},
+                    "chat_instance": "ci_auth",
+                    "data": f"order_status:{order_id}:{target_status}",
+                    "message": {
+                        "message_id": 500,
+                        "date": int(time.time()),
+                        "chat": {"id": chat_id, "type": chat_type},
+                        "text": "Chek",
+                    },
+                },
+            }
+            await dispatcher.feed_update(bot, Update.model_validate(payload, context={"bot": bot}))
+
+        # 1. Begona foydalanuvchi shaxsiy chatdan bosa -> rad etiladi
+        await click_status(stranger_id, stranger_id, "private", "accepted")
+        async with AsyncSessionLocal() as db:
+            o = (await db.execute(select(ShopOrder).where(ShopOrder.id == order_id))).scalar_one()
+            assert o.status == "new"
+
+        # 2. Kanaldagi oddiy obunachi (admin emas) bosa -> rad etiladi
+        await click_status(stranger_id, channel_id, "channel", "accepted")
+        async with AsyncSessionLocal() as db:
+            o = (await db.execute(select(ShopOrder).where(ShopOrder.id == order_id))).scalar_one()
+            assert o.status == "new"
+
+        # 3. Kanal admini do'kon kanalidan bosa -> qabul qilinadi
+        await click_status(channel_admin_id, channel_id, "channel", "accepted")
+        async with AsyncSessionLocal() as db:
+            o = (await db.execute(select(ShopOrder).where(ShopOrder.id == order_id))).scalar_one()
+            assert o.status == "accepted"
+
+        # 4. Do'kon egasi "completed" holatiga o'tkaza oladi
+        await click_status(80001, channel_id, "channel", "completed")
+        async with AsyncSessionLocal() as db:
+            o = (await db.execute(select(ShopOrder).where(ShopOrder.id == order_id))).scalar_one()
+            assert o.status == "completed"
 
     anyio.run(scenario)

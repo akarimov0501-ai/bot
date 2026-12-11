@@ -1,3 +1,4 @@
+import hmac
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
@@ -6,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot.main_bot import feed_update
 from app.core.config import settings
-from app.core.security import decrypt_token
+from app.core.security import decrypt_token, derive_custom_webhook_secret
 from app.db.session import get_db
 from app.models.core import CustomBot
 
@@ -21,7 +22,10 @@ async def main_bot_webhook(
     if (
         settings.WEBHOOK_SECRET
         and settings.ENV == "production"
-        and x_telegram_bot_api_secret_token != settings.WEBHOOK_SECRET
+        and (
+            not x_telegram_bot_api_secret_token
+            or not hmac.compare_digest(x_telegram_bot_api_secret_token, settings.WEBHOOK_SECRET)
+        )
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -37,8 +41,23 @@ async def main_bot_webhook(
 async def custom_bot_webhook(
     bot_id: int,
     request: Request,
+    x_telegram_bot_api_secret_token: Optional[str] = Header(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, bool]:
+    expected_secret = derive_custom_webhook_secret(bot_id)
+    if (
+        expected_secret
+        and settings.ENV == "production"
+        and (
+            not x_telegram_bot_api_secret_token
+            or not hmac.compare_digest(x_telegram_bot_api_secret_token, expected_secret)
+        )
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Custom bot webhook secret token yaroqsiz",
+        )
+
     res = await db.execute(
         select(CustomBot).where(
             CustomBot.bot_id == bot_id,

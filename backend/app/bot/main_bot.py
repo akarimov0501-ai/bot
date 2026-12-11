@@ -144,7 +144,7 @@ async def _get_or_create_tg_user(db: AsyncSession, tg_user: Any) -> User:
 
 def _main_menu_payload() -> tuple[str, InlineKeyboardMarkup]:
     text = (
-        "Assalomu alaykum! <b>Yagona Super-Bot Ekotizimi</b>ga xush kelibsiz.\n\n"
+        "Assalomu alaykum! <b>Do'kon va Kafe Konstruktori</b>ga xush kelibsiz.\n\n"
         "Kerakli bo'limni tanlang:\n"
         "• <b>🛒 Xaridor</b> — hududingizdagi do'konlarni topish va buyurtma berish\n"
         "• <b>🏪 Sotuvchi</b> — do'kon ochish, menyuni boshqarish va shaxsiy bot ulash"
@@ -154,16 +154,6 @@ def _main_menu_payload() -> tuple[str, InlineKeyboardMarkup]:
             [
                 InlineKeyboardButton(text="🛒 Xaridor", callback_data="buyer:menu"),
                 InlineKeyboardButton(text="🏪 Sotuvchi", callback_data="seller:menu"),
-            ],
-            [
-                InlineKeyboardButton(
-                    text="🏭 Sex ERP",
-                    web_app=WebAppInfo(url=_mini_app_url("/erp")),
-                ),
-                InlineKeyboardButton(
-                    text="⚽ Futbol Ligasi",
-                    web_app=WebAppInfo(url=_mini_app_url("/liga")),
-                ),
             ],
         ]
     )
@@ -528,46 +518,29 @@ async def handle_start(
     async with AsyncSessionLocal() as db:
         user = await _get_or_create_tg_user(db, message.from_user)
 
-        # Agar custom sub-bot bo'lsa, faqat o'sha do'kon/korxonani ochamiz
-        if custom_bot is not None:
-            if custom_bot.target_type == "shop":
-                shop_res = await db.execute(select(Shop).where(Shop.id == custom_bot.target_id))
-                shop = shop_res.scalar_one_or_none()
-                if shop:
-                    kb = InlineKeyboardMarkup(
-                        inline_keyboard=[
-                            [
-                                InlineKeyboardButton(
-                                    text=f"🛍 {shop.name} do'konini ochish",
-                                    web_app=WebAppInfo(url=_mini_app_url(f"/shop/{shop.slug}")),
-                                )
-                            ],
-                            [
-                                InlineKeyboardButton(
-                                    text="📋 Menyu (chatda ko'rish)",
-                                    callback_data=f"buyer:shop:{shop.id}",
-                                )
-                            ],
-                        ]
-                    )
-                    await message.answer(
-                        f"Assalomu alaykum! <b>{html.escape(shop.name)}</b> rasmiy botiga xush kelibsiz.",
-                        reply_markup=kb,
-                    )
-                    return
-            elif custom_bot.target_type == "company":
+        # Agar custom sub-bot bo'lsa, faqat o'sha do'konni ochamiz
+        if custom_bot is not None and custom_bot.target_type == "shop":
+            shop_res = await db.execute(select(Shop).where(Shop.id == custom_bot.target_id))
+            shop = shop_res.scalar_one_or_none()
+            if shop:
                 kb = InlineKeyboardMarkup(
                     inline_keyboard=[
                         [
                             InlineKeyboardButton(
-                                text="🏭 Sex ERP tizimini ochish",
-                                web_app=WebAppInfo(url=_mini_app_url(f"/erp?company_id={custom_bot.target_id}")),
+                                text=f"🛍 {shop.name} do'konini ochish",
+                                web_app=WebAppInfo(url=_mini_app_url(f"/shop/{shop.slug}")),
                             )
-                        ]
+                        ],
+                        [
+                            InlineKeyboardButton(
+                                text="📋 Menyu (chatda ko'rish)",
+                                callback_data=f"buyer:shop:{shop.id}",
+                            )
+                        ],
                     ]
                 )
                 await message.answer(
-                    "Assalomu alaykum! Korxona boshqaruv paneliga xush kelibsiz.",
+                    f"Assalomu alaykum! <b>{html.escape(shop.name)}</b> rasmiy botiga xush kelibsiz.",
                     reply_markup=kb,
                 )
                 return
@@ -1904,6 +1877,38 @@ async def handle_order_status_callback(callback: CallbackQuery) -> None:
         shop = shop_res.scalar_one_or_none()
         if shop is None:
             await callback.answer("Do'kon topilmadi", show_alert=True)
+            return
+
+        # Egadorlik yoki kanal admini tekshiruvi
+        actor_tg_id = callback.from_user.id if callback.from_user else None
+        owner_res = await db.execute(select(User).where(User.id == shop.owner_id))
+        owner = owner_res.scalar_one_or_none()
+        is_authorized = bool(owner and actor_tg_id and owner.telegram_id == actor_tg_id)
+
+        if not is_authorized and actor_tg_id and callback.message and shop.channel_id:
+            configured_ch = str(shop.channel_id).strip()
+            msg_chat = callback.message.chat
+            in_shop_channel = False
+            if configured_ch.startswith("@"):
+                in_shop_channel = bool(
+                    msg_chat.username and f"@{msg_chat.username}".lower() == configured_ch.lower()
+                )
+            else:
+                in_shop_channel = str(msg_chat.id) == configured_ch
+
+            if in_shop_channel and callback.bot:
+                try:
+                    member = await callback.bot.get_chat_member(msg_chat.id, actor_tg_id)
+                    if getattr(member, "status", None) in ("creator", "administrator"):
+                        is_authorized = True
+                except Exception as exc:
+                    logger.warning("Kanal adminini tekshirishda xatolik: %s", exc)
+
+        if not is_authorized:
+            await callback.answer(
+                "Sizda bu buyurtma holatini o'zgartirish huquqi yo'q",
+                show_alert=True,
+            )
             return
 
         order.status = new_status

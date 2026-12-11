@@ -6,9 +6,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.security import decrypt_token, encrypt_token
+from app.core.security import decrypt_token, derive_custom_webhook_secret, encrypt_token
 from app.models.core import CustomBot, User
-from app.models.erp import Company
 from app.models.shop import Shop
 from app.services.subscription import get_effective_plan
 
@@ -19,24 +18,17 @@ async def _ensure_target_access(
     target_type: str,
     target_id: int,
 ) -> Optional[str]:
-    """Egalikni va Trial/PRO tarifini tekshiradi. Shop bo'lsa slug qaytaradi."""
-    if target_type == "shop":
-        res = await db.execute(
-            select(Shop).where(Shop.id == target_id, Shop.owner_id == user.id)
-        )
-        shop = res.scalar_one_or_none()
-        if shop is None:
-            raise HTTPException(status_code=404, detail="Do'kon topilmadi")
-        plan, _ = await get_effective_plan(db, "shop", target_id)
-        slug = shop.slug
-    else:
-        res = await db.execute(
-            select(Company).where(Company.id == target_id, Company.owner_id == user.id)
-        )
-        if res.scalar_one_or_none() is None:
-            raise HTTPException(status_code=404, detail="Korxona topilmadi")
-        plan, _ = await get_effective_plan(db, "erp", target_id)
-        slug = None
+    """Egalikni va Trial/PRO tarifini tekshiradi. Shop slug qaytaradi."""
+    if target_type != "shop":
+        raise HTTPException(status_code=400, detail="Faqat do'kon uchun shaxsiy bot ulash mumkin")
+    res = await db.execute(
+        select(Shop).where(Shop.id == target_id, Shop.owner_id == user.id)
+    )
+    shop = res.scalar_one_or_none()
+    if shop is None:
+        raise HTTPException(status_code=404, detail="Do'kon topilmadi")
+    plan, _ = await get_effective_plan(db, "shop", target_id)
+    slug = shop.slug
 
     if plan == "free":
         raise HTTPException(
@@ -87,14 +79,18 @@ async def register_custom_bot_service(
         tg_bot_username = str(bot_info.get("username") or f"bot_{tg_bot_id}")
 
         webhook_url = f"{base_url}/webhook/custom/{tg_bot_id}"
+        webhook_payload = {
+            "url": webhook_url,
+            "allowed_updates": ["message", "callback_query"],
+            "drop_pending_updates": False,
+        }
+        secret_token = derive_custom_webhook_secret(tg_bot_id)
+        if secret_token:
+            webhook_payload["secret_token"] = secret_token
         try:
             wh_resp = await client.post(
                 f"https://api.telegram.org/bot{clean_token}/setWebhook",
-                json={
-                    "url": webhook_url,
-                    "allowed_updates": ["message", "callback_query"],
-                    "drop_pending_updates": False,
-                },
+                json=webhook_payload,
             )
         except httpx.HTTPError as exc:
             raise HTTPException(
@@ -107,15 +103,15 @@ async def register_custom_bot_service(
             desc = wh_data.get("description") or "Webhook o'rnatib bo'lmadi"
             raise HTTPException(status_code=400, detail=f"Telegram webhook xatosi: {desc}")
 
-        # Sub-bot menyu tugmasini to'g'ridan-to'g'ri do'kon yoki ERP vitrinasiga ulaymiz
-        menu_url = f"{base_url}/shop/{slug}" if target_type == "shop" and slug else f"{base_url}/erp?company_id={target_id}"
+        # Sub-bot menyu tugmasini to'g'ridan-to'g'ri do'kon vitrinasiga ulaymiz
+        menu_url = f"{base_url}/shop/{slug}"
         try:
             await client.post(
                 f"https://api.telegram.org/bot{clean_token}/setChatMenuButton",
                 json={
                     "menu_button": {
                         "type": "web_app",
-                        "text": "🛍 Do'konni ochish" if target_type == "shop" else "🏭 Sex ERP",
+                        "text": "🛍 Do'konni ochish",
                         "web_app": {"url": menu_url},
                     }
                 },

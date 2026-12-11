@@ -21,6 +21,7 @@ STATUS_LABELS: dict[str, str] = {
     "accepted": "✅ Qabul qilindi",
     "preparing": "👨‍🍳 Tayyorlanmoqda",
     "on_the_way": "🚚 Yo'lda",
+    "completed": "🏁 Yakunlandi / Yetkazildi",
     "cancelled": "❌ Bekor qilindi",
 }
 
@@ -30,6 +31,7 @@ def build_order_keyboard(order_id: int, current_status: str) -> InlineKeyboardMa
         ("accepted", "✅ Qabul qilindi"),
         ("preparing", "👨‍🍳 Tayyorlanmoqda"),
         ("on_the_way", "🚚 Yo'lda"),
+        ("completed", "🏁 Yakunlandi"),
         ("cancelled", "❌ Bekor qilish"),
     ]
     row1 = [
@@ -44,9 +46,16 @@ def build_order_keyboard(order_id: int, current_status: str) -> InlineKeyboardMa
             text=f"• {label}" if st == current_status else label,
             callback_data=f"order_status:{order_id}:{st}",
         )
-        for st, label in buttons[2:]
+        for st, label in buttons[2:4]
     ]
-    return InlineKeyboardMarkup(inline_keyboard=[row1, row2])
+    row3 = [
+        InlineKeyboardButton(
+            text=f"• {label}" if st == current_status else label,
+            callback_data=f"order_status:{order_id}:{st}",
+        )
+        for st, label in buttons[4:]
+    ]
+    return InlineKeyboardMarkup(inline_keyboard=[row1, row2, row3])
 
 
 def format_order_receipt_html(
@@ -73,6 +82,18 @@ def format_order_receipt_html(
     if order.delivery_time:
         lines.append(f"⏰ Vaqt: {html.escape(order.delivery_time)}")
     lines.append(f"💰 To'lov: {payment_label}")
+    if order.payment_receipt_url:
+        raw_receipt = order.payment_receipt_url.strip()
+        if raw_receipt.startswith(("http://", "https://")):
+            receipt_href = raw_receipt
+        elif raw_receipt.startswith("/"):
+            receipt_href = f"{settings.WEBHOOK_BASE_URL.rstrip('/')}{raw_receipt}"
+        else:
+            receipt_href = ""
+        if receipt_href.startswith(("http://", "https://")):
+            lines.append(
+                f"📎 <a href=\"{html.escape(receipt_href, quote=True)}\">To'lov chekini ko'rish</a>"
+            )
     lines.append("")
     lines.append("<b>Mahsulotlar:</b>")
     for idx, it in enumerate(items, start=1):

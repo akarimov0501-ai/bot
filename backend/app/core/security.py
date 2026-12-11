@@ -39,6 +39,17 @@ def decrypt_token(encrypted_token: str) -> str:
         raise ValueError("Bot tokenini shifrdan chiqarib bo'lmadi") from exc
 
 
+def derive_custom_webhook_secret(bot_id: int) -> str:
+    """Har bir shaxsiy sub-bot uchun deterministik Telegram webhook secret token generatsiya qiladi."""
+    if not settings.WEBHOOK_SECRET:
+        return ""
+    return hmac.new(
+        settings.WEBHOOK_SECRET.encode("utf-8"),
+        f"custom-bot:{bot_id}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
 @dataclass
 class VerifiedInitData:
     telegram_id: int

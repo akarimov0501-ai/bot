@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     MINI_APP_SHORT_NAME: str = "app"
     WEBHOOK_BASE_URL: str = "https://example.com"
     WEBHOOK_SECRET: str = "dev-webhook-secret"
+    ADMIN_TELEGRAM_IDS: str = ""
     INIT_DATA_MAX_AGE_SECONDS: int = 86400
     ALLOW_DEV_AUTH: bool = True
 
@@ -50,6 +51,19 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173",
         "https://web.telegram.org",
     ]
+
+    @property
+    def admin_telegram_ids(self) -> set[int]:
+        ids: set[int] = set()
+        for part in self.ADMIN_TELEGRAM_IDS.split(","):
+            raw = part.strip()
+            if not raw:
+                continue
+            try:
+                ids.add(int(raw))
+            except ValueError:
+                continue
+        return ids
 
 
 @lru_cache

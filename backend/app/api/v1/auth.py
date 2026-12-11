@@ -4,10 +4,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.security import get_current_user
 from app.db.session import get_db
 from app.models.core import CustomBot, User, WalletTransaction
-from app.models.erp import Company
 from app.models.shop import Shop
 from app.schemas.core import (
     ContactSaveIn,
@@ -68,6 +68,11 @@ async def topup_wallet(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> User:
+    if settings.ENV == "production" and user.telegram_id not in settings.admin_telegram_ids:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Productionda balansni faqat administrator yoki to'lov tizimi orqali to'ldirish mumkin",
+        )
     user.balance = Decimal(user.balance) + payload.amount
     tx = WalletTransaction(
         user_id=user.id,
@@ -88,13 +93,10 @@ async def upgrade_to_pro(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if module not in ("shop", "erp"):
-        raise HTTPException(status_code=400, detail="Modul 'shop' yoki 'erp' bo'lishi kerak")
+    if module != "shop":
+        raise HTTPException(status_code=400, detail="Modul 'shop' bo'lishi kerak")
 
-    if module == "shop":
-        res = await db.execute(select(Shop).where(Shop.id == target_id, Shop.owner_id == user.id))
-    else:
-        res = await db.execute(select(Company).where(Company.id == target_id, Company.owner_id == user.id))
+    res = await db.execute(select(Shop).where(Shop.id == target_id, Shop.owner_id == user.id))
     if res.scalar_one_or_none() is None:
         raise HTTPException(status_code=404, detail="Ob'ekt topilmadi yoki siz egasi emassiz")
 

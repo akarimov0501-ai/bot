@@ -23,6 +23,7 @@ import {
 } from '@/api/client';
 import { isLightHex, ThemeProvider } from '@/context/ThemeContext';
 import { StorefrontView } from '@/components/storefront/StorefrontView';
+import { SHOP_CATEGORY_TYPES, UZ_REGIONS } from '@/data/constants';
 import { defaultTheme, demoShop, formatPrice } from '@/data/mock';
 import {
   clearShopConfig,
@@ -80,33 +81,9 @@ const sectionLabels: Record<SectionKey, string> = {
   footer: 'Footer',
 };
 
-const REGION_OPTIONS = [
-  "Farg'ona viloyati",
-  'Namangan viloyati',
-  'Andijon viloyati',
-  'Toshkent shahri',
-  'Toshkent viloyati',
-  'Samarqand viloyati',
-  'Buxoro viloyati',
-  "Qashqadaryo viloyati",
-  'Surxondaryo viloyati',
-  'Xorazm viloyati',
-  'Navoiy viloyati',
-  'Jizzax viloyati',
-  'Sirdaryo viloyati',
-  "Qoraqalpog'iston Respublikasi",
-];
+const REGION_OPTIONS = UZ_REGIONS;
 
-const CATEGORY_TYPE_OPTIONS = [
-  'Tort va pishiriqlar',
-  'Kafe va taomlar',
-  'Kiyim-kechak',
-  'Qurilish mollari',
-  'Oziq-ovqat',
-  'Elektronika',
-  "Gullar va sovg'alar",
-  'Boshqa',
-];
+const CATEGORY_TYPE_OPTIONS = SHOP_CATEGORY_TYPES;
 
 const themePresets: {
   name: string;

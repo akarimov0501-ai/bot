@@ -21,12 +21,12 @@ from app.db.base import Base, JSONBType, PKBigInt, utcnow
 def default_theme_config() -> dict[str, Any]:
     return {
         "theme": {
-            "mode": "dark",
-            "primary_color": "#E11D48",
-            "background_color": "#0B0F17",
-            "card_color": "#151B28",
-            "text_color": "#F8FAFC",
-            "border_radius": "lg",
+            "mode": "light",
+            "primary_color": "#1A6B72",
+            "background_color": "#EEF2F5",
+            "card_color": "#FFFFFF",
+            "text_color": "#102542",
+            "border_radius": "md",
             "layout": "grid_2",
         },
         "branding": {
@@ -67,6 +67,7 @@ class Shop(Base):
 
     work_hours_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONBType, nullable=True)
     min_prep_hours: Mapped[int] = mapped_column(Integer, default=0)
+    last_order_number: Mapped[int] = mapped_column(Integer, default=100, server_default="100")
     theme_config: Mapped[dict[str, Any]] = mapped_column(JSONBType, default=default_theme_config)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -138,7 +139,7 @@ class ShopOrder(Base):
     payment_receipt_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(
         String(32), default="new", index=True
-    )  # new | accepted | preparing | on_the_way | cancelled
+    )  # new | accepted | preparing | on_the_way | completed | cancelled
     channel_message_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(

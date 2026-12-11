@@ -141,7 +141,7 @@ class OrderCreateIn(BaseModel):
 
 
 class OrderStatusUpdateIn(BaseModel):
-    status: Literal["new", "accepted", "preparing", "on_the_way", "cancelled"]
+    status: Literal["new", "accepted", "preparing", "on_the_way", "completed", "cancelled"]
 
 
 class OrderItemOut(BaseModel):
