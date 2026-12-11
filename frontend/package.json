@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test:e2e": "playwright test"
+    "test:e2e": "npx @playwright/test test"
   },
   "dependencies": {
     "react": "^18.3.1",
@@ -15,7 +15,6 @@
     "react-router-dom": "^6.26.2"
   },
   "devDependencies": {
-    "@playwright/test": "^1.49.0",
     "@types/react": "^18.3.5",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
