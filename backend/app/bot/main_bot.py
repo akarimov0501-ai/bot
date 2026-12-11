@@ -1,9 +1,15 @@
+import html
+import io
 import logging
-from typing import Optional
+import re
+import uuid
+from decimal import Decimal, InvalidOperation
+from typing import Any, Optional
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandStart
 from aiogram.filters.command import CommandObject
 from aiogram.types import (
@@ -17,30 +23,494 @@ from aiogram.types import (
     Update,
     WebAppInfo,
 )
-from sqlalchemy import select
+from fastapi import HTTPException
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
+from app.bot.state import clear_bot_state, get_bot_state, patch_bot_state
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
 from app.models.core import CustomBot, User
-from app.models.shop import Shop, ShopOrder, ShopOrderItem
+from app.models.shop import Shop, ShopCategory, ShopOrder, ShopOrderItem, ShopProduct, default_theme_config
+from app.services.custom_bot import disconnect_custom_bot_service, register_custom_bot_service
+from app.services.media import process_and_store_image
 from app.services.receipt import (
     STATUS_LABELS,
     build_order_keyboard,
     format_order_receipt_html,
     notify_customer_order_status,
 )
+from app.services.subscription import (
+    create_initial_trial,
+    enforce_shop_product_limit,
+    get_effective_plan,
+    upgrade_subscription_from_wallet,
+)
 
 logger = logging.getLogger(__name__)
 
 router = Router()
 
+UZ_REGIONS = [
+    "Farg'ona viloyati",
+    "Namangan viloyati",
+    "Andijon viloyati",
+    "Toshkent shahri",
+    "Toshkent viloyati",
+    "Samarqand viloyati",
+    "Buxoro viloyati",
+    "Qashqadaryo viloyati",
+    "Surxondaryo viloyati",
+    "Xorazm viloyati",
+    "Navoiy viloyati",
+    "Jizzax viloyati",
+    "Sirdaryo viloyati",
+    "Qoraqalpog'iston Respublikasi",
+]
+
+SHOP_CATEGORIES = [
+    "Tort va pishiriqlar",
+    "Kafe va taomlar",
+    "Kiyim-kechak",
+    "Qurilish mollari",
+    "Oziq-ovqat",
+    "Elektronika",
+    "Gullar va sovg'alar",
+    "Boshqa",
+]
+
+UNIT_PRESETS = ["1 dona", "1 kg", "0.5 kg", "1 porsiya"]
+MENU_PAGE_SIZE = 8
+
 
 def _mini_app_url(path: str = "") -> str:
     base = settings.WEBHOOK_BASE_URL.rstrip("/")
-    if not path:
-        return base
-    return f"{base}{path}"
+    return base if not path else f"{base}{path}"
+
+
+def _slugify(value: str) -> str:
+    cleaned = re.sub(r"['‘’`ʻ]+", "", value.lower())
+    slug = re.sub(r"[^a-z0-9]+", "-", cleaned).strip("-")
+    return slug or f"shop-{uuid.uuid4().hex[:6]}"
+
+
+def _chunk_buttons(buttons: list[InlineKeyboardButton], cols: int = 2) -> list[list[InlineKeyboardButton]]:
+    return [buttons[i : i + cols] for i in range(0, len(buttons), cols)]
+
+
+async def _safe_edit(
+    callback: CallbackQuery,
+    text: str,
+    reply_markup: Optional[InlineKeyboardMarkup] = None,
+) -> None:
+    if callback.message is None:
+        return
+    try:
+        await callback.message.edit_text(
+            text=text,
+            reply_markup=reply_markup,
+            disable_web_page_preview=True,
+        )
+    except TelegramBadRequest as exc:
+        msg = str(exc).lower()
+        if "message is not modified" in msg:
+            return
+        await callback.message.answer(
+            text=text,
+            reply_markup=reply_markup,
+            disable_web_page_preview=True,
+        )
+
+
+async def _get_or_create_tg_user(db: AsyncSession, tg_user: Any) -> User:
+    res = await db.execute(select(User).where(User.telegram_id == tg_user.id))
+    user = res.scalar_one_or_none()
+    if user is None:
+        full_name = (
+            f"{tg_user.first_name or ''} {tg_user.last_name or ''}".strip()
+            or f"User {tg_user.id}"
+        )
+        user = User(
+            telegram_id=tg_user.id,
+            full_name=full_name,
+            username=tg_user.username,
+        )
+        db.add(user)
+        await db.commit()
+        await db.refresh(user)
+    return user
+
+
+def _main_menu_payload() -> tuple[str, InlineKeyboardMarkup]:
+    text = (
+        "Assalomu alaykum! <b>Yagona Super-Bot Ekotizimi</b>ga xush kelibsiz.\n\n"
+        "Kerakli bo'limni tanlang:\n"
+        "• <b>🛒 Xaridor</b> — hududingizdagi do'konlarni topish va buyurtma berish\n"
+        "• <b>🏪 Sotuvchi</b> — do'kon ochish, menyuni boshqarish va shaxsiy bot ulash"
+    )
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="🛒 Xaridor", callback_data="buyer:menu"),
+                InlineKeyboardButton(text="🏪 Sotuvchi", callback_data="seller:menu"),
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🏭 Sex ERP",
+                    web_app=WebAppInfo(url=_mini_app_url("/erp")),
+                ),
+                InlineKeyboardButton(
+                    text="⚽ Futbol Ligasi",
+                    web_app=WebAppInfo(url=_mini_app_url("/liga")),
+                ),
+            ],
+        ]
+    )
+    return text, kb
+
+
+def _buyer_menu_payload() -> tuple[str, InlineKeyboardMarkup]:
+    text = (
+        "🛒 <b>Xaridor bo'limi</b>\n\n"
+        "Mini do'kon katalogini ochishingiz yoki saytga kirmasdan botning o'zidan "
+        "<b>Viloyat → Shahar → Soha</b> orqali mavjud do'konlarni topishingiz mumkin."
+    )
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🛍 Mini do'kon (Katalog)",
+                    web_app=WebAppInfo(url=_mini_app_url("/catalog")),
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🔍 Botdan qidirish (Viloyat → Shahar → Soha)",
+                    callback_data="buyer:regions",
+                )
+            ],
+            [InlineKeyboardButton(text="⬅️ Bosh menyu", callback_data="start:menu")],
+        ]
+    )
+    return text, kb
+
+
+async def _send_shop_menu_in_chat(
+    target_msg: Message,
+    db: AsyncSession,
+    shop: Shop,
+    is_custom_bot: bool = False,
+) -> None:
+    cats_res = await db.execute(
+        select(ShopCategory).where(ShopCategory.shop_id == shop.id).order_by(ShopCategory.sort_order, ShopCategory.id)
+    )
+    prods_res = await db.execute(
+        select(ShopProduct)
+        .where(ShopProduct.shop_id == shop.id, ShopProduct.is_available.is_(True))
+        .order_by(ShopProduct.sort_order, ShopProduct.id)
+    )
+    cats = {c.id: c for c in cats_res.scalars().all()}
+    prods = list(prods_res.scalars().all())
+
+    lines = [
+        f"🛍 <b>{html.escape(shop.name)}</b>",
+        f"📍 {html.escape(shop.region)}, {html.escape(shop.district)} · {html.escape(shop.category_type)}",
+        "",
+    ]
+    if not prods:
+        lines.append("Hozircha mavjud mahsulotlar qo'shilmagan.")
+    else:
+        grouped: dict[str, list[ShopProduct]] = {}
+        for p in prods[:30]:
+            cat = cats.get(p.category_id) if p.category_id else None
+            label = f"{cat.emoji + ' ' if cat and cat.emoji else ''}{cat.name}" if cat else "Boshqa"
+            grouped.setdefault(label, []).append(p)
+        for cat_name, items in grouped.items():
+            lines.append(f"<b>{html.escape(cat_name)}:</b>")
+            for it in items:
+                unit_txt = f" ({html.escape(it.unit)})" if it.unit else ""
+                lines.append(f"• {html.escape(it.name)}{unit_txt} — <b>{int(it.price):,} so'm</b>")
+            lines.append("")
+
+    rows = [
+        [
+            InlineKeyboardButton(
+                text=f"🛍 {shop.name} — Buyurtma berish",
+                web_app=WebAppInfo(url=_mini_app_url(f"/shop/{shop.slug}")),
+            )
+        ]
+    ]
+    if not is_custom_bot:
+        rows.append([InlineKeyboardButton(text="🔍 Boshqa do'konlar", callback_data="buyer:regions")])
+    kb = InlineKeyboardMarkup(inline_keyboard=rows)
+    await target_msg.answer("\n".join(lines).strip(), reply_markup=kb, disable_web_page_preview=True)
+
+
+async def _seller_dashboard_payload(
+    db: AsyncSession,
+    user: User,
+    preferred_shop_id: Optional[int] = None,
+) -> tuple[str, InlineKeyboardMarkup]:
+    res = await db.execute(
+        select(Shop).where(Shop.owner_id == user.id).order_by(Shop.created_at.desc())
+    )
+    shops = list(res.scalars().all())
+    if not shops:
+        text = (
+            "🏪 <b>Sotuvchi bo'limi</b>\n\n"
+            "Sizda hali yaratilgan do'kon yo'q. Botning o'zidan yoki konstruktor ilovasidan "
+            "30 soniyada o'z do'koningizni ochishingiz mumkin (14 kunlik PRO trial bilan)."
+        )
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="➕ Botda yangi do'kon ochish", callback_data="seller:newshop")],
+                [
+                    InlineKeyboardButton(
+                        text="🎨 Konstruktor (Mini App)",
+                        web_app=WebAppInfo(url=_mini_app_url("/constructor?new=1")),
+                    )
+                ],
+                [InlineKeyboardButton(text="⬅️ Bosh menyu", callback_data="start:menu")],
+            ]
+        )
+        return text, kb
+
+    shop = next((s for s in shops if s.id == preferred_shop_id), shops[0])
+    await patch_bot_state(user.telegram_id, active_shop_id=shop.id)
+
+    prod_count = (
+        await db.execute(select(func.count(ShopProduct.id)).where(ShopProduct.shop_id == shop.id))
+    ).scalar_one()
+    plan, _ = await get_effective_plan(db, "shop", shop.id)
+    bot_res = await db.execute(
+        select(CustomBot).where(CustomBot.target_type == "shop", CustomBot.target_id == shop.id)
+    )
+    linked_bot = bot_res.scalar_one_or_none()
+
+    plan_label = {"trial": "Trial (PRO)", "pro": "PRO", "free": "Bepul (max 10)"}.get(plan, plan)
+    vis_label = "Ochiq katalog" if shop.is_public else "Yopiq (faqat havola)"
+    bot_line = f"🤖 Shaxsiy bot: @{html.escape(linked_bot.bot_username)}" if linked_bot else "🤖 Shaxsiy bot: Ulanmagan"
+
+    text = (
+        f"🏪 <b>{html.escape(shop.name)}</b>\n"
+        f"📍 {html.escape(shop.region)}, {html.escape(shop.district)} · {html.escape(shop.category_type)}\n"
+        f"🌐 Ko'rinish: <b>{vis_label}</b>\n"
+        f"📦 Mahsulotlar: <b>{prod_count}</b> ta · Tarif: <b>{plan_label}</b>\n"
+        f"{bot_line}"
+    )
+
+    rows: list[list[InlineKeyboardButton]] = [
+        [
+            InlineKeyboardButton(
+                text="🎨 Do'konni boshqarish",
+                web_app=WebAppInfo(url=_mini_app_url(f"/constructor/{shop.slug}")),
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="📋 Menyuni boshqarish (Botda)",
+                callback_data=f"sm:menu:{shop.id}",
+            ),
+            InlineKeyboardButton(
+                text="📦 Buyurtmalar",
+                web_app=WebAppInfo(url=_mini_app_url(f"/orders/{shop.slug}")),
+            ),
+        ],
+        [
+            InlineKeyboardButton(
+                text="🤖 Shaxsiy botni ulash",
+                callback_data=f"sb:menu:{shop.id}",
+            ),
+            InlineKeyboardButton(
+                text="➕ Yangi do'kon",
+                callback_data="seller:newshop",
+            ),
+        ],
+    ]
+    if len(shops) > 1:
+        rows.append([InlineKeyboardButton(text="🔄 Boshqa do'kon tanlash", callback_data="seller:switch")])
+    rows.append([InlineKeyboardButton(text="⬅️ Bosh menyu", callback_data="start:menu")])
+
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _seller_menu_payload(
+    db: AsyncSession,
+    shop: Shop,
+    page: int = 0,
+) -> tuple[str, InlineKeyboardMarkup]:
+    prods_res = await db.execute(
+        select(ShopProduct)
+        .where(ShopProduct.shop_id == shop.id)
+        .order_by(ShopProduct.sort_order, ShopProduct.id.desc())
+    )
+    prods = list(prods_res.scalars().all())
+    cat_count = (
+        await db.execute(select(func.count(ShopCategory.id)).where(ShopCategory.shop_id == shop.id))
+    ).scalar_one()
+    plan, _ = await get_effective_plan(db, "shop", shop.id)
+
+    total_pages = max(1, (len(prods) + MENU_PAGE_SIZE - 1) // MENU_PAGE_SIZE)
+    page = max(0, min(page, total_pages - 1))
+    page_items = prods[page * MENU_PAGE_SIZE : (page + 1) * MENU_PAGE_SIZE]
+
+    limit_txt = f"{len(prods)} / {settings.SHOP_FREE_PRODUCT_LIMIT}" if plan == "free" else f"{len(prods)} (cheksiz)"
+    text = (
+        f"📋 <b>{html.escape(shop.name)} — Menyu boshqaruvi</b>\n"
+        f"📁 Kategoriyalar: <b>{cat_count}</b> ta · 🛍 Mahsulotlar: <b>{limit_txt}</b>\n\n"
+        "Tahrirlash uchun mahsulotni tanlang yoki yangisini qo'shing:"
+    )
+
+    rows: list[list[InlineKeyboardButton]] = [
+        [
+            InlineKeyboardButton(text="➕ Mahsulot qo'shish", callback_data=f"sm:add:{shop.id}"),
+            InlineKeyboardButton(text="📁 Kategoriyalar", callback_data=f"sm:cats:{shop.id}"),
+        ]
+    ]
+    for p in page_items:
+        st = "✅" if p.is_available else "⛔"
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"{st} {p.name} — {int(p.price):,} so'm",
+                    callback_data=f"sm:prod:{p.id}",
+                )
+            ]
+        )
+
+    if total_pages > 1:
+        nav_row = []
+        if page > 0:
+            nav_row.append(InlineKeyboardButton(text="⬅️ Oldingi", callback_data=f"sm:page:{shop.id}:{page - 1}"))
+        nav_row.append(InlineKeyboardButton(text=f"{page + 1}/{total_pages}", callback_data="noop"))
+        if page < total_pages - 1:
+            nav_row.append(InlineKeyboardButton(text="Keyingi ➡️", callback_data=f"sm:page:{shop.id}:{page + 1}"))
+        rows.append(nav_row)
+
+    rows.append([InlineKeyboardButton(text="⬅️ Sotuvchi menyusi", callback_data=f"seller:shop:{shop.id}")])
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _subbot_menu_payload(
+    db: AsyncSession,
+    user: User,
+    shop: Shop,
+) -> tuple[str, InlineKeyboardMarkup]:
+    plan, sub = await get_effective_plan(db, "shop", shop.id)
+    bots_res = await db.execute(
+        select(CustomBot).where(CustomBot.target_type == "shop", CustomBot.target_id == shop.id)
+    )
+    bots = list(bots_res.scalars().all())
+
+    plan_label = {"trial": "Trial (14 kun)", "pro": "PRO (Faol)", "free": "Bepul (Free)"}.get(plan, plan)
+    lines = [
+        f"🤖 <b>Shaxsiy Sub-Bot — {html.escape(shop.name)}</b>",
+        f"💎 Joriy tarif: <b>{plan_label}</b>",
+        f"💰 Hamyon balansi: <b>{int(user.balance):,} so'm</b>",
+        "",
+    ]
+    if bots:
+        lines.append("<b>Ulangan botlar:</b>")
+        for b in bots:
+            lines.append(f"• @{html.escape(b.bot_username)} (https://t.me/{html.escape(b.bot_username)})")
+    else:
+        lines.append(
+            "Shaxsiy bot ulasangiz, mijozlar @BotFather orqali ochilgan aynan sizning botingizga kirib "
+            "faqat sizning do'koningizni ko'rishadi."
+        )
+
+    rows: list[list[InlineKeyboardButton]] = []
+    if plan == "free":
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"⚡ PRO tarifni yoqish ({settings.PRO_SHOP_MONTHLY_PRICE:,} so'm)",
+                    callback_data=f"sb:upgrade:{shop.id}",
+                )
+            ]
+        )
+    else:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="🔗 Bot tokenini ulash (@BotFather)",
+                    callback_data=f"sb:connect:{shop.id}",
+                )
+            ]
+        )
+    for b in bots:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"🔌 @{b.bot_username} ni uzish",
+                    callback_data=f"sb:del:{b.id}:{shop.id}",
+                )
+            ]
+        )
+    rows.append([InlineKeyboardButton(text="⬅️ Sotuvchi menyusi", callback_data=f"seller:shop:{shop.id}")])
+    return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _get_owned_shop_by_id(db: AsyncSession, shop_id: int, user_id: int) -> Optional[Shop]:
+    res = await db.execute(select(Shop).where(Shop.id == shop_id, Shop.owner_id == user_id))
+    return res.scalar_one_or_none()
+
+
+async def _finish_add_product(
+    message_or_cb: Message,
+    db: AsyncSession,
+    user: User,
+    draft: dict[str, Any],
+    image_url: Optional[str] = None,
+) -> None:
+    shop_id = int(draft["shop_id"])
+    shop = await _get_owned_shop_by_id(db, shop_id, user.id)
+    if shop is None:
+        await clear_bot_state(user.telegram_id, ["fsm", "draft"])
+        await message_or_cb.answer("Do'kon topilmadi.")
+        return
+
+    try:
+        await enforce_shop_product_limit(db, shop.id)
+    except HTTPException as exc:
+        await clear_bot_state(user.telegram_id, ["fsm", "draft"])
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="⚡ PRO tarifga o'tish", callback_data=f"sb:menu:{shop.id}")],
+                [InlineKeyboardButton(text="⬅️ Menyuga qaytish", callback_data=f"sm:menu:{shop.id}")],
+            ]
+        )
+        await message_or_cb.answer(f"⚠️ {exc.detail}", reply_markup=kb)
+        return
+
+    product = ShopProduct(
+        shop_id=shop.id,
+        category_id=draft.get("category_id"),
+        name=str(draft["name"]).strip(),
+        price=Decimal(str(draft["price"])),
+        unit=draft.get("unit"),
+        image_url=image_url,
+        is_available=True,
+    )
+    db.add(product)
+    await db.commit()
+    await db.refresh(product)
+    await clear_bot_state(user.telegram_id, ["fsm", "draft"])
+
+    text, kb = await _seller_menu_payload(db, shop)
+    await message_or_cb.answer(
+        f"✅ <b>{html.escape(product.name)}</b> menyuga qo'shildi ({int(product.price):,} so'm)!\n\n{text}",
+        reply_markup=kb,
+    )
+
+
+async def _download_telegram_photo_to_storage(bot: Bot, file_id: str) -> str:
+    tg_file = await bot.get_file(file_id)
+    buf = io.BytesIO()
+    await bot.download_file(tg_file.file_path, destination=buf)
+    url, _ = await run_in_threadpool(process_and_store_image, buf.getvalue(), "shops")
+    return url
 
 
 @router.message(CommandStart())
@@ -53,24 +523,10 @@ async def handle_start(
         return
 
     args = (command.args or "").strip()
+    await clear_bot_state(message.from_user.id, ["fsm", "draft"])
 
     async with AsyncSessionLocal() as db:
-        res = await db.execute(
-            select(User).where(User.telegram_id == message.from_user.id)
-        )
-        user = res.scalar_one_or_none()
-        if user is None:
-            full_name = (
-                f"{message.from_user.first_name or ''} {message.from_user.last_name or ''}".strip()
-                or f"User {message.from_user.id}"
-            )
-            user = User(
-                telegram_id=message.from_user.id,
-                full_name=full_name,
-                username=message.from_user.username,
-            )
-            db.add(user)
-            await db.commit()
+        user = await _get_or_create_tg_user(db, message.from_user)
 
         # Agar custom sub-bot bo'lsa, faqat o'sha do'kon/korxonani ochamiz
         if custom_bot is not None:
@@ -85,11 +541,17 @@ async def handle_start(
                                     text=f"🛍 {shop.name} do'konini ochish",
                                     web_app=WebAppInfo(url=_mini_app_url(f"/shop/{shop.slug}")),
                                 )
-                            ]
+                            ],
+                            [
+                                InlineKeyboardButton(
+                                    text="📋 Menyu (chatda ko'rish)",
+                                    callback_data=f"buyer:shop:{shop.id}",
+                                )
+                            ],
                         ]
                     )
                     await message.answer(
-                        f"Assalomu alaykum! <b>{shop.name}</b> rasmiy botiga xush kelibsiz.",
+                        f"Assalomu alaykum! <b>{html.escape(shop.name)}</b> rasmiy botiga xush kelibsiz.",
                         reply_markup=kb,
                     )
                     return
@@ -123,50 +585,23 @@ async def handle_start(
                                 text=f"🛍 {shop.name} vitrinasi",
                                 web_app=WebAppInfo(url=_mini_app_url(f"/shop/{shop.slug}")),
                             )
-                        ]
+                        ],
+                        [
+                            InlineKeyboardButton(
+                                text="📋 Menyu (chatda ko'rish)",
+                                callback_data=f"buyer:shop:{shop.id}",
+                            )
+                        ],
                     ]
                 )
                 await message.answer(
-                    f"<b>{shop.name}</b> do'koniga xush kelibsiz!\nBuyurtma berish uchun tugmani bosing:",
+                    f"<b>{html.escape(shop.name)}</b> do'koniga xush kelibsiz!\nBuyurtma berish uchun tugmani bosing:",
                     reply_markup=kb,
                 )
                 return
 
-        # Umumiy Super-Bot menyusi
-        kb = InlineKeyboardMarkup(
-            inline_keyboard=[
-                [
-                    InlineKeyboardButton(
-                        text="🛍 Do'konlar Katalogi",
-                        web_app=WebAppInfo(url=_mini_app_url("/catalog")),
-                    )
-                ],
-                [
-                    InlineKeyboardButton(
-                        text="🎨 Do'kon Konstruktori",
-                        web_app=WebAppInfo(url=_mini_app_url("/constructor")),
-                    ),
-                    InlineKeyboardButton(
-                        text="🏭 Sex ERP",
-                        web_app=WebAppInfo(url=_mini_app_url("/erp")),
-                    ),
-                ],
-                [
-                    InlineKeyboardButton(
-                        text="⚽ Futbol Ligasi",
-                        web_app=WebAppInfo(url=_mini_app_url("/liga")),
-                    )
-                ],
-            ]
-        )
-        await message.answer(
-            "Assalomu alaykum! <b>Yagona Super-Bot Ekotizimi</b>ga xush kelibsiz.\n\n"
-            "• <b>Do'konlar Katalogi</b> — hududingizdagi do'kon va kafelar\n"
-            "• <b>Do'kon Konstruktori</b> — o'z onlayn vitrinangizni yig'ish\n"
-            "• <b>Sex ERP</b> — ishlab chiqarish va usta hisobi\n"
-            "• <b>Futbol Ligasi</b> — turnir jadvali va to'purarlar",
-            reply_markup=kb,
-        )
+        text, kb = _main_menu_payload()
+        await message.answer(text, reply_markup=kb)
 
         if not user.phone:
             contact_kb = ReplyKeyboardMarkup(
@@ -191,18 +626,1251 @@ async def handle_contact(message: Message) -> None:
         return
 
     async with AsyncSessionLocal() as db:
-        res = await db.execute(
-            select(User).where(User.telegram_id == message.from_user.id)
-        )
+        res = await db.execute(select(User).where(User.telegram_id == message.from_user.id))
         user = res.scalar_one_or_none()
         if user is not None:
             user.phone = message.contact.phone_number
             await db.commit()
 
     await message.answer(
-        f"✅ Raqamingiz saqlandi: <b>{message.contact.phone_number}</b>",
+        f"✅ Raqamingiz saqlandi: <b>{html.escape(message.contact.phone_number)}</b>",
         reply_markup=ReplyKeyboardRemove(),
     )
+
+
+@router.callback_query(F.data == "noop")
+async def handle_noop(callback: CallbackQuery) -> None:
+    await callback.answer()
+
+
+@router.callback_query(F.data == "start:menu")
+async def handle_start_menu(callback: CallbackQuery) -> None:
+    if not callback.from_user:
+        return
+    await clear_bot_state(callback.from_user.id, ["fsm", "draft"])
+    text, kb = _main_menu_payload()
+    await _safe_edit(callback, text, kb)
+    await callback.answer()
+
+
+# =====================================================================
+# XARIDOR OQIMI (Mini do'kon + Viloyat -> Shahar -> Soha bot qidiruvi)
+# =====================================================================
+
+
+@router.callback_query(F.data == "buyer:menu")
+async def handle_buyer_menu(callback: CallbackQuery) -> None:
+    text, kb = _buyer_menu_payload()
+    await _safe_edit(callback, text, kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data == "buyer:regions")
+async def handle_buyer_regions(callback: CallbackQuery) -> None:
+    if not callback.from_user:
+        return
+    async with AsyncSessionLocal() as db:
+        res = await db.execute(
+            select(Shop.region)
+            .where(Shop.is_public.is_(True))
+            .distinct()
+            .order_by(Shop.region)
+        )
+        regions = [r for r in res.scalars().all() if r]
+
+    if not regions:
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="🛍 Mini do'kon (Katalog)",
+                        web_app=WebAppInfo(url=_mini_app_url("/catalog")),
+                    )
+                ],
+                [InlineKeyboardButton(text="⬅️ Orqaga", callback_data="buyer:menu")],
+            ]
+        )
+        await _safe_edit(callback, "Hozircha ochiq katalogda do'konlar mavjud emas.", kb)
+        await callback.answer()
+        return
+
+    await patch_bot_state(callback.from_user.id, buyer_regions=regions)
+    btns = [
+        InlineKeyboardButton(text=reg, callback_data=f"buyer:r:{idx}")
+        for idx, reg in enumerate(regions)
+    ]
+    rows = [
+        [InlineKeyboardButton(text="🌍 Barcha viloyatlar", callback_data="buyer:r:all")],
+        *_chunk_buttons(btns, 2),
+        [InlineKeyboardButton(text="⬅️ Orqaga", callback_data="buyer:menu")],
+    ]
+    await _safe_edit(
+        callback,
+        "📍 <b>1/3. Viloyatni tanlang:</b>",
+        InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await callback.answer()
+
+
+async def _show_buyer_districts(callback: CallbackQuery, selected_region: Optional[str]) -> None:
+    if not callback.from_user:
+        return
+    async with AsyncSessionLocal() as db:
+        stmt = select(Shop.district).where(Shop.is_public.is_(True))
+        if selected_region:
+            stmt = stmt.where(Shop.region == selected_region)
+        res = await db.execute(stmt.distinct().order_by(Shop.district))
+        districts = [d for d in res.scalars().all() if d]
+
+    await patch_bot_state(
+        callback.from_user.id,
+        buyer_region=selected_region,
+        buyer_districts=districts,
+    )
+    btns = [
+        InlineKeyboardButton(text=d, callback_data=f"buyer:d:{idx}")
+        for idx, d in enumerate(districts)
+    ]
+    rows = [
+        [InlineKeyboardButton(text="🏙 Barcha shahar/tumanlar", callback_data="buyer:d:all")],
+        *_chunk_buttons(btns, 2),
+        [InlineKeyboardButton(text="⬅️ Viloyatlar", callback_data="buyer:regions")],
+    ]
+    reg_label = html.escape(selected_region) if selected_region else "Barcha viloyatlar"
+    await _safe_edit(
+        callback,
+        f"📍 Viloyat: <b>{reg_label}</b>\n\n🏙 <b>2/3. Shahar / tumanni tanlang:</b>",
+        InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+
+
+@router.callback_query(F.data.startswith("buyer:r:"))
+async def handle_buyer_pick_region(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    token = callback.data.split(":", 2)[2]
+    state = await get_bot_state(callback.from_user.id)
+    regions: list[str] = state.get("buyer_regions") or []
+
+    selected_region: Optional[str] = None
+    if token != "all":
+        try:
+            selected_region = regions[int(token)]
+        except (ValueError, IndexError):
+            await callback.answer("Ro'yxat eskirgan, qaytadan tanlang", show_alert=True)
+            await handle_buyer_regions(callback)
+            return
+
+    await _show_buyer_districts(callback, selected_region)
+    await callback.answer()
+
+
+@router.callback_query(F.data == "buyer:back_d")
+async def handle_buyer_back_districts(callback: CallbackQuery) -> None:
+    if not callback.from_user:
+        return
+    state = await get_bot_state(callback.from_user.id)
+    await _show_buyer_districts(callback, state.get("buyer_region"))
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("buyer:d:"))
+async def handle_buyer_pick_district(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    token = callback.data.split(":", 2)[2]
+    state = await get_bot_state(callback.from_user.id)
+    selected_region: Optional[str] = state.get("buyer_region")
+    districts: list[str] = state.get("buyer_districts") or []
+
+    selected_district: Optional[str] = None
+    if token != "all":
+        try:
+            selected_district = districts[int(token)]
+        except (ValueError, IndexError):
+            await callback.answer("Ro'yxat eskirgan, qaytadan tanlang", show_alert=True)
+            await handle_buyer_regions(callback)
+            return
+
+    async with AsyncSessionLocal() as db:
+        stmt = select(Shop.category_type).where(Shop.is_public.is_(True))
+        if selected_region:
+            stmt = stmt.where(Shop.region == selected_region)
+        if selected_district:
+            stmt = stmt.where(Shop.district == selected_district)
+        res = await db.execute(stmt.distinct().order_by(Shop.category_type))
+        cats = [c for c in res.scalars().all() if c]
+
+    await patch_bot_state(
+        callback.from_user.id,
+        buyer_district=selected_district,
+        buyer_categories=cats,
+    )
+    btns = [
+        InlineKeyboardButton(text=c, callback_data=f"buyer:c:{idx}")
+        for idx, c in enumerate(cats)
+    ]
+    rows = [
+        [InlineKeyboardButton(text="📦 Barcha sohalar", callback_data="buyer:c:all")],
+        *_chunk_buttons(btns, 2),
+        [InlineKeyboardButton(text="⬅️ Shaharlar", callback_data="buyer:back_d")],
+    ]
+    reg_label = html.escape(selected_region) if selected_region else "Barchasi"
+    dist_label = html.escape(selected_district) if selected_district else "Barchasi"
+    await _safe_edit(
+        callback,
+        f"📍 Viloyat: <b>{reg_label}</b> · Shahar: <b>{dist_label}</b>\n\n"
+        "🏷 <b>3/3. Sohani tanlang:</b>",
+        InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("buyer:c:"))
+async def handle_buyer_pick_category(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data or not callback.message:
+        return
+    token = callback.data.split(":", 2)[2]
+    state = await get_bot_state(callback.from_user.id)
+    selected_region: Optional[str] = state.get("buyer_region")
+    selected_district: Optional[str] = state.get("buyer_district")
+    cats: list[str] = state.get("buyer_categories") or []
+
+    selected_cat: Optional[str] = None
+    if token != "all":
+        try:
+            selected_cat = cats[int(token)]
+        except (ValueError, IndexError):
+            await callback.answer("Ro'yxat eskirgan, qaytadan tanlang", show_alert=True)
+            await handle_buyer_regions(callback)
+            return
+
+    async with AsyncSessionLocal() as db:
+        stmt = select(Shop).where(Shop.is_public.is_(True))
+        if selected_region:
+            stmt = stmt.where(Shop.region == selected_region)
+        if selected_district:
+            stmt = stmt.where(Shop.district == selected_district)
+        if selected_cat:
+            stmt = stmt.where(Shop.category_type == selected_cat)
+        stmt = stmt.order_by(Shop.created_at.desc()).limit(15)
+        shops = list((await db.execute(stmt)).scalars().all())
+
+    reg_label = html.escape(selected_region) if selected_region else "Barchasi"
+    dist_label = html.escape(selected_district) if selected_district else "Barchasi"
+    cat_label = html.escape(selected_cat) if selected_cat else "Barchasi"
+
+    if not shops:
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="🔄 Qayta qidirish", callback_data="buyer:regions")],
+                [
+                    InlineKeyboardButton(
+                        text="🛍 Mini do'kon (Katalog)",
+                        web_app=WebAppInfo(url=_mini_app_url("/catalog")),
+                    )
+                ],
+            ]
+        )
+        await _safe_edit(
+            callback,
+            f"😕 <b>{reg_label} · {dist_label} · {cat_label}</b> bo'yicha do'kon topilmadi.",
+            kb,
+        )
+        await callback.answer()
+        return
+
+    await _safe_edit(
+        callback,
+        f"🔍 <b>Topilgan do'konlar ({len(shops)} ta):</b>\n"
+        f"📍 {reg_label} · {dist_label} · 🏷 {cat_label}",
+    )
+
+    for s in shops:
+        pay_parts = []
+        if s.payment_cash_enabled:
+            pay_parts.append("💵 Naqd")
+        if s.payment_card_enabled:
+            pay_parts.append("💳 Karta")
+        pay_txt = " / ".join(pay_parts) if pay_parts else "💵 Naqd"
+        card_text = (
+            f"🏪 <b>{html.escape(s.name)}</b>\n"
+            f"🏷 {html.escape(s.category_type)}\n"
+            f"📍 {html.escape(s.region)}, {html.escape(s.district)}\n"
+            f"💰 To'lov: {pay_txt}"
+        )
+        shop_kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text="🛍 Mini do'konni ochish",
+                        web_app=WebAppInfo(url=_mini_app_url(f"/shop/{s.slug}")),
+                    ),
+                    InlineKeyboardButton(
+                        text="📋 Menyu (chatda)",
+                        callback_data=f"buyer:shop:{s.id}",
+                    ),
+                ]
+            ]
+        )
+        await callback.message.answer(card_text, reply_markup=shop_kb)
+
+    footer_kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="🔍 Qayta qidirish", callback_data="buyer:regions"),
+                InlineKeyboardButton(
+                    text="🛍 Mini do'kon",
+                    web_app=WebAppInfo(url=_mini_app_url("/catalog")),
+                ),
+            ],
+            [InlineKeyboardButton(text="⬅️ Bosh menyu", callback_data="start:menu")],
+        ]
+    )
+    await callback.message.answer("Kerakli do'konni tanlang:", reply_markup=footer_kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("buyer:shop:"))
+async def handle_buyer_shop_chat_menu(
+    callback: CallbackQuery,
+    custom_bot: Optional[CustomBot] = None,
+) -> None:
+    if not callback.data or not callback.message:
+        return
+    try:
+        shop_id = int(callback.data.split(":", 2)[2])
+    except ValueError:
+        await callback.answer("Noto'g'ri so'rov")
+        return
+
+    async with AsyncSessionLocal() as db:
+        res = await db.execute(select(Shop).where(Shop.id == shop_id))
+        shop = res.scalar_one_or_none()
+        if shop is None:
+            await callback.answer("Do'kon topilmadi", show_alert=True)
+            return
+        await _send_shop_menu_in_chat(
+            callback.message,
+            db,
+            shop,
+            is_custom_bot=custom_bot is not None,
+        )
+    await callback.answer()
+
+
+# =====================================================================
+# SOTUVCHI OQIMI (Do'kon boshqaruvi, Yangi do'kon, Menyu, Shaxsiy bot)
+# =====================================================================
+
+
+@router.callback_query(F.data == "seller:menu")
+async def handle_seller_menu(callback: CallbackQuery) -> None:
+    if not callback.from_user:
+        return
+    await clear_bot_state(callback.from_user.id, ["fsm", "draft"])
+    state = await get_bot_state(callback.from_user.id)
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        text, kb = await _seller_dashboard_payload(db, user, state.get("active_shop_id"))
+    await _safe_edit(callback, text, kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("seller:shop:"))
+async def handle_seller_select_shop(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    await clear_bot_state(callback.from_user.id, ["fsm", "draft"])
+    try:
+        shop_id = int(callback.data.split(":", 2)[2])
+    except ValueError:
+        await callback.answer("Xato ID")
+        return
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        text, kb = await _seller_dashboard_payload(db, user, shop_id)
+    await _safe_edit(callback, text, kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data == "seller:switch")
+async def handle_seller_switch_shop(callback: CallbackQuery) -> None:
+    if not callback.from_user:
+        return
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        res = await db.execute(
+            select(Shop).where(Shop.owner_id == user.id).order_by(Shop.created_at.desc())
+        )
+        shops = list(res.scalars().all())
+    rows = [
+        [InlineKeyboardButton(text=f"🏪 {s.name}", callback_data=f"seller:shop:{s.id}")]
+        for s in shops
+    ]
+    rows.append([InlineKeyboardButton(text="⬅️ Orqaga", callback_data="seller:menu")])
+    await _safe_edit(
+        callback,
+        "🔄 <b>Boshqarish uchun do'konni tanlang:</b>",
+        InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data == "seller:newshop")
+async def handle_seller_newshop_start(callback: CallbackQuery) -> None:
+    if not callback.from_user:
+        return
+    await patch_bot_state(callback.from_user.id, fsm="new_shop_name", draft={})
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="❌ Bekor qilish", callback_data="seller:menu")]]
+    )
+    await _safe_edit(
+        callback,
+        "🏪 <b>Yangi do'kon ochish (1/5)</b>\n\nDo'koningiz nomini yozing (masalan: <i>Vodiy Tortlari</i>):",
+        kb,
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("seller:nsr:"))
+async def handle_newshop_region(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    try:
+        idx = int(callback.data.split(":", 2)[2])
+        region = UZ_REGIONS[idx]
+    except (ValueError, IndexError):
+        await callback.answer("Viloyat topilmadi")
+        return
+    state = await get_bot_state(callback.from_user.id)
+    draft = dict(state.get("draft") or {})
+    draft["region"] = region
+    await patch_bot_state(callback.from_user.id, fsm="new_shop_district", draft=draft)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="❌ Bekor qilish", callback_data="seller:menu")]]
+    )
+    await _safe_edit(
+        callback,
+        f"📍 Viloyat: <b>{html.escape(region)}</b>\n\n"
+        "<b>3/5. Shahar yoki tuman nomini yozing</b> (masalan: <i>Farg'ona shahri</i>):",
+        kb,
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("seller:nsc:"))
+async def handle_newshop_category(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    try:
+        idx = int(callback.data.split(":", 2)[2])
+        cat_type = SHOP_CATEGORIES[idx]
+    except (ValueError, IndexError):
+        await callback.answer("Soha topilmadi")
+        return
+    state = await get_bot_state(callback.from_user.id)
+    draft = dict(state.get("draft") or {})
+    draft["category_type"] = cat_type
+    await patch_bot_state(callback.from_user.id, fsm="new_shop_public", draft=draft)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(text="✅ Ha (Ochiq katalog)", callback_data="seller:nsp:1"),
+                InlineKeyboardButton(text="🔒 Yo'q (Yopiq)", callback_data="seller:nsp:0"),
+            ],
+            [InlineKeyboardButton(text="❌ Bekor qilish", callback_data="seller:menu")],
+        ]
+    )
+    await _safe_edit(
+        callback,
+        f"🏷 Soha: <b>{html.escape(cat_type)}</b>\n\n"
+        "<b>5/5. Do'kon umumiy katalogda ko'rinsinmi?</b>",
+        kb,
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("seller:nsp:"))
+async def handle_newshop_finish(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    is_public = callback.data.split(":", 2)[2] == "1"
+    state = await get_bot_state(callback.from_user.id)
+    draft = dict(state.get("draft") or {})
+    if not draft.get("name") or not draft.get("region") or not draft.get("district") or not draft.get("category_type"):
+        await callback.answer("Ma'lumotlar to'liq emas, qaytadan boshlang", show_alert=True)
+        await handle_seller_newshop_start(callback)
+        return
+
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        base_slug = _slugify(draft["name"])
+        slug = base_slug
+        exists = await db.execute(select(Shop.id).where(Shop.slug == slug))
+        if exists.scalar_one_or_none() is not None:
+            slug = f"{base_slug}-{uuid.uuid4().hex[:4]}"
+
+        theme = default_theme_config()
+        theme["texts"]["hero_title"] = draft["name"]
+
+        shop = Shop(
+            owner_id=user.id,
+            slug=slug,
+            name=draft["name"],
+            is_public=is_public,
+            region=draft["region"],
+            district=draft["district"],
+            category_type=draft["category_type"],
+            theme_config=theme,
+        )
+        db.add(shop)
+        await db.flush()
+        await create_initial_trial(db, user.id, "shop", shop.id)
+        await db.commit()
+        await db.refresh(shop)
+
+        await clear_bot_state(callback.from_user.id, ["fsm", "draft"])
+        text, kb = await _seller_dashboard_payload(db, user, shop.id)
+
+    await _safe_edit(
+        callback,
+        f"🎉 <b>Do'koningiz yaratildi va 14 kunlik PRO trial yoqildi!</b>\n\n{text}",
+        kb,
+    )
+    await callback.answer("Do'kon yaratildi!")
+
+
+# =====================================================================
+# SOTUVCHI MENYUNI BOTDA BOSHQARISH (sm:*)
+# =====================================================================
+
+
+@router.callback_query(F.data.startswith("sm:menu:"))
+async def handle_sm_menu(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    await clear_bot_state(callback.from_user.id, ["fsm", "draft"])
+    shop_id = int(callback.data.split(":", 2)[2])
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        shop = await _get_owned_shop_by_id(db, shop_id, user.id)
+        if shop is None:
+            await callback.answer("Do'kon topilmadi", show_alert=True)
+            return
+        text, kb = await _seller_menu_payload(db, shop, page=0)
+    await _safe_edit(callback, text, kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("sm:page:"))
+async def handle_sm_page(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    parts = callback.data.split(":")
+    shop_id, page = int(parts[2]), int(parts[3])
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        shop = await _get_owned_shop_by_id(db, shop_id, user.id)
+        if shop is None:
+            await callback.answer("Do'kon topilmadi", show_alert=True)
+            return
+        text, kb = await _seller_menu_payload(db, shop, page=page)
+    await _safe_edit(callback, text, kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("sm:cats:"))
+async def handle_sm_cats(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    shop_id = int(callback.data.split(":", 2)[2])
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        shop = await _get_owned_shop_by_id(db, shop_id, user.id)
+        if shop is None:
+            await callback.answer("Do'kon topilmadi", show_alert=True)
+            return
+        cats = list(
+            (
+                await db.execute(
+                    select(ShopCategory)
+                    .where(ShopCategory.shop_id == shop.id)
+                    .order_by(ShopCategory.sort_order, ShopCategory.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    rows: list[list[InlineKeyboardButton]] = [
+        [InlineKeyboardButton(text="➕ Kategoriya qo'shish", callback_data=f"sm:catadd:{shop.id}")]
+    ]
+    for c in cats:
+        label = f"{c.emoji + ' ' if c.emoji else ''}{c.name}"
+        rows.append([InlineKeyboardButton(text=f"🗑 {label}", callback_data=f"sm:catdel:{c.id}")])
+    rows.append([InlineKeyboardButton(text="⬅️ Menyuga qaytish", callback_data=f"sm:menu:{shop.id}")])
+    await _safe_edit(
+        callback,
+        f"📁 <b>{html.escape(shop.name)} — Kategoriyalar ({len(cats)} ta)</b>\n\nO'chirish uchun kategoriya ustiga bosing:",
+        InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("sm:catadd:"))
+async def handle_sm_catadd(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    shop_id = int(callback.data.split(":", 2)[2])
+    await patch_bot_state(callback.from_user.id, fsm="add_cat_name", draft={"shop_id": shop_id})
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="❌ Bekor qilish", callback_data=f"sm:cats:{shop_id}")]]
+    )
+    await _safe_edit(
+        callback,
+        "📁 <b>Yangi kategoriya nomini yozing</b> (masalan: <i>🎂 Tortlar</i> yoki <i>Ichimliklar</i>):",
+        kb,
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("sm:catdel:"))
+async def handle_sm_catdel(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    cat_id = int(callback.data.split(":", 2)[2])
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        res = await db.execute(select(ShopCategory).where(ShopCategory.id == cat_id))
+        cat = res.scalar_one_or_none()
+        if cat is None:
+            await callback.answer("Kategoriya topilmadi")
+            return
+        shop = await _get_owned_shop_by_id(db, cat.shop_id, user.id)
+        if shop is None:
+            await callback.answer("Ruxsat yo'q", show_alert=True)
+            return
+        from sqlalchemy import update as sa_update
+
+        await db.execute(
+            sa_update(ShopProduct)
+            .where(ShopProduct.shop_id == shop.id, ShopProduct.category_id == cat.id)
+            .values(category_id=None)
+        )
+        await db.delete(cat)
+        await db.commit()
+    callback.data = f"sm:cats:{shop.id}"
+    await handle_sm_cats(callback)
+
+
+@router.callback_query(F.data.startswith("sm:add:"))
+async def handle_sm_add_start(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    shop_id = int(callback.data.split(":", 2)[2])
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        shop = await _get_owned_shop_by_id(db, shop_id, user.id)
+        if shop is None:
+            await callback.answer("Do'kon topilmadi", show_alert=True)
+            return
+        try:
+            await enforce_shop_product_limit(db, shop.id)
+        except HTTPException as exc:
+            kb = InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [InlineKeyboardButton(text="⚡ PRO tarifga o'tish", callback_data=f"sb:menu:{shop.id}")],
+                    [InlineKeyboardButton(text="⬅️ Menyuga qaytish", callback_data=f"sm:menu:{shop.id}")],
+                ]
+            )
+            await _safe_edit(callback, f"⚠️ {exc.detail}", kb)
+            await callback.answer()
+            return
+
+    await patch_bot_state(
+        callback.from_user.id,
+        fsm="add_prod_name",
+        draft={"shop_id": shop_id},
+    )
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="❌ Bekor qilish", callback_data=f"sm:menu:{shop_id}")]]
+    )
+    await _safe_edit(
+        callback,
+        "➕ <b>Yangi mahsulot (1/5)</b>\n\nMahsulot nomini yozing (masalan: <i>Medovik 1.5 kg</i>):",
+        kb,
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("sm:addunit:"))
+async def handle_sm_add_unit(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    val = callback.data.split(":", 2)[2]
+    state = await get_bot_state(callback.from_user.id)
+    draft = dict(state.get("draft") or {})
+    if "shop_id" not in draft:
+        await callback.answer("Jarayon eskirgan")
+        return
+    if val != "skip":
+        try:
+            draft["unit"] = UNIT_PRESETS[int(val)]
+        except (ValueError, IndexError):
+            draft["unit"] = None
+    else:
+        draft["unit"] = None
+
+    await _prompt_add_prod_category(callback, draft)
+    await callback.answer()
+
+
+async def _prompt_add_prod_category(
+    target: CallbackQuery | Message,
+    draft: dict[str, Any],
+) -> None:
+    if not target.from_user:
+        return
+    shop_id = int(draft["shop_id"])
+    tg_id = target.from_user.id
+    async with AsyncSessionLocal() as db:
+        cats = list(
+            (
+                await db.execute(
+                    select(ShopCategory)
+                    .where(ShopCategory.shop_id == shop_id)
+                    .order_by(ShopCategory.sort_order, ShopCategory.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    await patch_bot_state(tg_id, fsm="add_prod_cat", draft=draft)
+    cat_btns = [
+        InlineKeyboardButton(
+            text=f"{c.emoji + ' ' if c.emoji else ''}{c.name}",
+            callback_data=f"sm:addcat:{c.id}",
+        )
+        for c in cats
+    ]
+    rows = [
+        *_chunk_buttons(cat_btns, 2),
+        [InlineKeyboardButton(text="⏭ Kategoriyasiz", callback_data="sm:addcat:none")],
+        [InlineKeyboardButton(text="❌ Bekor qilish", callback_data=f"sm:menu:{shop_id}")],
+    ]
+    text = "📁 <b>4/5. Kategoriyani tanlang:</b>"
+    kb = InlineKeyboardMarkup(inline_keyboard=rows)
+    if isinstance(target, CallbackQuery):
+        await _safe_edit(target, text, kb)
+    else:
+        await target.answer(text, reply_markup=kb)
+
+
+@router.callback_query(F.data.startswith("sm:addcat:"))
+async def handle_sm_add_cat(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    val = callback.data.split(":", 2)[2]
+    state = await get_bot_state(callback.from_user.id)
+    draft = dict(state.get("draft") or {})
+    if "shop_id" not in draft:
+        await callback.answer("Jarayon eskirgan")
+        return
+    draft["category_id"] = None if val == "none" else int(val)
+    shop_id = int(draft["shop_id"])
+    await patch_bot_state(callback.from_user.id, fsm="add_prod_photo", draft=draft)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="⏭ Rasmsiz saqlash", callback_data="sm:addsave")],
+            [InlineKeyboardButton(text="❌ Bekor qilish", callback_data=f"sm:menu:{shop_id}")],
+        ]
+    )
+    await _safe_edit(
+        callback,
+        "🖼 <b>5/5. Mahsulot rasmini yuboring</b>\n\nRasm yuboring (avtomatik WebP ≤150 KB ga siqiladi) yoki <b>Rasmsiz saqlash</b> tugmasini bosing:",
+        kb,
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data == "sm:addsave")
+async def handle_sm_add_save_no_photo(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.message:
+        return
+    state = await get_bot_state(callback.from_user.id)
+    draft = dict(state.get("draft") or {})
+    if "shop_id" not in draft or "name" not in draft or "price" not in draft:
+        await callback.answer("Ma'lumotlar to'liq emas", show_alert=True)
+        return
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        await _finish_add_product(callback.message, db, user, draft, image_url=None)
+    await callback.answer()
+
+
+async def _show_product_detail(callback: CallbackQuery, db: AsyncSession, product: ShopProduct) -> None:
+    cat_name = "Kategoriyasiz"
+    if product.category_id:
+        c = (await db.execute(select(ShopCategory).where(ShopCategory.id == product.category_id))).scalar_one_or_none()
+        if c:
+            cat_name = f"{c.emoji + ' ' if c.emoji else ''}{c.name}"
+
+    st_label = "✅ Mavjud" if product.is_available else "⛔ Tugadi (stop-list)"
+    img_label = "🖼 Rasm: Bor" if product.image_url else "🖼 Rasm: Yo'q"
+    text = (
+        f"🛍 <b>{html.escape(product.name)}</b>\n"
+        f"💰 Narxi: <b>{int(product.price):,} so'm</b>"
+        f"{' · ' + html.escape(product.unit) if product.unit else ''}\n"
+        f"📁 Kategoriya: {html.escape(cat_name)}\n"
+        f"📌 Holat: <b>{st_label}</b>\n"
+        f"{img_label}"
+    )
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="⛔ Stop-listga olish" if product.is_available else "✅ Mavjud qilish",
+                    callback_data=f"sm:ptoggle:{product.id}",
+                )
+            ],
+            [
+                InlineKeyboardButton(text="✏️ Nomini o'zgartirish", callback_data=f"sm:pedit_name:{product.id}"),
+                InlineKeyboardButton(text="💰 Narxini o'zgartirish", callback_data=f"sm:pedit_price:{product.id}"),
+            ],
+            [
+                InlineKeyboardButton(text="🖼 Rasmini o'zgartirish", callback_data=f"sm:pedit_photo:{product.id}"),
+                InlineKeyboardButton(text="🗑 O'chirish", callback_data=f"sm:pdel:{product.id}"),
+            ],
+            [InlineKeyboardButton(text="⬅️ Menyuga qaytish", callback_data=f"sm:menu:{product.shop_id}")],
+        ]
+    )
+    await _safe_edit(callback, text, kb)
+
+
+@router.callback_query(F.data.startswith("sm:prod:"))
+async def handle_sm_prod_detail(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    prod_id = int(callback.data.split(":", 2)[2])
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        prod = (await db.execute(select(ShopProduct).where(ShopProduct.id == prod_id))).scalar_one_or_none()
+        if prod is None or await _get_owned_shop_by_id(db, prod.shop_id, user.id) is None:
+            await callback.answer("Mahsulot topilmadi", show_alert=True)
+            return
+        await _show_product_detail(callback, db, prod)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("sm:ptoggle:"))
+async def handle_sm_prod_toggle(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    prod_id = int(callback.data.split(":", 2)[2])
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        prod = (await db.execute(select(ShopProduct).where(ShopProduct.id == prod_id))).scalar_one_or_none()
+        if prod is None or await _get_owned_shop_by_id(db, prod.shop_id, user.id) is None:
+            await callback.answer("Mahsulot topilmadi", show_alert=True)
+            return
+        prod.is_available = not prod.is_available
+        await db.commit()
+        await db.refresh(prod)
+        await _show_product_detail(callback, db, prod)
+    await callback.answer("Holat yangilandi")
+
+
+@router.callback_query(F.data.startswith("sm:pdel:"))
+async def handle_sm_prod_delete(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    prod_id = int(callback.data.split(":", 2)[2])
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        prod = (await db.execute(select(ShopProduct).where(ShopProduct.id == prod_id))).scalar_one_or_none()
+        if prod is None:
+            await callback.answer("Topilmadi")
+            return
+        shop = await _get_owned_shop_by_id(db, prod.shop_id, user.id)
+        if shop is None:
+            await callback.answer("Ruxsat yo'q", show_alert=True)
+            return
+        await db.delete(prod)
+        await db.commit()
+        text, kb = await _seller_menu_payload(db, shop)
+    await _safe_edit(callback, text, kb)
+    await callback.answer("Mahsulot o'chirildi")
+
+
+@router.callback_query(F.data.startswith("sm:pedit_"))
+async def handle_sm_prod_edit_prompt(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    parts = callback.data.split(":", 2)
+    action, prod_id = parts[1], int(parts[2])
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        prod = (await db.execute(select(ShopProduct).where(ShopProduct.id == prod_id))).scalar_one_or_none()
+        if prod is None or await _get_owned_shop_by_id(db, prod.shop_id, user.id) is None:
+            await callback.answer("Mahsulot topilmadi", show_alert=True)
+            return
+
+    fsm_map = {
+        "pedit_name": ("edit_prod_name", f"✏️ <b>{html.escape(prod.name)}</b> uchun yangi nom yozing:"),
+        "pedit_price": ("edit_prod_price", f"💰 <b>{html.escape(prod.name)}</b> uchun yangi narxni kiriting (so'm):"),
+        "pedit_photo": ("edit_prod_photo", f"🖼 <b>{html.escape(prod.name)}</b> uchun yangi rasm yuboring:"),
+    }
+    fsm, prompt = fsm_map[action]
+    await patch_bot_state(
+        callback.from_user.id,
+        fsm=fsm,
+        draft={"product_id": prod.id, "shop_id": prod.shop_id},
+    )
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="❌ Bekor qilish", callback_data=f"sm:prod:{prod.id}")]]
+    )
+    await _safe_edit(callback, prompt, kb)
+    await callback.answer()
+
+
+# =====================================================================
+# SHAXSIY SUB-BOT ULASH (sb:*)
+# =====================================================================
+
+
+@router.callback_query(F.data.startswith("sb:menu:"))
+async def handle_sb_menu(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    await clear_bot_state(callback.from_user.id, ["fsm", "draft"])
+    shop_id = int(callback.data.split(":", 2)[2])
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        shop = await _get_owned_shop_by_id(db, shop_id, user.id)
+        if shop is None:
+            await callback.answer("Do'kon topilmadi", show_alert=True)
+            return
+        text, kb = await _subbot_menu_payload(db, user, shop)
+    await _safe_edit(callback, text, kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("sb:upgrade:"))
+async def handle_sb_upgrade(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    shop_id = int(callback.data.split(":", 2)[2])
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        shop = await _get_owned_shop_by_id(db, shop_id, user.id)
+        if shop is None:
+            await callback.answer("Do'kon topilmadi", show_alert=True)
+            return
+        try:
+            await upgrade_subscription_from_wallet(db, user, "shop", shop.id)
+        except HTTPException as exc:
+            await callback.answer(str(exc.detail), show_alert=True)
+            return
+        text, kb = await _subbot_menu_payload(db, user, shop)
+    await _safe_edit(callback, f"✅ <b>PRO tarif 30 kunga yoqildi!</b>\n\n{text}", kb)
+    await callback.answer("PRO yoqildi!")
+
+
+@router.callback_query(F.data.startswith("sb:connect:"))
+async def handle_sb_connect_prompt(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    shop_id = int(callback.data.split(":", 2)[2])
+    await patch_bot_state(
+        callback.from_user.id,
+        fsm="connect_bot_token",
+        draft={"shop_id": shop_id},
+    )
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text="❌ Bekor qilish", callback_data=f"sb:menu:{shop_id}")]]
+    )
+    await _safe_edit(
+        callback,
+        "🤖 <b>Shaxsiy botni ulash</b>\n\n"
+        "1. @BotFather ga kirib <code>/newbot</code> buyrug'i orqali bot yarating.\n"
+        "2. Olingan tokenni (masalan: <code>123456789:AAH...</code>) shu yerga yuboring.\n\n"
+        "<i>Xavfsizlik uchun token yozilgan xabaringiz avtomatik o'chiriladi va bazada AES-256 bilan shifrlanadi.</i>",
+        kb,
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("sb:del:"))
+async def handle_sb_disconnect(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    parts = callback.data.split(":")
+    bot_record_id, shop_id = int(parts[2]), int(parts[3])
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        shop = await _get_owned_shop_by_id(db, shop_id, user.id)
+        if shop is None:
+            await callback.answer("Ruxsat yo'q", show_alert=True)
+            return
+        try:
+            await disconnect_custom_bot_service(db, user, bot_record_id)
+        except HTTPException as exc:
+            await callback.answer(str(exc.detail), show_alert=True)
+            return
+        text, kb = await _subbot_menu_payload(db, user, shop)
+    await _safe_edit(callback, text, kb)
+    await callback.answer("Bot uzildi")
+
+
+# =====================================================================
+# FSM INPUT HANDLERLARI (Matn va Rasm)
+# =====================================================================
+
+
+@router.message(F.photo)
+async def handle_fsm_photo(message: Message, bot: Bot) -> None:
+    if not message.from_user or not message.photo:
+        return
+    state = await get_bot_state(message.from_user.id)
+    fsm = state.get("fsm")
+    draft = dict(state.get("draft") or {})
+    if fsm not in ("add_prod_photo", "edit_prod_photo"):
+        return
+
+    try:
+        image_url = await _download_telegram_photo_to_storage(bot, message.photo[-1].file_id)
+    except Exception as exc:
+        logger.warning("Telegram rasmni yuklashda xatolik: %s", exc)
+        await message.answer("❌ Rasmni qayta ishlashda xatolik yuz berdi. Qayta urinib ko'ring.")
+        return
+
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, message.from_user)
+        if fsm == "add_prod_photo":
+            await _finish_add_product(message, db, user, draft, image_url=image_url)
+            return
+
+        prod_id = int(draft["product_id"])
+        prod = (await db.execute(select(ShopProduct).where(ShopProduct.id == prod_id))).scalar_one_or_none()
+        if prod is None or await _get_owned_shop_by_id(db, prod.shop_id, user.id) is None:
+            await clear_bot_state(message.from_user.id, ["fsm", "draft"])
+            await message.answer("Mahsulot topilmadi.")
+            return
+        prod.image_url = image_url
+        await db.commit()
+        await clear_bot_state(message.from_user.id, ["fsm", "draft"])
+        shop = await _get_owned_shop_by_id(db, prod.shop_id, user.id)
+        text, kb = await _seller_menu_payload(db, shop)
+        await message.answer(f"✅ <b>{html.escape(prod.name)}</b> rasmi yangilandi!\n\n{text}", reply_markup=kb)
+
+
+@router.message(F.text)
+async def handle_fsm_text(message: Message) -> None:
+    if not message.from_user or not message.text:
+        return
+    raw_text = message.text.strip()
+    if raw_text.startswith("/"):
+        return
+
+    state = await get_bot_state(message.from_user.id)
+    fsm = state.get("fsm")
+    draft = dict(state.get("draft") or {})
+    if not fsm:
+        return
+
+    # --- Yangi do'kon ochish ---
+    if fsm == "new_shop_name":
+        if len(raw_text) < 2:
+            await message.answer("Do'kon nomi kamida 2 ta belgidan iborat bo'lsin:")
+            return
+        draft["name"] = raw_text[:255]
+        await patch_bot_state(message.from_user.id, fsm="new_shop_region", draft=draft)
+        reg_btns = [
+            InlineKeyboardButton(text=r, callback_data=f"seller:nsr:{idx}")
+            for idx, r in enumerate(UZ_REGIONS)
+        ]
+        rows = [
+            *_chunk_buttons(reg_btns, 2),
+            [InlineKeyboardButton(text="❌ Bekor qilish", callback_data="seller:menu")],
+        ]
+        await message.answer(
+            f"🏪 Nom: <b>{html.escape(draft['name'])}</b>\n\n📍 <b>2/5. Viloyatni tanlang:</b>",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        )
+        return
+
+    if fsm == "new_shop_district":
+        if len(raw_text) < 2:
+            await message.answer("Shahar yoki tuman nomini to'g'ri kiriting:")
+            return
+        draft["district"] = raw_text[:128]
+        await patch_bot_state(message.from_user.id, fsm="new_shop_cat", draft=draft)
+        cat_btns = [
+            InlineKeyboardButton(text=c, callback_data=f"seller:nsc:{idx}")
+            for idx, c in enumerate(SHOP_CATEGORIES)
+        ]
+        rows = [
+            *_chunk_buttons(cat_btns, 2),
+            [InlineKeyboardButton(text="❌ Bekor qilish", callback_data="seller:menu")],
+        ]
+        await message.answer(
+            f"🏙 Shahar/Tuman: <b>{html.escape(draft['district'])}</b>\n\n🏷 <b>4/5. Sohani tanlang:</b>",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        )
+        return
+
+    # --- Kategoriya qo'shish ---
+    if fsm == "add_cat_name":
+        shop_id = int(draft["shop_id"])
+        async with AsyncSessionLocal() as db:
+            user = await _get_or_create_tg_user(db, message.from_user)
+            shop = await _get_owned_shop_by_id(db, shop_id, user.id)
+            if shop is None:
+                await clear_bot_state(message.from_user.id, ["fsm", "draft"])
+                await message.answer("Do'kon topilmadi.")
+                return
+            cat = ShopCategory(shop_id=shop.id, name=raw_text[:128], sort_order=0)
+            db.add(cat)
+            await db.commit()
+            await clear_bot_state(message.from_user.id, ["fsm", "draft"])
+            kb = InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [InlineKeyboardButton(text="📁 Kategoriyalar", callback_data=f"sm:cats:{shop.id}")],
+                    [InlineKeyboardButton(text="➕ Mahsulot qo'shish", callback_data=f"sm:add:{shop.id}")],
+                ]
+            )
+            await message.answer(f"✅ Kategoriya qo'shildi: <b>{html.escape(cat.name)}</b>", reply_markup=kb)
+        return
+
+    # --- Mahsulot qo'shish ---
+    if fsm == "add_prod_name":
+        if len(raw_text) < 1:
+            await message.answer("Mahsulot nomini kiriting:")
+            return
+        draft["name"] = raw_text[:255]
+        shop_id = int(draft["shop_id"])
+        await patch_bot_state(message.from_user.id, fsm="add_prod_price", draft=draft)
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[[InlineKeyboardButton(text="❌ Bekor qilish", callback_data=f"sm:menu:{shop_id}")]]
+        )
+        await message.answer(
+            f"🛍 Nom: <b>{html.escape(draft['name'])}</b>\n\n💰 <b>2/5. Narxini kiriting (so'mda, faqat raqam):</b>",
+            reply_markup=kb,
+        )
+        return
+
+    if fsm == "add_prod_price":
+        cleaned_price = re.sub(r"[\s,]+", "", raw_text)
+        try:
+            price = Decimal(cleaned_price)
+            if price <= 0:
+                raise InvalidOperation
+        except InvalidOperation:
+            await message.answer("Narx 0 dan katta raqam bo'lishi kerak (masalan: <code>150000</code>):")
+            return
+        draft["price"] = str(price)
+        shop_id = int(draft["shop_id"])
+        await patch_bot_state(message.from_user.id, fsm="add_prod_unit", draft=draft)
+        unit_btns = [
+            InlineKeyboardButton(text=u, callback_data=f"sm:addunit:{idx}")
+            for idx, u in enumerate(UNIT_PRESETS)
+        ]
+        rows = [
+            *_chunk_buttons(unit_btns, 2),
+            [InlineKeyboardButton(text="⏭ O'tkazib yuborish", callback_data="sm:addunit:skip")],
+            [InlineKeyboardButton(text="❌ Bekor qilish", callback_data=f"sm:menu:{shop_id}")],
+        ]
+        await message.answer(
+            f"💰 Narx: <b>{int(price):,} so'm</b>\n\n📏 <b>3/5. Birlik/o'lchamni tanlang yoki o'zingiz yozing:</b>",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        )
+        return
+
+    if fsm == "add_prod_unit":
+        draft["unit"] = raw_text[:64]
+        await _prompt_add_prod_category(message, draft)
+        return
+
+    # --- Mavjud mahsulotni tahrirlash ---
+    if fsm in ("edit_prod_name", "edit_prod_price"):
+        prod_id = int(draft["product_id"])
+        async with AsyncSessionLocal() as db:
+            user = await _get_or_create_tg_user(db, message.from_user)
+            prod = (await db.execute(select(ShopProduct).where(ShopProduct.id == prod_id))).scalar_one_or_none()
+            if prod is None:
+                await clear_bot_state(message.from_user.id, ["fsm", "draft"])
+                await message.answer("Mahsulot topilmadi.")
+                return
+            shop = await _get_owned_shop_by_id(db, prod.shop_id, user.id)
+            if shop is None:
+                await clear_bot_state(message.from_user.id, ["fsm", "draft"])
+                await message.answer("Ruxsat yo'q.")
+                return
+
+            if fsm == "edit_prod_name":
+                prod.name = raw_text[:255]
+            else:
+                cleaned_price = re.sub(r"[\s,]+", "", raw_text)
+                try:
+                    price = Decimal(cleaned_price)
+                    if price <= 0:
+                        raise InvalidOperation
+                except InvalidOperation:
+                    await message.answer("Narx 0 dan katta raqam bo'lishi kerak:")
+                    return
+                prod.price = price
+
+            await db.commit()
+            await clear_bot_state(message.from_user.id, ["fsm", "draft"])
+            text, kb = await _seller_menu_payload(db, shop)
+            await message.answer(f"✅ <b>{html.escape(prod.name)}</b> yangilandi!\n\n{text}", reply_markup=kb)
+        return
+
+    # --- Shaxsiy bot ulash ---
+    if fsm == "connect_bot_token":
+        shop_id = int(draft["shop_id"])
+        try:
+            await message.delete()
+        except Exception:
+            pass
+
+        async with AsyncSessionLocal() as db:
+            user = await _get_or_create_tg_user(db, message.from_user)
+            try:
+                bot_rec = await register_custom_bot_service(
+                    db=db,
+                    user=user,
+                    token=raw_text,
+                    target_type="shop",
+                    target_id=shop_id,
+                )
+            except HTTPException as exc:
+                kb = InlineKeyboardMarkup(
+                    inline_keyboard=[[InlineKeyboardButton(text="⬅️ Orqaga", callback_data=f"sb:menu:{shop_id}")]]
+                )
+                await message.answer(f"❌ {html.escape(str(exc.detail))}", reply_markup=kb)
+                return
+
+            await clear_bot_state(message.from_user.id, ["fsm", "draft"])
+            shop = await _get_owned_shop_by_id(db, shop_id, user.id)
+            kb = InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [InlineKeyboardButton(text="🤖 Bot sozlamalari", callback_data=f"sb:menu:{shop_id}")],
+                    [InlineKeyboardButton(text="⬅️ Sotuvchi menyusi", callback_data=f"seller:shop:{shop_id}")],
+                ]
+            )
+            await message.answer(
+                f"✅ <b>@{html.escape(bot_rec.bot_username)}</b> shaxsiy botingiz "
+                f"<b>{html.escape(shop.name if shop else '')}</b> do'koniga muvaffaqiyatli ulandi!\n\n"
+                f"🔗 Bot havolasi: https://t.me/{html.escape(bot_rec.bot_username)}",
+                reply_markup=kb,
+            )
+        return
+
+
+# =====================================================================
+# BUYURTMA HOLATI CALLBACKI (Telegram kanal cheki)
+# =====================================================================
 
 
 @router.callback_query(F.data.startswith("order_status:"))

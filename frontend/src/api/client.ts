@@ -276,6 +276,12 @@ export function registerCustomBotApi(payload: {
   });
 }
 
+export function deleteCustomBotApi(customBotId: number): Promise<void> {
+  return request<void>(`/custom-bots/${customBotId}`, {
+    method: 'DELETE',
+  });
+}
+
 export function createCategoryApi(
   slug: string,
   payload: { name: string; emoji?: string; sort_order?: number },

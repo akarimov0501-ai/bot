@@ -6,6 +6,7 @@ import {
   createProductApi,
   createShopApi,
   deleteCategoryApi,
+  deleteCustomBotApi,
   deleteProductApi,
   deleteShopApi,
   fetchCustomBotsApi,
@@ -841,6 +842,17 @@ export default function Constructor() {
       setBotMsg(e instanceof Error ? e.message : 'Botni ulashda xatolik');
     } finally {
       setConnectingBot(false);
+    }
+  };
+
+  const handleDisconnectBot = async (customBotId: number, username: string) => {
+    setBotMsg('');
+    try {
+      await deleteCustomBotApi(customBotId);
+      setCustomBots((prev) => prev.filter((b) => b.id !== customBotId));
+      setBotMsg(`🔌 @${username} shaxsiy boti uzildi.`);
+    } catch (e) {
+      setBotMsg(e instanceof Error ? e.message : 'Botni uzishda xatolik');
     }
   };
 
@@ -2029,10 +2041,31 @@ export default function Constructor() {
                     </button>
                   </div>
                   {shopBots.length > 0 && (
-                    <div className="space-y-1 pt-1">
+                    <div className="space-y-2 pt-1">
                       {shopBots.map((b) => (
-                        <div key={b.id} className="text-[11px] text-emerald-300">
-                          ✅ Ulangan bot: <strong>@{b.bot_username}</strong> (ID: {b.bot_id})
+                        <div
+                          key={b.id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-200"
+                        >
+                          <div className="min-w-0 truncate">
+                            ✅ Ulangan bot:{' '}
+                            <a
+                              href={`https://t.me/${b.bot_username}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="font-bold underline hover:text-white"
+                            >
+                              @{b.bot_username}
+                            </a>{' '}
+                            <span className="text-emerald-300/70">(ID: {b.bot_id})</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDisconnectBot(b.id, b.bot_username)}
+                            className="shrink-0 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[10px] font-bold text-rose-300 hover:bg-rose-500/20"
+                          >
+                            Uzish
+                          </button>
                         </div>
                       ))}
                     </div>

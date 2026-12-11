@@ -1,12 +1,10 @@
 from decimal import Decimal
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
-from app.core.security import encrypt_token, get_current_user
+from app.core.security import get_current_user
 from app.db.session import get_db
 from app.models.core import CustomBot, User, WalletTransaction
 from app.models.erp import Company
@@ -20,7 +18,8 @@ from app.schemas.core import (
     WalletTopupIn,
     WalletTxOut,
 )
-from app.services.subscription import get_effective_plan, upgrade_subscription_from_wallet
+from app.services.custom_bot import disconnect_custom_bot_service, register_custom_bot_service
+from app.services.subscription import upgrade_subscription_from_wallet
 
 router = APIRouter(tags=["Core & Auth"])
 
@@ -117,69 +116,19 @@ async def register_custom_bot(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    # Egalik va PRO/Trial tarifini tekshirish
-    if payload.target_type == "shop":
-        res = await db.execute(
-            select(Shop).where(Shop.id == payload.target_id, Shop.owner_id == user.id)
-        )
-        if res.scalar_one_or_none() is None:
-            raise HTTPException(status_code=404, detail="Do'kon topilmadi")
-        plan, _ = await get_effective_plan(db, "shop", payload.target_id)
-    else:
-        res = await db.execute(
-            select(Company).where(Company.id == payload.target_id, Company.owner_id == user.id)
-        )
-        if res.scalar_one_or_none() is None:
-            raise HTTPException(status_code=404, detail="Korxona topilmadi")
-        plan, _ = await get_effective_plan(db, "erp", payload.target_id)
+    return await register_custom_bot_service(
+        db=db,
+        user=user,
+        token=payload.token,
+        target_type=payload.target_type,
+        target_id=payload.target_id,
+    )
 
-    if plan == "free":
-        raise HTTPException(
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail="Shaxsiy sub-bot ulash uchun Trial yoki PRO tarif faol bo'lishi kerak",
-        )
 
-    # Telegram getMe orqali tokenni tekshirish va setWebhook chaqirish
-    token = payload.token.strip()
-    if ":" not in token:
-        raise HTTPException(status_code=400, detail="Bot token formati noto'g'ri")
-
-    async with httpx.AsyncClient(timeout=10.0) as client:
-        me_resp = await client.get(f"https://api.telegram.org/bot{token}/getMe")
-        if me_resp.status_code != 200 or not me_resp.json().get("ok"):
-            raise HTTPException(status_code=400, detail="Telegram bot tokeni yaroqsiz")
-        bot_info = me_resp.json()["result"]
-        tg_bot_id = int(bot_info["id"])
-        tg_bot_username = str(bot_info.get("username") or f"bot_{tg_bot_id}")
-
-        webhook_url = f"{settings.WEBHOOK_BASE_URL.rstrip('/')}/webhook/custom/{tg_bot_id}"
-        await client.post(
-            f"https://api.telegram.org/bot{token}/setWebhook",
-            json={"url": webhook_url, "drop_pending_updates": False},
-        )
-
-    existing_res = await db.execute(select(CustomBot).where(CustomBot.bot_id == tg_bot_id))
-    custom_bot = existing_res.scalar_one_or_none()
-    encrypted = encrypt_token(token)
-    if custom_bot is not None:
-        if custom_bot.owner_id != user.id:
-            raise HTTPException(status_code=409, detail="Bu bot boshqa hisobga ulangan")
-        custom_bot.encrypted_token = encrypted
-        custom_bot.bot_username = tg_bot_username
-        custom_bot.target_type = payload.target_type
-        custom_bot.target_id = payload.target_id
-        custom_bot.is_active = True
-    else:
-        custom_bot = CustomBot(
-            owner_id=user.id,
-            bot_id=tg_bot_id,
-            bot_username=tg_bot_username,
-            encrypted_token=encrypted,
-            target_type=payload.target_type,
-            target_id=payload.target_id,
-        )
-        db.add(custom_bot)
-
-    await db.commit()
-    await db.refresh(custom_bot)
-    return custom_bot
+@router.delete("/custom-bots/{custom_bot_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_custom_bot(
+    custom_bot_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await disconnect_custom_bot_service(db=db, user=user, custom_bot_id=custom_bot_id)

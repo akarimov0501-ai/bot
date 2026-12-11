@@ -561,3 +561,221 @@ def test_shop_constructor_validation_and_category_cleanup():
             assert missing_get.status_code == 404
 
     anyio.run(scenario)
+
+
+def test_bot_buyer_seller_menu_and_custom_bot_flows(monkeypatch):
+    from aiogram import Bot
+    from aiogram.client.default import DefaultBotProperties
+    from aiogram.client.session.base import BaseSession
+    from aiogram.enums import ParseMode
+    from aiogram.types import Message as TgMessage, Update, User as TgUser
+
+    from app.bot.main_bot import dispatcher
+    from app.bot.state import reset_memory_bot_states
+    from app.models.shop import Shop, ShopProduct
+
+    class FakeBotSession(BaseSession):
+        def __init__(self):
+            super().__init__()
+            self.calls: list[tuple[str, dict]] = []
+            self._msg_seq = 100
+
+        async def make_request(self, bot, method, timeout=None):
+            method_name = method.__api_method__
+            data = method.model_dump(exclude_none=True)
+            self.calls.append((method_name, data))
+            if method_name in ("sendMessage", "editMessageText"):
+                self._msg_seq += 1
+                return TgMessage(
+                    message_id=self._msg_seq,
+                    date=int(time.time()),
+                    chat={"id": int(data.get("chat_id", 10001)), "type": "private"},
+                    from_user=TgUser(id=999, is_bot=True, first_name="SuperBot"),
+                    text=data.get("text", ""),
+                )
+            return True
+
+        async def stream_content(self, url, headers=None, timeout=30, chunk_size=65536, raise_for_status=True):
+            yield b""
+
+        async def close(self):
+            pass
+
+    async def scenario():
+        await _reset_db()
+        reset_memory_bot_states()
+        transport = httpx.ASGITransport(app=app)
+        seller_headers = {"Authorization": "tma dev:50001:Sotuvchi"}
+
+        # Mock Telegram Bot API HTTP so'rovlarini (getMe, setWebhook, setChatMenuButton, deleteWebhook)
+        custom_bot_token = "777666555:AAH_valid_test_subbot_token_98765"
+
+        def tg_mock_handler(request: httpx.Request) -> httpx.Response:
+            url_str = str(request.url)
+            if url_str.endswith("/getMe"):
+                return httpx.Response(
+                    200,
+                    json={"ok": True, "result": {"id": 777666555, "is_bot": True, "username": "VodiyTortBot"}},
+                )
+            if url_str.endswith("/setWebhook") or url_str.endswith("/setChatMenuButton") or url_str.endswith("/deleteWebhook"):
+                return httpx.Response(200, json={"ok": True, "result": True})
+            return httpx.Response(404, json={"ok": False, "description": "Not found"})
+
+        orig_async_client = httpx.AsyncClient
+
+        class MockedTgClient(orig_async_client):
+            def __init__(self, *args, **kwargs):
+                if "transport" not in kwargs:
+                    kwargs["transport"] = httpx.MockTransport(tg_mock_handler)
+                super().__init__(*args, **kwargs)
+
+        async with orig_async_client(transport=transport, base_url="http://test") as api_client:
+            # 1. Sotuvchi API orqali ochiq do'kon yaratadi
+            sh = (
+                await api_client.post(
+                    "/api/v1/shops",
+                    headers=seller_headers,
+                    json={
+                        "name": "Vodiy Tort",
+                        "slug": "vodiy-tort",
+                        "is_public": True,
+                        "region": "Farg'ona viloyati",
+                        "district": "Marg'ilon shahri",
+                        "category_type": "Tort va pishiriqlar",
+                    },
+                )
+            ).json()
+
+            # 2. Botda /start -> Xaridor va Sotuvchi tugmalari chiqishi kerak
+            session = FakeBotSession()
+            bot = Bot(
+                token=settings.BOT_TOKEN,
+                session=session,
+                default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+            )
+            upd_seq = 1
+
+            async def send_msg(tg_id: int, text: str, full_name: str = "User"):
+                nonlocal upd_seq
+                upd_seq += 1
+                payload = {
+                    "update_id": upd_seq,
+                    "message": {
+                        "message_id": upd_seq,
+                        "date": int(time.time()),
+                        "chat": {"id": tg_id, "type": "private"},
+                        "from": {"id": tg_id, "is_bot": False, "first_name": full_name},
+                        "text": text,
+                    },
+                }
+                await dispatcher.feed_update(bot, Update.model_validate(payload, context={"bot": bot}))
+
+            async def send_cb(tg_id: int, data: str, full_name: str = "User"):
+                nonlocal upd_seq
+                upd_seq += 1
+                payload = {
+                    "update_id": upd_seq,
+                    "callback_query": {
+                        "id": f"cb_{upd_seq}",
+                        "from": {"id": tg_id, "is_bot": False, "first_name": full_name},
+                        "chat_instance": "ci_1",
+                        "data": data,
+                        "message": {
+                            "message_id": 101,
+                            "date": int(time.time()),
+                            "chat": {"id": tg_id, "type": "private"},
+                            "text": "msg",
+                        },
+                    },
+                }
+                await dispatcher.feed_update(bot, Update.model_validate(payload, context={"bot": bot}))
+
+            await send_msg(60001, "/start", "Xaridor")
+            start_call = next(c for c in session.calls if c[0] == "sendMessage" and "Kerakli bo'limni" in c[1]["text"])
+            start_btns = [b["text"] for row in start_call[1]["reply_markup"]["inline_keyboard"] for b in row]
+            assert "🛒 Xaridor" in start_btns
+            assert "🏪 Sotuvchi" in start_btns
+
+            # 3. Xaridor: Mini do'kon tugmasi + Viloyat -> Shahar -> Soha bo'yicha botda qidiruv
+            session.calls.clear()
+            await send_cb(60001, "buyer:menu", "Xaridor")
+            buyer_menu_call = session.calls[0]
+            buyer_rows = buyer_menu_call[1]["reply_markup"]["inline_keyboard"]
+            assert any("web_app" in b for row in buyer_rows for b in row)
+
+            session.calls.clear()
+            await send_cb(60001, "buyer:regions", "Xaridor")
+            reg_btns = [b for row in session.calls[0][1]["reply_markup"]["inline_keyboard"] for b in row]
+            assert any(b["text"] == "Farg'ona viloyati" for b in reg_btns)
+
+            await send_cb(60001, "buyer:r:0", "Xaridor")
+            await send_cb(60001, "buyer:d:0", "Xaridor")
+            session.calls.clear()
+            await send_cb(60001, "buyer:c:0", "Xaridor")
+            found_texts = [c[1]["text"] for c in session.calls if c[0] == "sendMessage"]
+            assert any("Vodiy Tort" in t for t in found_texts)
+
+            # 4. Sotuvchi: Menyuni botdan bosqichma-bosqich boshqarish (Nomi -> Narxi -> Birlik -> Kategoriya -> Rasmsiz)
+            await send_cb(50001, "seller:menu", "Sotuvchi")
+            await send_cb(50001, f"sm:menu:{sh['id']}", "Sotuvchi")
+            await send_cb(50001, f"sm:add:{sh['id']}", "Sotuvchi")
+            await send_msg(50001, "Napoleon 2 kg", "Sotuvchi")
+            await send_msg(50001, "240000", "Sotuvchi")
+            await send_cb(50001, "sm:addunit:1", "Sotuvchi")  # 1 kg
+            await send_cb(50001, "sm:addcat:none", "Sotuvchi")
+            await send_cb(50001, "sm:addsave", "Sotuvchi")
+
+            sf = (await api_client.get("/api/v1/shops/vodiy-tort")).json()
+            assert len(sf["products"]) == 1
+            assert sf["products"][0]["name"] == "Napoleon 2 kg"
+            assert float(sf["products"][0]["price"]) == 240000.0
+
+            # Stop-list toggle bot ichida
+            prod_id = sf["products"][0]["id"]
+            await send_cb(50001, f"sm:ptoggle:{prod_id}", "Sotuvchi")
+            sf_after = (await api_client.get("/api/v1/shops/vodiy-tort")).json()
+            assert sf_after["products"][0]["is_available"] is False
+
+            # 5. Shaxsiy botni botning o'zidan ulash (token yuborib) + API orqali uzish
+            monkeypatch.setattr("app.services.custom_bot.httpx.AsyncClient", MockedTgClient)
+            await send_cb(50001, f"sb:connect:{sh['id']}", "Sotuvchi")
+            session.calls.clear()
+            await send_msg(50001, custom_bot_token, "Sotuvchi")
+            conn_msgs = [c[1]["text"] for c in session.calls if c[0] == "sendMessage"]
+            assert any("@VodiyTortBot" in m for m in conn_msgs)
+
+            bots_list = (await api_client.get("/api/v1/custom-bots", headers=seller_headers)).json()
+            assert len(bots_list) == 1
+            assert bots_list[0]["bot_username"] == "VodiyTortBot"
+
+            # Sub-bot webhook /start -> faqat o'sha do'konni ochishi kerak
+            session.calls.clear()
+            async with AsyncSessionLocal() as db:
+                cb_rec = (await db.execute(select(CustomBot).where(CustomBot.bot_id == 777666555))).scalar_one()
+                sub_start = {
+                    "update_id": 999,
+                    "message": {
+                        "message_id": 999,
+                        "date": int(time.time()),
+                        "chat": {"id": 60002, "type": "private"},
+                        "from": {"id": 60002, "is_bot": False, "first_name": "SubBuyer"},
+                        "text": "/start",
+                    },
+                }
+                await dispatcher.feed_update(
+                    bot,
+                    Update.model_validate(sub_start, context={"bot": bot}),
+                    custom_bot=cb_rec,
+                )
+            sub_msgs = [c[1]["text"] for c in session.calls if c[0] == "sendMessage"]
+            assert any("Vodiy Tort" in m for m in sub_msgs)
+
+            # Botni API orqali uzish (204)
+            del_bot = await api_client.delete(
+                f"/api/v1/custom-bots/{bots_list[0]['id']}",
+                headers=seller_headers,
+            )
+            assert del_bot.status_code == 204
+            assert (await api_client.get("/api/v1/custom-bots", headers=seller_headers)).json() == []
+
+    anyio.run(scenario)
