@@ -24,6 +24,10 @@ for i in $(seq 1 20); do
   sleep 2
 done
 
+echo "🔁 Nginx konfiguratsiyasi tekshirilib qayta yuklanmoqda (yangi konteyner IP'lari uchun)..."
+$COMPOSE exec -T nginx nginx -t
+$COMPOSE exec -T nginx nginx -s reload || $COMPOSE restart nginx
+
 echo "🤖 Asosiy Telegram bot webhook o'rnatilmoqda..."
 $COMPOSE exec -T backend python -m app.bot.setup_webhook
 
