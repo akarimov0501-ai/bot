@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import type { Category, LayoutMode, Product, PromoBanner, Shop } from '@/types';
 import { useTheme } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
 import { formatPrice } from '@/data/mock';
 import { haptic } from '@/sdk/telegram';
+import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Button } from '@/components/ui/Button';
 import {
   ArrowRightIcon,
@@ -39,6 +40,7 @@ export function StorefrontView({
   responsiveDesktop = false,
 }: StorefrontViewProps) {
   const { theme, cssVars } = useTheme();
+  const { totalItems } = useCart();
   const texts = theme.texts;
   const layout = theme.theme.layout;
   const [activeCategory, setActiveCategory] = useState<number | null>(null);
@@ -86,7 +88,11 @@ export function StorefrontView({
   return (
     <div
       style={cssVars}
-      className="relative min-h-full w-full max-w-full overflow-x-clip bg-[var(--shop-bg)] text-[var(--shop-text)] pb-28 transition-colors duration-200"
+      className={`relative min-h-full w-full max-w-full overflow-x-clip bg-[var(--shop-bg)] text-[var(--shop-text)] transition-colors duration-200 ${
+        interactive && totalItems > 0
+          ? 'pb-[calc(7rem+env(safe-area-inset-bottom))]'
+          : 'pb-[calc(2rem+env(safe-area-inset-bottom))]'
+      }`}
     >
       {theme.sections_order
         .filter((section) => !(theme.sections_hidden ?? []).includes(section))
@@ -181,12 +187,12 @@ function HeroSection({
   return (
     <header className="px-4 pt-3.5 sm:pt-4">
       <div
-        className={`relative overflow-hidden rounded-[var(--shop-radius)] border border-white/10 shadow-[0_20px_50px_-18px_rgba(0,0,0,0.65)] ${
+        className={`relative overflow-hidden rounded-[var(--shop-radius)] border border-[var(--shop-border)] ${
           responsiveDesktop ? 'min-h-[196px] md:min-h-[232px]' : 'min-h-[188px]'
         } flex flex-col justify-between`}
         style={{
           background:
-            'linear-gradient(135deg, var(--shop-primary), color-mix(in srgb, var(--shop-primary) 26%, #09090B))',
+            'linear-gradient(135deg, var(--shop-primary), color-mix(in srgb, var(--shop-primary) 45%, #102542))',
         }}
       >
         {branding.hero_banner_url ? (
@@ -223,15 +229,11 @@ function HeroSection({
 
         <div className="relative flex flex-1 flex-col justify-between p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/45 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
-              </span>
+            <span className="inline-flex items-center gap-1.5 rounded-md border border-white/20 bg-[#102542]/70 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
               Buyurtmalar ochiq
             </span>
             {shop.min_prep_hours != null && shop.min_prep_hours > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/45 px-2.5 py-1 text-[11px] font-medium text-white/95 backdrop-blur-md">
+              <span className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-[#102542]/70 px-2.5 py-1 text-[11px] font-medium text-white/95 backdrop-blur-sm">
                 <ClockIcon className="text-[11px] text-white/75" />
                 {shop.min_prep_hours} soat oldin
               </span>
@@ -239,7 +241,7 @@ function HeroSection({
           </div>
 
           <div className="flex items-end gap-3.5 pt-8">
-            <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl border border-white/25 bg-black/45 text-white shadow-xl ring-1 ring-black/20 backdrop-blur-md sm:h-16 sm:w-16">
+            <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-lg border border-white/25 bg-[#102542]/60 text-white backdrop-blur-sm sm:h-16 sm:w-16">
               {branding.logo_url ? (
                 <img
                   src={branding.logo_url}
@@ -252,8 +254,8 @@ function HeroSection({
             </div>
             <div className="min-w-0 flex-1">
               <h1
-                className={`font-extrabold tracking-tight text-white drop-shadow-sm leading-tight ${
-                  responsiveDesktop ? 'text-xl md:text-2xl' : 'text-xl'
+                className={`font-display font-extrabold tracking-tight text-white leading-tight ${
+                  responsiveDesktop ? 'text-2xl md:text-3xl' : 'text-xl'
                 } line-clamp-2`}
               >
                 {title}
@@ -269,16 +271,16 @@ function HeroSection({
       </div>
 
       <div className="no-scrollbar scroll-x-strip mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[11px] font-medium">
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--shop-border)] bg-[var(--shop-card)] px-2.5 py-1.5 text-[var(--shop-muted)]">
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--shop-border)] bg-[var(--shop-card)] px-2.5 py-1.5 text-[var(--shop-muted)]">
           <MapPinIcon className="text-[var(--shop-primary)]" />
           <span className="text-[var(--shop-text)]">{shop.district}</span>
         </span>
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--shop-border)] bg-[var(--shop-card)] px-2.5 py-1.5 text-[var(--shop-muted)]">
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--shop-border)] bg-[var(--shop-card)] px-2.5 py-1.5 text-[var(--shop-muted)]">
           <TagIcon className="text-[var(--shop-primary)]" />
           <span className="text-[var(--shop-text)]">{shop.category_type}</span>
         </span>
         {shop.work_hours_json?.enabled && (
-          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--shop-border)] bg-[var(--shop-card)] px-2.5 py-1.5 text-[var(--shop-muted)]">
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--shop-border)] bg-[var(--shop-card)] px-2.5 py-1.5 text-[var(--shop-muted)]">
             <ClockIcon className="text-[var(--shop-primary)]" />
             <span className="tabular-nums text-[var(--shop-text)]">
               {shop.work_hours_json.open}–{shop.work_hours_json.close}
@@ -418,15 +420,16 @@ function CategorySection({
               type="search"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
+              aria-label="Mahsulot qidirish"
               placeholder="Mahsulot qidirish..."
-              className="min-h-[42px] w-full rounded-full border border-[var(--shop-border)] bg-[var(--shop-card)] py-2 pl-10 pr-10 text-base font-medium text-[var(--shop-text)] outline-none transition placeholder:text-xs placeholder:text-[var(--shop-muted)] focus:border-[var(--shop-primary)] focus:ring-2 focus:ring-[var(--shop-primary-soft)] sm:min-h-[40px] sm:text-sm"
+              className="min-h-[44px] w-full rounded-full border border-[var(--shop-border)] bg-[var(--shop-card)] py-2 pl-10 pr-11 text-base font-medium text-[var(--shop-text)] outline-none transition placeholder:text-xs placeholder:text-[var(--shop-muted)] focus:border-[var(--shop-primary)] focus-visible:ring-2 focus-visible:ring-[var(--shop-primary-soft)] sm:text-sm"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => onSearchChange('')}
-                className="absolute right-2 grid h-7 w-7 place-items-center rounded-full bg-[var(--shop-surface-2)] text-[var(--shop-muted)] transition hover:text-[var(--shop-text)]"
-                aria-label="Tozalash"
+                className="absolute right-1.5 grid h-9 w-9 place-items-center rounded-full bg-[var(--shop-surface-2)] text-[var(--shop-muted)] transition hover:text-[var(--shop-text)]"
+                aria-label="Qidiruvni tozalash"
               >
                 <XIcon className="text-xs" />
               </button>
@@ -621,13 +624,13 @@ function ProductQtyControl({
               setQty(product.id, inCart.quantity - 1);
               haptic('impact');
             }}
-            className="grid h-8 w-8 place-items-center rounded-[10px] bg-[var(--shop-card)] text-[var(--shop-text)] shadow-sm transition active:scale-95"
+            className="grid h-10 w-10 place-items-center rounded-[10px] bg-[var(--shop-card)] text-[var(--shop-text)] shadow-sm transition active:scale-95"
             aria-label={inCart.quantity === 1 ? "Savatdan o'chirish" : 'Kamaytirish'}
           >
             {inCart.quantity === 1 ? (
-              <TrashIcon className="text-xs text-[var(--shop-muted)]" />
+              <TrashIcon className="text-sm text-[var(--shop-danger)]" />
             ) : (
-              <MinusIcon className="text-xs" />
+              <MinusIcon className="text-sm" />
             )}
           </button>
           <span className="text-xs font-extrabold tabular-nums text-[var(--shop-text)]">
@@ -639,10 +642,10 @@ function ProductQtyControl({
               setQty(product.id, inCart.quantity + 1);
               haptic('impact');
             }}
-            className="grid h-8 w-8 place-items-center rounded-[10px] bg-[var(--shop-primary)] text-[var(--shop-on-primary)] shadow-sm transition hover:brightness-110 active:scale-95"
+            className="grid h-10 w-10 place-items-center rounded-[10px] bg-[var(--shop-primary)] text-[var(--shop-on-primary)] shadow-sm transition hover:brightness-110 active:scale-95"
             aria-label="Ko'paytirish"
           >
-            <PlusIcon className="text-xs" />
+            <PlusIcon className="text-sm" />
           </button>
         </div>
       );
@@ -659,13 +662,13 @@ function ProductQtyControl({
             setQty(product.id, inCart.quantity - 1);
             haptic('impact');
           }}
-          className="grid h-8 w-8 place-items-center rounded-full text-[var(--shop-text)] transition hover:bg-[var(--shop-surface-2)] active:scale-95"
-          aria-label="Kamaytirish"
+          className="grid h-10 w-10 place-items-center rounded-full text-[var(--shop-text)] transition hover:bg-[var(--shop-surface-2)] active:scale-95"
+          aria-label={inCart.quantity === 1 ? "Savatdan o'chirish" : 'Kamaytirish'}
         >
           {inCart.quantity === 1 ? (
-            <TrashIcon className="text-xs text-[var(--shop-muted)]" />
+            <TrashIcon className="text-sm text-[var(--shop-danger)]" />
           ) : (
-            <MinusIcon className="text-xs" />
+            <MinusIcon className="text-sm" />
           )}
         </button>
         <span className="min-w-[1.35rem] text-center text-xs font-extrabold tabular-nums">
@@ -677,10 +680,10 @@ function ProductQtyControl({
             setQty(product.id, inCart.quantity + 1);
             haptic('impact');
           }}
-          className="grid h-8 w-8 place-items-center rounded-full bg-[var(--shop-primary)] text-[var(--shop-on-primary)] transition hover:brightness-110 active:scale-95"
+          className="grid h-10 w-10 place-items-center rounded-full bg-[var(--shop-primary)] text-[var(--shop-on-primary)] transition hover:brightness-110 active:scale-95"
           aria-label="Ko'paytirish"
         >
-          <PlusIcon className="text-xs" />
+          <PlusIcon className="text-sm" />
         </button>
       </div>
     );
@@ -710,8 +713,8 @@ function ProductQtyControl({
         add(product);
         haptic('impact');
       }}
-      className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--shop-primary)] text-[var(--shop-on-primary)] shadow-[0_6px_16px_-4px_var(--shop-primary-glow)] transition hover:brightness-110 active:scale-90 sm:h-9 sm:w-9"
-      aria-label={addLabel ?? 'Savatga'}
+      className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--shop-primary)] text-[var(--shop-on-primary)] shadow-[0_6px_16px_-4px_var(--shop-primary-glow)] transition hover:brightness-110 active:scale-90"
+      aria-label={`${product.name} — ${addLabel ?? 'Savatga'}`}
     >
       <PlusIcon className="text-sm" />
     </button>
@@ -734,11 +737,30 @@ function ProductCard({
   const { items } = useCart();
   const inCart = items.find((i) => i.product.id === product.id);
   const unavailable = !product.is_available;
+  const canInspect = Boolean(interactive && onInspect);
+
+  const handleCardKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    if (!canInspect) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onInspect?.(product);
+    }
+  };
+
+  const inspectA11yProps = canInspect
+    ? {
+        role: 'button' as const,
+        tabIndex: 0,
+        onKeyDown: handleCardKeyDown,
+        'aria-label': `${product.name}, ${formatPrice(product.price)} — batafsil ko'rish`,
+      }
+    : {};
 
   if (layout === 'list_1') {
     return (
       <article
         onClick={() => onInspect?.(product)}
+        {...inspectA11yProps}
         className={`group flex min-w-0 items-center gap-3.5 overflow-hidden rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] p-2.5 shadow-sm transition ${
           interactive
             ? 'cursor-pointer hover:border-[color-mix(in_srgb,var(--shop-primary)_55%,transparent)] active:scale-[0.995]'
@@ -793,6 +815,7 @@ function ProductCard({
     return (
       <article
         onClick={() => onInspect?.(product)}
+        {...inspectA11yProps}
         className={`group flex min-w-0 flex-col overflow-hidden rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] shadow-sm transition ${
           interactive
             ? 'cursor-pointer hover:border-[color-mix(in_srgb,var(--shop-primary)_55%,transparent)] active:scale-[0.995]'
@@ -849,6 +872,7 @@ function ProductCard({
   return (
     <article
       onClick={() => onInspect?.(product)}
+      {...inspectA11yProps}
       className={`group flex min-w-0 flex-col overflow-hidden rounded-[var(--shop-radius)] border transition ${
         inCart && !unavailable
           ? 'border-[color-mix(in_srgb,var(--shop-primary)_50%,transparent)] shadow-[0_8px_24px_-12px_var(--shop-primary-glow)]'
@@ -936,140 +960,128 @@ function ProductDetailSheet({
   onClose: () => void;
 }) {
   const { add, items, setQty } = useCart();
+  const { cssVars } = useTheme();
   const inCart = items.find((i) => i.product.id === product.id);
   const unavailable = !product.is_available;
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [onClose]);
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={product.name}
+    <BottomSheet
+      open
+      onClose={onClose}
+      ariaLabelledBy="product-detail-title"
+      style={cssVars}
     >
-      <div
-        className="absolute inset-0 bg-black/70 backdrop-blur-sm"
-        onClick={onClose}
-      />
-      <div className="animate-sheet-up relative flex max-h-[90dvh] w-full max-w-[460px] flex-col overflow-hidden rounded-t-3xl border-t border-[var(--shop-border)] bg-[var(--shop-bg)] text-[var(--shop-text)] shadow-2xl pb-[env(safe-area-inset-bottom)] sm:rounded-3xl sm:border sm:pb-0">
-        <div className="relative aspect-[16/10] w-full shrink-0 bg-[var(--shop-surface-2)]">
-          <ProductImage
-            product={product}
-            className={unavailable ? 'grayscale-[45%]' : ''}
-          />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[var(--shop-bg)] via-transparent to-black/40" />
-          <div className="pointer-events-none absolute inset-x-0 top-2.5 flex justify-center sm:hidden">
-            <span className="h-1 w-10 rounded-full bg-white/40 backdrop-blur" />
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="absolute right-3.5 top-3.5 grid h-9 w-9 place-items-center rounded-full border border-white/20 bg-black/55 text-white backdrop-blur-md transition hover:bg-black/75 active:scale-95"
-            aria-label="Yopish"
-          >
-            <XIcon className="text-sm" />
-          </button>
-          <div className="absolute bottom-3 left-4 flex flex-wrap items-center gap-1.5">
-            {category && (
-              <span className="rounded-full border border-white/15 bg-black/55 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
-                {category.emoji ? `${category.emoji} ` : ''}
-                {category.name}
-              </span>
-            )}
-            {product.unit && (
-              <span className="rounded-full border border-white/15 bg-black/55 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md">
-                {product.unit}
-              </span>
-            )}
-          </div>
+      <div className="relative aspect-[16/10] w-full shrink-0 bg-[var(--shop-surface-2)]">
+        <ProductImage
+          product={product}
+          className={unavailable ? 'grayscale-[45%]' : ''}
+        />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[var(--shop-bg)] via-transparent to-black/40" />
+        <div className="pointer-events-none absolute inset-x-0 top-2.5 flex justify-center sm:hidden" aria-hidden="true">
+          <span className="h-1 w-10 rounded-full bg-white/40 backdrop-blur" />
         </div>
-
-        <div className="overflow-y-auto px-5 pb-5 pt-2">
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="text-xl font-extrabold tracking-tight">{product.name}</h2>
-            <span className="shrink-0 whitespace-nowrap rounded-xl bg-[var(--shop-primary-soft)] px-2.5 py-1 text-base font-extrabold tabular-nums text-[var(--shop-primary)]">
-              {formatPrice(product.price)}
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute right-3 top-3 grid h-11 w-11 place-items-center rounded-full border border-white/20 bg-black/55 text-white backdrop-blur-md transition hover:bg-black/75 active:scale-95"
+          aria-label="Yopish"
+        >
+          <XIcon className="text-sm" />
+        </button>
+        <div className="absolute bottom-3 left-4 flex flex-wrap items-center gap-1.5">
+          {category && (
+            <span className="rounded-full border border-white/15 bg-black/55 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-md">
+              {category.emoji ? `${category.emoji} ` : ''}
+              {category.name}
             </span>
-          </div>
-          {product.description && (
-            <p className="mt-2.5 text-sm leading-relaxed text-[var(--shop-muted)]">
-              {product.description}
-            </p>
           )}
-
-          <div className="mt-5">
-            {unavailable ? (
-              <Button block size="lg" disabled variant="soft">
-                Hozircha mavjud emas
-              </Button>
-            ) : inCart ? (
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-3 rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] p-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQty(product.id, inCart.quantity - 1);
-                      haptic('impact');
-                    }}
-                    className="grid h-10 w-10 place-items-center rounded-[calc(var(--shop-radius)*0.75)] bg-[var(--shop-surface-2)] text-[var(--shop-text)] transition active:scale-95"
-                    aria-label="Kamaytirish"
-                  >
-                    {inCart.quantity === 1 ? <TrashIcon className="text-sm" /> : <MinusIcon />}
-                  </button>
-                  <div className="text-center">
-                    <div className="text-sm font-extrabold tabular-nums">
-                      {inCart.quantity} ta savatda
-                    </div>
-                    <div className="text-xs font-bold tabular-nums text-[var(--shop-primary)]">
-                      {formatPrice(product.price * inCart.quantity)}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQty(product.id, inCart.quantity + 1);
-                      haptic('impact');
-                    }}
-                    className="grid h-10 w-10 place-items-center rounded-[calc(var(--shop-radius)*0.75)] bg-[var(--shop-primary)] text-[var(--shop-on-primary)] transition active:scale-95"
-                    aria-label="Ko'paytirish"
-                  >
-                    <PlusIcon />
-                  </button>
-                </div>
-                <Button block size="md" variant="soft" onClick={onClose}>
-                  Menyuga qaytish
-                </Button>
-              </div>
-            ) : (
-              <Button
-                block
-                size="lg"
-                onClick={() => {
-                  add(product);
-                  haptic('impact');
-                  onClose();
-                }}
-              >
-                <PlusIcon />
-                {addLabel || 'Savatga'} · {formatPrice(product.price)}
-              </Button>
-            )}
-          </div>
+          {product.unit && (
+            <span className="rounded-full border border-white/15 bg-black/55 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-md">
+              {product.unit}
+            </span>
+          )}
         </div>
       </div>
-    </div>
+
+      <div className="overflow-y-auto px-5 pb-5 pt-2">
+        <div className="flex items-start justify-between gap-3">
+          <h2 id="product-detail-title" className="text-xl font-extrabold tracking-tight">
+            {product.name}
+          </h2>
+          <span className="shrink-0 whitespace-nowrap rounded-xl bg-[var(--shop-primary-soft)] px-2.5 py-1 text-base font-extrabold tabular-nums text-[var(--shop-primary)]">
+            {formatPrice(product.price)}
+          </span>
+        </div>
+        {product.description && (
+          <p className="mt-2.5 text-sm leading-relaxed text-[var(--shop-muted)]">
+            {product.description}
+          </p>
+        )}
+
+        <div className="mt-5">
+          {unavailable ? (
+            <Button block size="lg" disabled variant="soft">
+              Hozircha mavjud emas
+            </Button>
+          ) : inCart ? (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-3 rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] p-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQty(product.id, inCart.quantity - 1);
+                    haptic('impact');
+                  }}
+                  className="grid h-11 w-11 place-items-center rounded-[calc(var(--shop-radius)*0.75)] bg-[var(--shop-surface-2)] text-[var(--shop-text)] transition active:scale-95"
+                  aria-label="Kamaytirish"
+                >
+                  {inCart.quantity === 1 ? (
+                    <TrashIcon className="text-sm text-[var(--shop-danger)]" />
+                  ) : (
+                    <MinusIcon />
+                  )}
+                </button>
+                <div className="text-center">
+                  <div className="text-sm font-extrabold tabular-nums">
+                    {inCart.quantity} ta savatda
+                  </div>
+                  <div className="text-xs font-bold tabular-nums text-[var(--shop-primary)]">
+                    {formatPrice(product.price * inCart.quantity)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQty(product.id, inCart.quantity + 1);
+                    haptic('impact');
+                  }}
+                  className="grid h-11 w-11 place-items-center rounded-[calc(var(--shop-radius)*0.75)] bg-[var(--shop-primary)] text-[var(--shop-on-primary)] transition active:scale-95"
+                  aria-label="Ko'paytirish"
+                >
+                  <PlusIcon />
+                </button>
+              </div>
+              <Button block size="md" variant="soft" onClick={onClose}>
+                Menyuga qaytish
+              </Button>
+            </div>
+          ) : (
+            <Button
+              block
+              size="lg"
+              onClick={() => {
+                add(product);
+                haptic('impact');
+                onClose();
+              }}
+            >
+              <PlusIcon />
+              {addLabel || 'Savatga'} · {formatPrice(product.price)}
+            </Button>
+          )}
+        </div>
+      </div>
+    </BottomSheet>
   );
 }
 

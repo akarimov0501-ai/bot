@@ -23,11 +23,11 @@ import {
 import type { Order, OrderStatus } from '@/types';
 
 const statusMeta: Record<OrderStatus, { label: string; className: string }> = {
-  new: { label: 'Yangi', className: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/35' },
-  accepted: { label: 'Qabul qilindi', className: 'bg-sky-500/15 text-sky-300 border-sky-500/35' },
-  preparing: { label: 'Tayyorlanmoqda', className: 'bg-amber-500/15 text-amber-300 border-amber-500/35' },
-  on_the_way: { label: "Yo'lda", className: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35' },
-  cancelled: { label: 'Bekor qilindi', className: 'bg-rose-500/15 text-rose-300 border-rose-500/35' },
+  new: { label: 'Yangi', className: 'bg-[#102542] text-[#EEF2F5] border-[#102542]' },
+  accepted: { label: 'Qabul qilindi', className: 'bg-[#D7E5E2] text-[#102542] border-[#1A6B72]/30' },
+  preparing: { label: 'Tayyorlanmoqda', className: 'bg-[#C98A2C]/15 text-[#8A5A10] border-[#C98A2C]/40' },
+  on_the_way: { label: "Yo'lda", className: 'bg-[#1A6B72]/15 text-[#1A6B72] border-[#1A6B72]/35' },
+  cancelled: { label: 'Bekor qilindi', className: 'bg-[#B85D3B]/12 text-[#8C3B1E] border-[#B85D3B]/35' },
 };
 
 const filters: { key: OrderStatus | 'all'; label: string }[] = [
@@ -129,30 +129,31 @@ export default function Orders() {
   };
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-zinc-100">
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#09090B]/90 backdrop-blur-xl">
-        <div className="mx-auto flex h-14 max-w-3xl items-center justify-between gap-3 px-4">
+    <div className="min-h-[100dvh] bg-platform-bg text-platform-ink pb-[calc(5rem+env(safe-area-inset-bottom))]">
+      <header className="sticky top-0 z-30 border-b border-platform-border bg-platform-bg/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <Link
               to={`/constructor/${activeSlug}`}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/10 bg-zinc-900 text-zinc-300 transition hover:border-white/20 hover:text-white"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-md border border-platform-border bg-platform-surface text-platform-ink transition hover:border-platform-ink"
               aria-label="Konstruktorga qaytish"
             >
               <ArrowLeftIcon className="text-sm" />
             </Link>
             <div>
-              <h1 className="text-sm font-extrabold tracking-tight sm:text-base">Buyurtmalar</h1>
-              <p className="text-[11px] text-zinc-500">
-                {newCount > 0 ? `${newCount} ta yangi buyurtma` : "Barchasi ko'rib chiqilgan"}
+              <h1 className="font-display text-lg font-extrabold tracking-tight">Buyurtmalar</h1>
+              <p className="text-xs text-[#465A73]">
+                {newCount > 0 ? `${newCount} ta yangi buyurtma kutilmoqda` : "Barcha buyurtmalar ko'rib chiqilgan"}
               </p>
             </div>
           </div>
+
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => reloadOrders(false)}
               disabled={refreshing}
-              className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 bg-zinc-900 text-zinc-300 transition hover:border-white/20 hover:text-white disabled:opacity-50"
+              className="grid h-11 w-11 place-items-center rounded-md border border-platform-border bg-platform-surface text-platform-ink transition hover:border-platform-ink disabled:opacity-50"
               aria-label="Yangilash"
               title="Buyurtmalarni yangilash"
             >
@@ -160,91 +161,102 @@ export default function Orders() {
             </button>
             <Link
               to={`/constructor/${activeSlug}`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-white/20 hover:text-white"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-platform-ink px-3.5 py-2 text-xs font-semibold text-platform-bg transition hover:bg-platform-brand"
             >
-              <SlidersIcon className="text-sm text-indigo-400" /> Konstruktor
+              <SlidersIcon className="text-sm" /> Konstruktor
             </Link>
           </div>
         </div>
 
-        <div className="no-scrollbar mx-auto flex max-w-3xl gap-1.5 overflow-x-auto px-4 pb-3">
+        <div className="no-scrollbar mx-auto flex max-w-4xl gap-2 overflow-x-auto px-4 pb-3 sm:px-6">
           {filters.map((f) => {
             const count =
               f.key === 'all' ? orders.length : orders.filter((o) => o.status === f.key).length;
+            const active = filter === f.key;
             return (
               <button
                 key={f.key}
+                type="button"
                 onClick={() => setFilter(f.key)}
-                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                  filter === f.key
-                    ? 'bg-indigo-500 text-white'
-                    : 'border border-white/10 bg-zinc-900 text-zinc-400 hover:text-zinc-200'
+                className={`shrink-0 rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
+                  active
+                    ? 'bg-[#1A6B72] text-white'
+                    : 'border border-[#102542]/12 bg-white text-[#465A73] hover:text-[#102542]'
                 }`}
               >
                 {f.label}
-                {count > 0 && <span className="ml-1.5 opacity-75 tabular-nums">{count}</span>}
+                {count > 0 && <span className="ml-1.5 opacity-80 tabular-nums">{count}</span>}
               </button>
             );
           })}
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl space-y-4 px-4 py-5">
+      <main className="mx-auto max-w-4xl space-y-5 px-4 py-6 sm:px-6">
         {errorMsg && (
-          <div className="flex items-center justify-between gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-2 rounded-md border border-platform-danger/40 bg-platform-danger-soft px-4 py-3 text-xs font-medium text-platform-danger"
+          >
             <span>{errorMsg}</span>
-            <button type="button" onClick={() => setErrorMsg('')} aria-label="Yopish">
+            <button
+              type="button"
+              onClick={() => setErrorMsg('')}
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-md hover:bg-platform-danger/10"
+              aria-label="Xatolikni yopish"
+            >
               <XIcon className="text-xs" />
             </button>
           </div>
         )}
 
         {orders.length > 0 && (
-          <>
-            <div className="relative">
-              <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-zinc-500" />
+          <div className="grid gap-3 rounded-lg border border-platform-border bg-platform-surface-2 p-4 sm:grid-cols-12 sm:items-center">
+            <div className="relative sm:col-span-6">
+              <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-platform-muted" />
               <input
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buyurtma raqami, mijoz ismi yoki telefon bo'yicha qidirish..."
-                className="w-full rounded-xl border border-white/10 bg-zinc-900/70 py-2.5 pl-9 pr-3.5 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-indigo-500"
+                aria-label="Buyurtma raqami, mijoz ismi yoki telefon bo'yicha qidirish"
+                placeholder="Raqam, mijoz ismi yoki telefon"
+                className="min-h-[44px] w-full rounded-md border border-platform-border bg-platform-surface py-2.5 pl-9 pr-3.5 text-base text-platform-ink placeholder:text-platform-muted/75 focus:border-platform-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-platform-brand/25 sm:text-sm"
               />
             </div>
-            <div className="grid grid-cols-3 gap-2.5">
-            <div className="rounded-2xl border border-white/10 bg-zinc-900/70 p-3.5">
-              <div className="text-[11px] font-semibold text-zinc-500">Jami</div>
-              <div className="mt-1 text-lg font-extrabold tabular-nums">{orders.length}</div>
-            </div>
-            <div className="rounded-2xl border border-white/10 bg-zinc-900/70 p-3.5">
-              <div className="text-[11px] font-semibold text-zinc-500">Yangi</div>
-              <div className="mt-1 text-lg font-extrabold tabular-nums text-indigo-400">{newCount}</div>
-            </div>
-            <div className="rounded-2xl border border-white/10 bg-zinc-900/70 p-3.5">
-              <div className="text-[11px] font-semibold text-zinc-500">Tushum</div>
-              <div className="mt-1 truncate text-sm font-extrabold tabular-nums text-emerald-400 sm:text-base">
-                {formatPrice(totalRevenue)}
+
+            <div className="grid grid-cols-3 gap-3 sm:col-span-6">
+              <div className="rounded-md bg-white px-3 py-2">
+                <div className="text-[11px] text-[#465A73]">Jami</div>
+                <div className="font-display text-base font-bold tabular-nums">{orders.length}</div>
+              </div>
+              <div className="rounded-md bg-white px-3 py-2">
+                <div className="text-[11px] text-[#465A73]">Yangi</div>
+                <div className="font-display text-base font-bold tabular-nums text-[#1A6B72]">{newCount}</div>
+              </div>
+              <div className="rounded-md bg-white px-3 py-2">
+                <div className="text-[11px] text-[#465A73]">Tushum</div>
+                <div className="truncate font-display text-sm font-bold tabular-nums text-[#102542]">
+                  {formatPrice(totalRevenue)}
+                </div>
               </div>
             </div>
           </div>
-          </>
         )}
 
         {visible.length === 0 ? (
-          <div className="rounded-2xl border border-white/10 bg-zinc-900/50 px-6 py-20 text-center">
-            <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl border border-white/10 bg-zinc-900 text-zinc-400">
-              <PackageIcon className="text-2xl" />
+          <div className="rounded-lg border border-dashed border-[#102542]/25 bg-white/80 px-6 py-16 text-center">
+            <div className="mx-auto grid h-12 w-12 place-items-center rounded-md bg-[#D7E5E2] text-[#1A6B72]">
+              <PackageIcon className="text-xl" />
             </div>
-            <h2 className="mt-4 text-base font-extrabold">Buyurtmalar yo'q</h2>
-            <p className="mx-auto mt-1.5 max-w-xs text-xs leading-relaxed text-zinc-500">
-              Mijozlar vitrindan buyurtma bergach, ular shu yerda ko'rinadi. Chekni sinash uchun
-              do'kon vitrini orqali buyurtma berib ko'ring.
+            <h2 className="mt-4 font-display text-lg font-bold text-[#102542]">Buyurtmalar yo'q</h2>
+            <p className="mx-auto mt-1.5 max-w-xs text-sm text-[#465A73]">
+              Mijozlar vitrinadan buyurtma bergach, ular shu yerda ko'rinadi.
             </p>
             <Link
               to={`/shop/${activeSlug}`}
-              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-indigo-500 px-5 py-2.5 text-xs font-bold text-white transition hover:bg-indigo-400"
+              className="mt-5 inline-flex items-center gap-2 rounded-md bg-[#102542] px-5 py-2.5 text-xs font-semibold text-[#EEF2F5] transition hover:bg-[#1A6B72]"
             >
-              <StoreIcon /> Vitrinni ochish
+              <StoreIcon /> Vitrinani ochish
             </Link>
           </div>
         ) : (
@@ -256,28 +268,32 @@ export default function Orders() {
               return (
                 <article
                   key={order.id}
-                  className="overflow-hidden rounded-2xl border border-white/10 bg-zinc-900/75"
+                  className="overflow-hidden rounded-lg border border-[#102542]/12 bg-white"
                 >
                   <button
+                    type="button"
+                    aria-expanded={expanded}
                     onClick={() => setExpandedId(expanded ? null : order.id)}
-                    className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-white/[0.02]"
+                    className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition hover:bg-platform-bg/60"
                   >
-                    <span className="grid h-10 w-12 shrink-0 place-items-center rounded-xl border border-white/10 bg-zinc-950 font-mono text-sm font-bold text-indigo-300">
+                    <span className="grid h-10 w-12 shrink-0 place-items-center rounded-md bg-[#EEF2F5] font-display text-sm font-bold tabular-nums text-[#102542]">
                       #{order.number}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-bold">{order.customer_name}</span>
-                      <span className="block text-xs text-zinc-500">
-                        {formatWhen(order.created_at)} · {order.items.length} ta ·{' '}
-                        {order.pickup_type === 'pickup' ? 'Olib ketish' : 'Yetkazish'}
+                      <span className="block truncate text-sm font-bold text-[#102542]">
+                        {order.customer_name}
+                      </span>
+                      <span className="block text-xs text-[#465A73]">
+                        {formatWhen(order.created_at)}, {order.items.length} ta mahsulot,{' '}
+                        {order.pickup_type === 'pickup' ? 'olib ketish' : 'yetkazib berish'}
                       </span>
                     </span>
                     <span className="shrink-0 text-right">
-                      <span className="block text-sm font-extrabold tabular-nums text-emerald-400">
+                      <span className="block text-sm font-bold tabular-nums text-[#102542]">
                         {formatPrice(order.total)}
                       </span>
                       <span
-                        className={`mt-1 inline-block rounded-full border px-2 py-0.5 text-[10px] font-bold ${meta.className}`}
+                        className={`mt-1 inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold ${meta.className}`}
                       >
                         {meta.label}
                       </span>
@@ -285,36 +301,32 @@ export default function Orders() {
                   </button>
 
                   {expanded && (
-                    <div className="border-t border-white/10 px-4 py-4">
-                      <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="border-t border-[#102542]/10 bg-[#EEF2F5]/40 px-4 py-4">
+                      <div className="grid gap-5 sm:grid-cols-2">
                         <div className="space-y-2 text-xs">
-                          <h3 className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                            Mahsulotlar
-                          </h3>
+                          <h3 className="font-display text-sm font-bold text-[#102542]">Mahsulotlar</h3>
                           {order.items.map(({ product, quantity }) => (
                             <div key={product.id} className="flex items-center justify-between gap-2">
-                              <span className="min-w-0 truncate text-zinc-300">
+                              <span className="min-w-0 truncate text-[#465A73]">
                                 {product.name} × {quantity}
                               </span>
-                              <span className="shrink-0 font-semibold tabular-nums text-zinc-200">
+                              <span className="shrink-0 font-semibold tabular-nums text-[#102542]">
                                 {formatPrice(product.price * quantity)}
                               </span>
                             </div>
                           ))}
-                          <div className="flex items-center justify-between border-t border-white/10 pt-2 text-sm font-bold">
+                          <div className="flex items-center justify-between border-t border-[#102542]/12 pt-2 text-sm font-bold text-[#102542]">
                             <span>Jami</span>
-                            <span className="tabular-nums text-emerald-400">{formatPrice(order.total)}</span>
+                            <span className="tabular-nums text-[#1A6B72]">{formatPrice(order.total)}</span>
                           </div>
                         </div>
 
                         <div className="space-y-2 text-xs">
-                          <h3 className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
-                            Mijoz va yetkazish
-                          </h3>
+                          <h3 className="font-display text-sm font-bold text-[#102542]">Mijoz va yetkazish</h3>
                           <p>
                             <a
                               href={`tel:${order.customer_phone.replace(/[^+\d]/g, '')}`}
-                              className="inline-flex items-center gap-1.5 font-semibold text-sky-400 hover:underline"
+                              className="inline-flex items-center gap-1.5 font-semibold text-[#1A6B72] hover:underline"
                             >
                               <PhoneIcon /> {order.customer_phone}
                             </a>
@@ -322,8 +334,8 @@ export default function Orders() {
                           {order.pickup_type === 'delivery' ? (
                             <>
                               {order.address && (
-                                <p className="flex items-start gap-1.5 text-zinc-300">
-                                  <MapPinIcon className="mt-0.5 shrink-0 text-zinc-400" />
+                                <p className="flex items-start gap-1.5 text-[#465A73]">
+                                  <MapPinIcon className="mt-0.5 shrink-0 text-[#1A6B72]" />
                                   <span>{order.address}</span>
                                 </p>
                               )}
@@ -332,36 +344,36 @@ export default function Orders() {
                                   href={`https://maps.google.com/?q=${order.latitude},${order.longitude}`}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="inline-flex items-center gap-1 font-semibold text-sky-400 hover:underline"
+                                  className="inline-flex items-center gap-1 font-semibold text-[#1A6B72] hover:underline"
                                 >
                                   <MapPinIcon /> Xaritada ko'rish
                                 </a>
                               )}
                             </>
                           ) : (
-                            <p className="flex items-center gap-1.5 text-zinc-400">
+                            <p className="flex items-center gap-1.5 text-[#465A73]">
                               <StoreIcon /> Do'kondan olib ketadi
                             </p>
                           )}
                           {order.delivery_time && (
-                            <p className="flex items-center gap-1.5 text-zinc-300">
-                              <ClockIcon className="text-zinc-400" />
+                            <p className="flex items-center gap-1.5 text-[#465A73]">
+                              <ClockIcon className="text-[#1A6B72]" />
                               <span>{formatWhen(order.delivery_time)}</span>
                             </p>
                           )}
-                          <p className="flex items-center gap-1.5 text-zinc-300">
+                          <p className="flex items-center gap-1.5 text-[#465A73]">
                             {order.payment_method === 'cash' ? (
                               <>
-                                <CashIcon className="text-emerald-400" /> Naqd pul
+                                <CashIcon className="text-[#1A6B72]" /> Naqd pul
                               </>
                             ) : (
                               <>
-                                <CardIcon className="text-sky-400" /> Kartaga o'tkazma
+                                <CardIcon className="text-[#1A6B72]" /> Kartaga o'tkazma
                               </>
                             )}
                           </p>
                           {order.note && (
-                            <p className="rounded-xl border border-white/10 bg-zinc-950/60 px-3 py-2 text-zinc-300">
+                            <p className="rounded-md border border-[#102542]/12 bg-white px-3 py-2 text-[#102542]">
                               {order.note}
                             </p>
                           )}
@@ -370,7 +382,7 @@ export default function Orders() {
                               href={order.payment_receipt_url}
                               target="_blank"
                               rel="noreferrer"
-                              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 px-3 py-1.5 font-semibold text-zinc-300 hover:text-white"
+                              className="inline-flex items-center gap-1.5 rounded-md border border-[#102542]/15 bg-white px-3 py-1.5 font-semibold text-[#102542] hover:border-[#1A6B72]"
                             >
                               <ImageIcon /> Chekni ko'rish
                             </a>
@@ -382,22 +394,24 @@ export default function Orders() {
                         <div className="mt-4 flex flex-wrap gap-2">
                           {action && (
                             <button
+                              type="button"
                               onClick={() => changeStatus(order.id, action.to)}
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-4 py-2 text-xs font-bold text-white transition hover:bg-indigo-400"
+                              className="inline-flex items-center gap-1.5 rounded-md bg-[#102542] px-4 py-2 text-xs font-semibold text-[#EEF2F5] transition hover:bg-[#1A6B72]"
                             >
                               <CheckIcon /> {action.label}
                             </button>
                           )}
                           {order.status !== 'cancelled' && order.status !== 'on_the_way' && (
                             <button
+                              type="button"
                               onClick={() => changeStatus(order.id, 'cancelled')}
-                              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-2 text-xs font-bold text-rose-300 transition hover:bg-rose-500/20"
+                              className="inline-flex items-center gap-1.5 rounded-md border border-[#B85D3B]/40 bg-white px-4 py-2 text-xs font-semibold text-[#8C3B1E] transition hover:bg-[#B85D3B]/10"
                             >
                               <XIcon /> Bekor qilish
                             </button>
                           )}
                           {order.status === 'on_the_way' && (
-                            <p className="self-center text-xs text-zinc-500">
+                            <p className="self-center text-xs text-[#465A73]">
                               Buyurtma yetkazilmoqda — yakuniy holat.
                             </p>
                           )}

@@ -3,18 +3,56 @@
 @tailwind utilities;
 
 :root {
-  color-scheme: dark;
-  --shop-primary: #e11d48;
+  color-scheme: light;
+
+  /* Platform Shell Tokens (Editorial Porcelain + Kiln Cobalt + Ishqor Teal) */
+  --platform-bg: #eef2f5;
+  --platform-surface: #ffffff;
+  --platform-surface-2: #d7e5e2;
+  --platform-surface-subtle: #e3ecea;
+  --platform-ink: #102542;
+  --platform-ink-muted: #465a73;
+  --platform-brand: #1a6b72;
+  --platform-on-brand: #ffffff;
+  --platform-accent: #c98a2c;
+  --platform-border: rgba(16, 37, 66, 0.14);
+  --platform-danger: #b42318;
+  --platform-danger-soft: rgba(180, 35, 24, 0.1);
+  --platform-success: #157f4a;
+  --platform-success-soft: rgba(21, 127, 74, 0.12);
+  --platform-warning: #9a5b13;
+  --platform-warning-soft: rgba(201, 138, 44, 0.16);
+
+  /* Legacy aliases */
+  --porcelain: var(--platform-bg);
+  --kiln-cobalt: var(--platform-ink);
+  --ishqor-teal: var(--platform-brand);
+  --celadon-mist: var(--platform-surface-2);
+  --saffron-ochre: var(--platform-accent);
+  --ink-muted: var(--platform-ink-muted);
+  --line-soft: var(--platform-border);
+
+  --font-display: 'Bricolage Grotesque', system-ui, -apple-system, sans-serif;
+  --font-body: 'Onest', system-ui, -apple-system, sans-serif;
+
+  /* Default Storefront Tokens */
+  --shop-primary: #1a6b72;
   --shop-on-primary: #ffffff;
-  --shop-primary-soft: rgba(225, 29, 72, 0.14);
-  --shop-primary-glow: rgba(225, 29, 72, 0.28);
-  --shop-bg: #0f172a;
-  --shop-card: #1e293b;
-  --shop-surface-2: #263348;
-  --shop-text: #f8fafc;
-  --shop-muted: rgba(248, 250, 252, 0.62);
-  --shop-border: rgba(248, 250, 252, 0.12);
-  --shop-radius: 1rem;
+  --shop-primary-soft: rgba(26, 107, 114, 0.12);
+  --shop-primary-glow: rgba(26, 107, 114, 0.24);
+  --shop-bg: #eef2f5;
+  --shop-card: #ffffff;
+  --shop-surface-2: #e3ecea;
+  --shop-text: #102542;
+  --shop-muted: #465a73;
+  --shop-border: rgba(16, 37, 66, 0.13);
+  --shop-danger: #b42318;
+  --shop-danger-soft: rgba(180, 35, 24, 0.1);
+  --shop-success: #157f4a;
+  --shop-success-soft: rgba(21, 127, 74, 0.12);
+  --shop-warning: #9a5b13;
+  --shop-warning-soft: rgba(201, 138, 44, 0.16);
+  --shop-radius: 0.75rem;
 }
 
 html,
@@ -30,20 +68,17 @@ body,
 
 body {
   margin: 0;
-  font-family:
-    'Plus Jakarta Sans',
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
+  font-family: var(--font-body);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background: #09090b;
-  color: #f4f4f5;
-  font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  background: var(--porcelain);
+  color: var(--kiln-cobalt);
   overscroll-behavior-y: contain;
   touch-action: pan-y;
+}
+
+.font-display {
+  font-family: var(--font-display);
 }
 
 button,
@@ -54,15 +89,16 @@ select {
   touch-action: manipulation;
 }
 
-.font-mono {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+:focus-visible {
+  outline: 2px solid var(--ishqor-teal);
+  outline-offset: 2px;
 }
 
-/* Slim, dark-friendly scrollbar */
+/* Slim scrollbar */
 * {
   -webkit-tap-highlight-color: transparent;
   scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+  scrollbar-color: rgba(16, 37, 66, 0.22) transparent;
 }
 
 *::-webkit-scrollbar {
@@ -75,12 +111,12 @@ select {
 }
 
 *::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.25);
+  background: rgba(16, 37, 66, 0.22);
   border-radius: 9999px;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.42);
+  background: rgba(16, 37, 66, 0.38);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -98,7 +134,6 @@ select {
   -webkit-overflow-scrolling: touch;
 }
 
-/* Carousel edge fade hint */
 .mask-fade-x {
   -webkit-mask-image: linear-gradient(to right, black 0%, black 92%, transparent 100%);
   mask-image: linear-gradient(to right, black 0%, black 92%, transparent 100%);
@@ -107,31 +142,42 @@ select {
 @keyframes sheetUp {
   from {
     opacity: 0;
-    transform: translateY(24px) scale(0.985);
+    transform: translateY(20px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
 .animate-sheet-up {
-  animation: sheetUp 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: sheetUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @keyframes floatUp {
   from {
     opacity: 0;
-    transform: translateY(14px) scale(0.96);
+    transform: translateY(12px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
 .animate-float-up {
-  animation: floatUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: floatUp 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 .dark-picker::-webkit-calendar-picker-indicator {

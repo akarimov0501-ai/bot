@@ -64,134 +64,201 @@ export default function Catalog() {
     });
   }, [shops, region, district, categoryType, search]);
 
+  const hasActiveFilter =
+    region !== 'Barchasi' || district.trim() !== '' || categoryType !== 'Barchasi' || search.trim() !== '';
+
   return (
-    <div className="min-h-screen bg-[#09090B] text-zinc-100 pb-20">
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#09090B]/90 backdrop-blur-xl">
-        <div className="mx-auto flex h-14 max-w-3xl items-center justify-between gap-3 px-4">
-          <div className="flex items-center gap-2.5">
-            <div className="grid h-9 w-9 place-items-center rounded-xl bg-rose-500/15 text-rose-400">
-              <StoreIcon className="text-lg" />
-            </div>
-            <div>
-              <h1 className="text-sm font-extrabold tracking-tight sm:text-base">
-                Ochiq Do'konlar Katalogi
-              </h1>
-              <p className="text-[11px] text-zinc-500">Viloyat → Shahar → Soha bo'yicha</p>
-            </div>
-          </div>
+    <div className="min-h-[100dvh] bg-platform-bg text-platform-ink pb-[calc(5rem+env(safe-area-inset-bottom))]">
+      <header className="sticky top-0 z-30 border-b border-platform-border bg-platform-bg/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+          <Link to="/catalog" className="flex items-center gap-2.5 text-[#102542]">
+            <span className="grid h-9 w-9 place-items-center rounded-md bg-[#102542] text-[#EEF2F5]">
+              <StoreIcon className="text-base" />
+            </span>
+            <span className="font-display text-lg font-extrabold tracking-tight">Do'konlar</span>
+          </Link>
+
+          <nav className="hidden items-center gap-6 text-sm font-medium sm:flex" aria-label="Asosiy bo'limlar">
+            <Link
+              to="/catalog"
+              className="border-b-2 border-[#1A6B72] pb-0.5 text-[#102542]"
+            >
+              Katalog
+            </Link>
+            <Link
+              to="/constructor"
+              className="border-b-2 border-transparent pb-0.5 text-[#465A73] transition hover:text-[#102542]"
+            >
+              Konstruktor
+            </Link>
+            <Link
+              to="/orders"
+              className="border-b-2 border-transparent pb-0.5 text-[#465A73] transition hover:text-[#102542]"
+            >
+              Buyurtmalar
+            </Link>
+          </nav>
+
           <Link
             to="/constructor?new=1"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3 py-2 text-xs font-bold text-white transition hover:bg-indigo-400"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md bg-platform-ink px-3.5 py-2 text-xs font-semibold text-platform-bg transition hover:bg-platform-brand"
           >
             <SlidersIcon className="text-sm" /> Do'kon ochish
           </Link>
         </div>
 
-        {/* Ekotizim modullari navigatsiyasi */}
-        <nav className="no-scrollbar mx-auto flex max-w-3xl gap-2 overflow-x-auto px-4 pb-3">
-          <Link
-            to="/catalog"
-            className="shrink-0 rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-zinc-950"
-          >
-            🛍 Katalog
+        {/* Mobile navigation */}
+        <nav
+          className="no-scrollbar mx-auto flex max-w-4xl gap-5 overflow-x-auto border-t border-platform-border px-4 text-xs font-medium sm:hidden"
+          aria-label="Mobil navigatsiya"
+        >
+          <Link to="/catalog" className="inline-flex min-h-[44px] shrink-0 items-center font-semibold text-platform-brand">
+            Katalog
           </Link>
-          <Link
-            to="/constructor"
-            className="shrink-0 rounded-full border border-white/10 bg-zinc-900 px-3.5 py-1.5 text-xs font-semibold text-zinc-300 hover:text-white"
-          >
-            🎨 Konstruktor
+          <Link to="/constructor" className="inline-flex min-h-[44px] shrink-0 items-center text-platform-muted">
+            Konstruktor
           </Link>
-          <Link
-            to="/erp"
-            className="shrink-0 rounded-full border border-white/10 bg-zinc-900 px-3.5 py-1.5 text-xs font-semibold text-zinc-300 hover:text-white"
-          >
-            🏭 Sex ERP
-          </Link>
-          <Link
-            to="/liga"
-            className="shrink-0 rounded-full border border-white/10 bg-zinc-900 px-3.5 py-1.5 text-xs font-semibold text-zinc-300 hover:text-white"
-          >
-            ⚽ Futbol Ligasi
+          <Link to="/orders" className="inline-flex min-h-[44px] shrink-0 items-center text-platform-muted">
+            Buyurtmalar
           </Link>
         </nav>
       </header>
 
-      <main className="mx-auto max-w-3xl space-y-4 px-4 py-5">
-        {/* Qidiruv va filterlar */}
-        <div className="space-y-3 rounded-2xl border border-white/10 bg-zinc-900/70 p-4">
-          <div className="relative">
-            <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-zinc-500" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Do'kon yoki kafe nomini qidiring..."
-              className="w-full rounded-xl border border-white/10 bg-zinc-950 py-2.5 pl-10 pr-3.5 text-sm text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-indigo-500"
-            />
+      <main className="mx-auto max-w-4xl px-4 pt-8 sm:px-6 sm:pt-10">
+        {/* Editorial intro */}
+        <section className="mb-8 flex flex-col justify-between gap-4 border-b border-[#102542]/12 pb-7 sm:flex-row sm:items-end">
+          <div className="max-w-xl">
+            <h1 className="font-display text-3xl font-extrabold leading-[1.08] tracking-tight text-[#102542] sm:text-4xl">
+              Hududingizdagi ochiq do'konlar vitrinasi
+            </h1>
+            <p className="mt-2.5 text-sm leading-relaxed text-[#465A73] sm:text-[15px]">
+              Mahalliy qandolatchilar, kafelar va ustaxonalarni viloyat, tuman hamda soha bo'yicha topib, to'g'ridan-to'g'ri buyurtma bering.
+            </p>
+          </div>
+          <div className="shrink-0 text-left sm:text-right">
+            <span className="font-display text-2xl font-bold tabular-nums text-[#1A6B72]">
+              {filtered.length}
+            </span>
+            <p className="text-xs text-[#465A73]">ta faol do'kon</p>
+          </div>
+        </section>
+
+        {/* Celadon filter workbench */}
+        <section
+          aria-label="Do'konlarni saralash"
+          className="mb-8 rounded-lg border border-[#102542]/12 bg-[#D7E5E2] p-4 sm:p-5"
+        >
+          <div className="grid gap-3 sm:grid-cols-12">
+            <div className="relative sm:col-span-5">
+              <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-platform-muted" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                aria-label="Do'kon yoki kafe nomi"
+                placeholder="Do'kon yoki kafe nomi"
+                className="min-h-[44px] w-full rounded-md border border-platform-border bg-platform-surface py-2.5 pl-10 pr-3.5 text-base text-platform-ink placeholder:text-platform-muted/75 focus:border-platform-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-platform-brand/25 sm:text-sm"
+              />
+            </div>
+
+            <div className="sm:col-span-3">
+              <select
+                value={region}
+                onChange={(e) => setRegion(e.target.value)}
+                aria-label="Viloyat"
+                className="min-h-[44px] w-full rounded-md border border-platform-border bg-platform-surface px-3 py-2.5 text-base font-medium text-platform-ink focus:border-platform-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-platform-brand/25 sm:text-sm"
+              >
+                {REGIONS.map((r) => (
+                  <option key={r} value={r}>
+                    {r === 'Barchasi' ? 'Barcha viloyatlar' : r}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <input
+                type="text"
+                value={district}
+                onChange={(e) => setDistrict(e.target.value)}
+                placeholder="Tuman"
+                aria-label="Shahar yoki tuman"
+                className="min-h-[44px] w-full rounded-md border border-platform-border bg-platform-surface px-3 py-2.5 text-base text-platform-ink placeholder:text-platform-muted/75 focus:border-platform-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-platform-brand/25 sm:text-sm"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <select
+                value={categoryType}
+                onChange={(e) => setCategoryType(e.target.value)}
+                aria-label="Soha"
+                className="min-h-[44px] w-full rounded-md border border-platform-border bg-platform-surface px-3 py-2.5 text-base font-medium text-platform-ink focus:border-platform-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-platform-brand/25 sm:text-sm"
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c === 'Barchasi' ? 'Barcha soha' : c}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <select
-              value={region}
-              onChange={(e) => setRegion(e.target.value)}
-              className="rounded-xl border border-white/10 bg-zinc-950 px-3 py-2 text-xs font-medium text-zinc-200 outline-none focus:border-indigo-500"
-            >
-              {REGIONS.map((r) => (
-                <option key={r} value={r}>
-                  {r === 'Barchasi' ? 'Viloyat: Barchasi' : r}
-                </option>
-              ))}
-            </select>
+          {hasActiveFilter && (
+            <div className="mt-3 flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setRegion('Barchasi');
+                  setDistrict('');
+                  setCategoryType('Barchasi');
+                  setSearch('');
+                }}
+                className="text-xs font-semibold text-[#102542] underline underline-offset-4 hover:text-[#1A6B72]"
+              >
+                Filtrlarni tozalash
+              </button>
+            </div>
+          )}
+        </section>
 
-            <input
-              type="text"
-              value={district}
-              onChange={(e) => setDistrict(e.target.value)}
-              placeholder="Shahar / tuman (masalan, Farg'ona)"
-              className="rounded-xl border border-white/10 bg-zinc-950 px-3 py-2 text-xs text-zinc-200 placeholder:text-zinc-500 outline-none focus:border-indigo-500"
-            />
-
-            <select
-              value={categoryType}
-              onChange={(e) => setCategoryType(e.target.value)}
-              className="rounded-xl border border-white/10 bg-zinc-950 px-3 py-2 text-xs font-medium text-zinc-200 outline-none focus:border-indigo-500"
-            >
-              {CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c === 'Barchasi' ? 'Soha: Barchasi' : c}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Natijalar */}
         {loading && (
-          <p className="text-center text-xs text-zinc-500">Katalog yuklanmoqda...</p>
+          <p className="mb-4 text-xs font-medium text-[#465A73]">Do'konlar ro'yxati yuklanmoqda...</p>
         )}
 
         {filtered.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-white/10 bg-zinc-900/40 p-10 text-center">
-            <p className="text-sm font-bold text-zinc-300">Mos do'konlar topilmadi</p>
-            <p className="mt-1 text-xs text-zinc-500">
-              Filterlarni o'zgartiring yoki birinchi bo'lib o'z do'koningizni oching.
+          <div className="rounded-lg border border-dashed border-[#102542]/25 bg-white/70 p-10 text-center">
+            <p className="font-display text-lg font-bold text-[#102542]">Mos do'kon topilmadi</p>
+            <p className="mx-auto mt-1.5 max-w-sm text-sm text-[#465A73]">
+              Qidiruv shartlarini o'zgartiring yoki hududingizdagi birinchi do'konni o'zingiz oching.
             </p>
+            <Link
+              to="/constructor?new=1"
+              className="mt-5 inline-flex items-center gap-2 rounded-md bg-[#102542] px-4 py-2.5 text-xs font-semibold text-[#EEF2F5] transition hover:bg-[#1A6B72]"
+            >
+              Yangi do'kon yaratish
+            </Link>
           </div>
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-2">
             {filtered.map((shop) => {
-              const primary = shop.theme_config?.theme?.primary_color || '#E11D48';
+              const accent = shop.theme_config?.theme?.primary_color || '#1A6B72';
               const logo = shop.theme_config?.branding?.logo_url;
               return (
                 <Link
                   key={shop.slug}
                   to={`/shop/${shop.slug}`}
-                  className="group flex flex-col justify-between rounded-2xl border border-white/10 bg-zinc-900/80 p-4 transition hover:border-white/25 hover:bg-zinc-900"
+                  className="group relative flex flex-col justify-between overflow-hidden rounded-lg border border-[#102542]/12 bg-white p-5 transition hover:border-[#102542]/35"
                 >
-                  <div className="flex items-start gap-3">
+                  <span
+                    className="absolute inset-y-0 left-0 w-1"
+                    style={{ backgroundColor: accent }}
+                    aria-hidden="true"
+                  />
+
+                  <div className="flex items-start gap-3.5 pl-1.5">
                     <div
-                      className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-xl border border-white/10 text-white font-extrabold"
-                      style={{ backgroundColor: `${primary}25`, color: primary }}
+                      className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-md border border-[#102542]/10 font-display text-lg font-bold"
+                      style={{ backgroundColor: `${accent}18`, color: accent }}
                     >
                       {logo ? (
                         <img src={logo} alt={shop.name} className="h-full w-full object-cover" />
@@ -200,27 +267,24 @@ export default function Catalog() {
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <h2 className="truncate text-sm font-extrabold text-white group-hover:text-indigo-300">
+                      <h2 className="truncate font-display text-base font-bold text-[#102542] group-hover:text-[#1A6B72]">
                         {shop.name}
                       </h2>
-                      <p className="mt-0.5 flex items-center gap-1 text-[11px] text-zinc-400">
-                        <TagIcon className="text-[11px]" /> {shop.category_type}
+                      <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-[#465A73]">
+                        <TagIcon className="text-xs text-[#1A6B72]" /> {shop.category_type}
                       </p>
-                      <p className="mt-0.5 flex items-center gap-1 text-[11px] text-zinc-500">
-                        <MapPinIcon className="text-[11px]" /> {shop.region}, {shop.district}
+                      <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[#465A73]">
+                        <MapPinIcon className="text-xs text-[#465A73]" /> {shop.region}, {shop.district}
                       </p>
                     </div>
                   </div>
 
-                  <div className="mt-4 flex items-center justify-between border-t border-white/5 pt-3">
-                    <span className="text-[11px] text-zinc-400">
-                      {shop.payment_card_enabled ? '💳 Karta / 💵 Naqd' : '💵 Naqd to‘lov'}
+                  <div className="mt-5 flex items-center justify-between border-t border-[#102542]/10 pl-1.5 pt-3.5">
+                    <span className="text-xs text-[#465A73]">
+                      {shop.payment_card_enabled ? 'Karta va naqd' : "Naqd to'lov"}
                     </span>
-                    <span
-                      className="rounded-lg px-2.5 py-1 text-[11px] font-bold text-white"
-                      style={{ backgroundColor: primary }}
-                    >
-                      Vitrinaga o'tish →
+                    <span className="rounded-md bg-[#EEF2F5] px-3 py-1.5 text-xs font-semibold text-[#102542] transition group-hover:bg-[#102542] group-hover:text-[#EEF2F5]">
+                      Vitrinani ochish
                     </span>
                   </div>
                 </Link>

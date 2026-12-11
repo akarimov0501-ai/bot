@@ -62,7 +62,7 @@ export function initTelegram(): void {
     wa.ready();
     wa.expand();
     wa.setHeaderColor?.('secondary_bg_color');
-    wa.setBackgroundColor?.('#0b1220');
+    wa.setBackgroundColor?.('#EEF2F5');
     wa.disableVerticalSwipes?.();
   } catch {
     // Muhitni buzmaslik uchun jim o'tkazib yuboramiz.

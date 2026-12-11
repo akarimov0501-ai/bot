@@ -213,6 +213,7 @@ export default function Constructor() {
   const [prodFilterCat, setProdFilterCat] = useState<'all' | 'none' | number>('all');
 
   const [tab, setTab] = useState<TabKey>('theme');
+  const [mobilePane, setMobilePane] = useState<'edit' | 'preview'>('edit');
   const [saving, setSaving] = useState(false);
   const [savedFlag, setSavedFlag] = useState<'idle' | 'saved' | 'offline'>('idle');
   const [saveError, setSaveError] = useState('');
@@ -918,13 +919,13 @@ export default function Constructor() {
   const previewShop = useMemo(() => shop, [shop]);
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-zinc-100 lg:flex lg:h-screen lg:flex-col lg:overflow-hidden">
+    <div className="min-h-[100dvh] bg-[#09090B] text-zinc-100 pb-[env(safe-area-inset-bottom)] lg:flex lg:h-[100dvh] lg:flex-col lg:overflow-hidden lg:pb-0">
       <header className="sticky top-0 z-30 shrink-0 border-b border-white/10 bg-[#09090B]/90 backdrop-blur-xl">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4">
+        <div className="mx-auto flex min-h-[56px] max-w-6xl items-center justify-between gap-3 px-4 py-1.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <Link
               to={`/shop/${shop.slug}`}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/10 bg-zinc-900 text-zinc-300 transition hover:border-white/20 hover:text-white"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-white/10 bg-zinc-900 text-zinc-300 transition hover:border-white/20 hover:text-white"
               aria-label="Do'konga qaytish"
             >
               <ArrowLeftIcon className="text-sm" />
@@ -1006,12 +1007,12 @@ export default function Constructor() {
               type="button"
               disabled={saving}
               onClick={handleSave}
-              className={`relative inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white transition disabled:opacity-60 ${
+              className={`relative inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold text-white transition disabled:opacity-60 ${
                 savedFlag === 'saved'
-                  ? 'bg-emerald-500 shadow-[0_6px_20px_-4px_rgba(16,185,129,0.5)]'
+                  ? 'bg-emerald-600 shadow-[0_6px_20px_-4px_rgba(16,185,129,0.5)]'
                   : savedFlag === 'offline'
-                  ? 'bg-amber-500 shadow-[0_6px_20px_-4px_rgba(245,158,11,0.5)]'
-                  : 'bg-indigo-500 shadow-[0_6px_20px_-4px_rgba(99,102,241,0.5)] hover:bg-indigo-400'
+                  ? 'bg-amber-600 shadow-[0_6px_20px_-4px_rgba(245,158,11,0.5)]'
+                  : 'bg-[#1A6B72] shadow-[0_6px_20px_-4px_rgba(26,107,114,0.5)] hover:bg-[#22838B]'
               }`}
             >
               {savedFlag !== 'idle' && <CheckIcon className="text-xs" />}
@@ -1030,9 +1031,49 @@ export default function Constructor() {
         </div>
       </header>
 
-      <main className="mx-auto grid w-full max-w-6xl flex-1 gap-6 px-4 py-5 lg:min-h-0 lg:grid-cols-[1fr_390px]">
+      {/* Mobil Tahrirlash / Ko'rish almashtirgichi */}
+      <div className="mx-auto w-full max-w-6xl px-4 pt-3 lg:hidden">
+        <div
+          role="tablist"
+          aria-label="Konstruktor ko'rinishi"
+          className="grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-zinc-900/90 p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobilePane === 'edit'}
+            onClick={() => setMobilePane('edit')}
+            className={`min-h-[40px] rounded-lg text-xs font-semibold transition ${
+              mobilePane === 'edit'
+                ? 'bg-[#1A6B72] text-white shadow-sm'
+                : 'text-zinc-300 hover:text-white'
+            }`}
+          >
+            Tahrirlash
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobilePane === 'preview'}
+            onClick={() => setMobilePane('preview')}
+            className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition ${
+              mobilePane === 'preview'
+                ? 'bg-[#1A6B72] text-white shadow-sm'
+                : 'text-zinc-300 hover:text-white'
+            }`}
+          >
+            <EyeIcon className="text-sm" /> Jonli ko&apos;rish
+          </button>
+        </div>
+      </div>
+
+      <main className="mx-auto grid w-full max-w-6xl flex-1 gap-6 px-4 py-4 sm:py-5 lg:min-h-0 lg:grid-cols-[1fr_390px]">
         {/* Boshqaruv paneli */}
-        <div className="order-2 flex min-h-0 flex-col lg:order-1">
+        <div
+          className={`${
+            mobilePane === 'edit' ? 'flex' : 'hidden'
+          } min-h-0 flex-col lg:order-1 lg:flex`}
+        >
           {myShops.length > 0 && (
             <div className="mb-3 flex items-center gap-2 md:hidden">
               <select
@@ -2106,13 +2147,17 @@ export default function Constructor() {
         </div>
 
         {/* Jonli telefon ko'rinishi */}
-        <div className="order-1 flex flex-col items-center justify-start lg:order-2 lg:min-h-0">
+        <div
+          className={`${
+            mobilePane === 'preview' ? 'flex' : 'hidden'
+          } flex-col items-center justify-start lg:order-2 lg:flex lg:min-h-0`}
+        >
           <div className="w-full max-w-[375px]">
             <div className="overflow-hidden rounded-[2.4rem] border-[5px] border-zinc-800 bg-zinc-900 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.85)] ring-1 ring-white/10">
               <div className="flex items-center justify-center bg-zinc-950 py-2">
                 <span className="h-1.5 w-14 rounded-full bg-zinc-800" />
               </div>
-              <div className="no-scrollbar h-[520px] overflow-y-auto lg:h-[calc(100vh-148px)] lg:max-h-[650px]">
+              <div className="no-scrollbar h-[min(560px,calc(100dvh-210px))] overflow-y-auto lg:h-[calc(100dvh-148px)] lg:max-h-[650px]">
                 <ThemeProvider theme={theme}>
                   <StorefrontView
                     shop={previewShop}
@@ -2123,8 +2168,8 @@ export default function Constructor() {
                 </ThemeProvider>
               </div>
             </div>
-            <p className="mt-2.5 flex items-center justify-center gap-1.5 text-center text-[11px] font-medium text-zinc-500">
-              <StoreIcon className="text-indigo-400" /> Jonli ko‘rinish — o‘zgarishlar darhol aks etadi
+            <p className="mt-2.5 flex items-center justify-center gap-1.5 text-center text-xs font-medium text-zinc-400">
+              <StoreIcon className="text-[#2AA3AD]" /> Jonli ko‘rinish — o‘zgarishlar darhol aks etadi
             </p>
           </div>
         </div>
@@ -2132,7 +2177,12 @@ export default function Constructor() {
 
       {/* Yangi do'kon yaratish modali */}
       {newShopOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Yangi do'kon yaratish"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+        >
           <div
             className="absolute inset-0 bg-black/75 backdrop-blur-sm"
             onClick={() => setNewShopOpen(false)}

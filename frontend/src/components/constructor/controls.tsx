@@ -1,26 +1,31 @@
-import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { ApiError, uploadMediaApi } from '@/api/client';
 import { ImageIcon, XIcon } from '@/components/ui/icons';
 
 const inputClass =
-  'w-full rounded-xl border border-white/10 bg-zinc-950/70 px-3.5 py-2.5 text-sm text-zinc-100 outline-none transition placeholder:text-zinc-500 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/20';
+  'min-h-[44px] w-full rounded-xl border border-white/12 bg-zinc-950/75 px-3.5 py-2.5 text-base text-zinc-100 transition placeholder:text-zinc-400 focus:border-[#2AA3AD] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1A6B72]/35 sm:text-sm';
 
 export function Field({
   label,
   hint,
+  htmlFor,
   children,
 }: {
   label: string;
   hint?: string;
+  htmlFor?: string;
   children: ReactNode;
 }) {
   return (
     <div>
-      <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+      <label
+        htmlFor={htmlFor}
+        className="mb-1.5 block text-xs font-bold uppercase tracking-wider text-zinc-300"
+      >
         {label}
       </label>
       {children}
-      {hint && <p className="mt-1.5 text-[11px] leading-snug text-zinc-500">{hint}</p>}
+      {hint && <p className="mt-1.5 text-xs leading-snug text-zinc-400">{hint}</p>}
     </div>
   );
 }
@@ -38,21 +43,23 @@ export function ColorField({
   presets?: string[];
   hint?: string;
 }) {
+  const inputId = useId();
   return (
-    <Field label={label} hint={hint}>
+    <Field label={label} hint={hint} htmlFor={inputId}>
       <div className="flex items-center gap-2">
         <input
           type="color"
           value={/^#[0-9A-Fa-f]{6}$/.test(value) ? value : '#000000'}
           onChange={(e) => onChange(e.target.value.toUpperCase())}
-          className="h-10 w-11 shrink-0 cursor-pointer rounded-xl border border-white/10 bg-zinc-950 p-1"
-          aria-label={label}
+          className="h-11 w-12 shrink-0 cursor-pointer rounded-xl border border-white/15 bg-zinc-950 p-1"
+          aria-label={`${label} rang tanlagichi`}
         />
         <input
+          id={inputId}
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className={inputClass + ' font-mono text-xs uppercase'}
+          className={inputClass + ' font-mono text-sm uppercase sm:text-xs'}
           spellCheck={false}
         />
       </div>
@@ -64,14 +71,15 @@ export function ColorField({
               <button
                 key={p}
                 type="button"
+                aria-pressed={active}
                 onClick={() => onChange(p)}
-                className={`h-7 w-7 rounded-full border border-white/20 transition ${
+                className={`h-9 w-9 rounded-full border border-white/25 transition ${
                   active
-                    ? 'scale-110 ring-2 ring-white ring-offset-2 ring-offset-zinc-900'
-                    : 'hover:scale-110'
+                    ? 'scale-105 ring-2 ring-white ring-offset-2 ring-offset-zinc-900'
+                    : 'hover:scale-105'
                 }`}
                 style={{ background: p }}
-                aria-label={p}
+                aria-label={`Rang ${p}`}
               />
             );
           })}
@@ -94,9 +102,11 @@ export function TextField({
   placeholder?: string;
   hint?: string;
 }) {
+  const inputId = useId();
   return (
-    <Field label={label} hint={hint}>
+    <Field label={label} hint={hint} htmlFor={inputId}>
       <input
+        id={inputId}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
@@ -119,9 +129,11 @@ export function TextAreaField({
   placeholder?: string;
   rows?: number;
 }) {
+  const inputId = useId();
   return (
-    <Field label={label}>
+    <Field label={label} htmlFor={inputId}>
       <textarea
+        id={inputId}
         value={value}
         rows={rows}
         onChange={(e) => onChange(e.target.value)}
@@ -145,21 +157,29 @@ export function SegmentedControl<T extends string>({
 }) {
   return (
     <Field label={label}>
-      <div className="inline-flex flex-wrap gap-1 rounded-xl border border-white/10 bg-zinc-950/70 p-1">
-        {options.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            onClick={() => onChange(o.value)}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              value === o.value
-                ? 'bg-indigo-500 text-white shadow-sm'
-                : 'text-zinc-400 hover:text-zinc-100'
-            }`}
-          >
-            {o.label}
-          </button>
-        ))}
+      <div
+        role="group"
+        aria-label={label}
+        className="inline-flex flex-wrap gap-1 rounded-xl border border-white/12 bg-zinc-950/75 p-1"
+      >
+        {options.map((o) => {
+          const active = value === o.value;
+          return (
+            <button
+              key={o.value}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onChange(o.value)}
+              className={`min-h-[40px] rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                active
+                  ? 'bg-[#1A6B72] text-white shadow-sm'
+                  : 'text-zinc-300 hover:text-white'
+              }`}
+            >
+              {o.label}
+            </button>
+          );
+        })}
       </div>
     </Field>
   );
@@ -179,16 +199,19 @@ export function Toggle({
   return (
     <button
       type="button"
+      role="switch"
+      aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className="flex w-full items-center justify-between gap-3 rounded-xl border border-white/10 bg-zinc-950/60 px-3.5 py-3 text-left transition hover:border-white/20"
+      className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl border border-white/12 bg-zinc-950/65 px-3.5 py-3 text-left transition hover:border-white/25"
     >
       <span>
         <span className="block text-sm font-semibold text-zinc-100">{label}</span>
-        {hint && <span className="mt-0.5 block text-[11px] text-zinc-500">{hint}</span>}
+        {hint && <span className="mt-0.5 block text-xs text-zinc-400">{hint}</span>}
       </span>
       <span
+        aria-hidden="true"
         className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${
-          checked ? 'bg-indigo-500' : 'bg-zinc-700'
+          checked ? 'bg-[#1A6B72]' : 'bg-zinc-700'
         }`}
       >
         <span
@@ -275,7 +298,7 @@ export function ImageUpload({
   return (
     <Field label={label} hint={hint}>
       <div
-        className={`group relative overflow-hidden rounded-xl border border-dashed border-white/15 bg-zinc-950/60 transition hover:border-indigo-400/60 ${
+        className={`group relative overflow-hidden rounded-xl border border-dashed border-white/15 bg-zinc-950/60 transition hover:border-[#2AA3AD]/60 ${
           rounded ? 'aspect-square w-24' : 'aspect-video w-full'
         }`}
       >
@@ -289,8 +312,8 @@ export function ImageUpload({
                 setUploadError('');
                 onChange('');
               }}
-              className="absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-full border border-white/20 bg-black/75 text-white backdrop-blur transition hover:bg-rose-600"
-              aria-label="O'chirish"
+              className="absolute right-1.5 top-1.5 grid h-9 w-9 place-items-center rounded-full border border-white/20 bg-black/75 text-white backdrop-blur transition hover:bg-rose-600"
+              aria-label={`${label} rasmini o'chirish`}
             >
               <XIcon className="text-xs" />
             </button>
@@ -300,10 +323,10 @@ export function ImageUpload({
             type="button"
             disabled={uploading}
             onClick={() => inputRef.current?.click()}
-            className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-zinc-400 transition hover:text-zinc-100 disabled:opacity-60"
+            className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-zinc-300 transition hover:text-white disabled:opacity-60"
           >
             <ImageIcon className="text-xl" />
-            <span className="text-[11px] font-semibold">
+            <span className="text-xs font-semibold">
               {uploading ? 'Siqilmoqda...' : 'Yuklash'}
             </span>
           </button>
@@ -316,7 +339,11 @@ export function ImageUpload({
           className="hidden"
         />
       </div>
-      {uploadError && <p className="mt-1.5 text-[11px] font-medium text-rose-400">{uploadError}</p>}
+      {uploadError && (
+        <p role="alert" className="mt-1.5 text-xs font-medium text-rose-300">
+          {uploadError}
+        </p>
+      )}
     </Field>
   );
 }

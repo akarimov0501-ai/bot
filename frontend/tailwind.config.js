@@ -2,7 +2,49 @@
 export default {
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
-    extend: {},
+    extend: {
+      colors: {
+        platform: {
+          bg: 'var(--platform-bg)',
+          surface: 'var(--platform-surface)',
+          'surface-2': 'var(--platform-surface-2)',
+          subtle: 'var(--platform-surface-subtle)',
+          ink: 'var(--platform-ink)',
+          muted: 'var(--platform-ink-muted)',
+          brand: 'var(--platform-brand)',
+          'on-brand': 'var(--platform-on-brand)',
+          accent: 'var(--platform-accent)',
+          border: 'var(--platform-border)',
+          danger: 'var(--platform-danger)',
+          'danger-soft': 'var(--platform-danger-soft)',
+          success: 'var(--platform-success)',
+          'success-soft': 'var(--platform-success-soft)',
+          warning: 'var(--platform-warning)',
+          'warning-soft': 'var(--platform-warning-soft)',
+        },
+        shop: {
+          primary: 'var(--shop-primary)',
+          'on-primary': 'var(--shop-on-primary)',
+          'primary-soft': 'var(--shop-primary-soft)',
+          bg: 'var(--shop-bg)',
+          card: 'var(--shop-card)',
+          'surface-2': 'var(--shop-surface-2)',
+          text: 'var(--shop-text)',
+          muted: 'var(--shop-muted)',
+          border: 'var(--shop-border)',
+          danger: 'var(--shop-danger)',
+          'danger-soft': 'var(--shop-danger-soft)',
+          success: 'var(--shop-success)',
+          'success-soft': 'var(--shop-success-soft)',
+          warning: 'var(--shop-warning)',
+          'warning-soft': 'var(--shop-warning-soft)',
+        },
+      },
+      fontFamily: {
+        display: ['var(--font-display)'],
+        sans: ['var(--font-body)'],
+      },
+    },
   },
   plugins: [],
-}
+};

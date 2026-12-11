@@ -12,6 +12,7 @@ import { useCart } from '@/context/CartContext';
 import { formatPrice } from '@/data/mock';
 import { saveOrder } from '@/data/shopStore';
 import { getCurrentUser, haptic, requestContact } from '@/sdk/telegram';
+import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Button } from '@/components/ui/Button';
 import {
   CardIcon,
@@ -279,32 +280,34 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
   };
 
   const inputClass =
-    'w-full min-w-0 rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] px-3.5 py-2.5 text-base sm:text-sm outline-none placeholder:text-[var(--shop-muted)] focus:border-[var(--shop-primary)]';
+    'w-full min-w-0 min-h-[44px] rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] px-3.5 py-2.5 text-base sm:text-sm placeholder:text-[var(--shop-muted)] focus:border-[var(--shop-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--shop-primary-soft)]';
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center">
-      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
-      <div
-        style={cssVars}
-        className="animate-sheet-up relative flex max-h-[92vh] w-full max-w-[440px] flex-col rounded-t-3xl border-t border-[var(--shop-border)] bg-[var(--shop-bg)] text-[var(--shop-text)] shadow-2xl pb-[env(safe-area-inset-bottom)]"
-      >
-        <div className="flex justify-center pt-2.5">
-          <span className="h-1 w-10 rounded-full bg-[var(--shop-border)]" />
-        </div>
+    <BottomSheet
+      open={open}
+      onClose={onClose}
+      ariaLabelledBy="checkout-modal-title"
+      zIndexClass="z-[60]"
+      maxWidthClass="max-w-[460px]"
+      style={cssVars}
+    >
+      <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden="true">
+        <span className="h-1 w-10 rounded-full bg-[var(--shop-border)]" />
+      </div>
 
-        <div className="flex items-center justify-between px-5 pb-3 pt-2.5">
-          <h2 className="text-lg font-extrabold">
-            {step === 'success' ? 'Buyurtma qabul qilindi' : 'Buyurtmani rasmiylashtirish'}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="grid h-8 w-8 place-items-center rounded-full border border-[var(--shop-border)] bg-[var(--shop-card)]"
-            aria-label="Yopish"
-          >
-            <XIcon className="text-sm" />
-          </button>
-        </div>
+      <div className="flex items-center justify-between px-5 pb-3 pt-2.5 sm:pt-4">
+        <h2 id="checkout-modal-title" className="text-lg font-extrabold">
+          {step === 'success' ? 'Buyurtma qabul qilindi' : 'Buyurtmani rasmiylashtirish'}
+        </h2>
+        <button
+          type="button"
+          onClick={onClose}
+          className="grid h-11 w-11 place-items-center rounded-full border border-[var(--shop-border)] bg-[var(--shop-card)] transition hover:border-[var(--shop-primary)] active:scale-95"
+          aria-label="Yopish"
+        >
+          <XIcon className="text-sm" />
+        </button>
+      </div>
 
         {step === 'success' && placedOrder ? (
           <div className="overflow-y-auto px-5 pb-6">
@@ -364,13 +367,14 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                           key={addr}
                           type="button"
                           onClick={() => setAddress(addr)}
-                          className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                          className={`inline-flex min-h-[36px] items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition ${
                             address === addr
                               ? 'border-[var(--shop-primary)] bg-[var(--shop-primary)] text-[var(--shop-on-primary)]'
                               : 'border-[var(--shop-border)] bg-[var(--shop-card)] text-[var(--shop-muted)]'
                           }`}
                         >
-                          📍 {addr}
+                          <MapPinIcon className="shrink-0 text-xs" />
+                          <span>{addr}</span>
                         </button>
                       ))}
                     </div>
@@ -378,6 +382,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                   <div className="flex gap-2">
                     <input
                       className={inputClass}
+                      aria-label="Yetkazib berish manzili"
                       placeholder="Manzil (ko'cha, uy, mo'ljal)"
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
@@ -386,15 +391,16 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                       type="button"
                       onClick={handleGetLocation}
                       disabled={locLoading}
-                      className={`flex shrink-0 items-center gap-1 rounded-[var(--shop-radius)] border px-3 text-xs font-bold transition ${
+                      className={`flex min-h-[44px] shrink-0 items-center gap-1 rounded-[var(--shop-radius)] border px-3 text-xs font-bold transition ${
                         coords
-                          ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-400'
+                          ? 'border-[var(--shop-success)] bg-[var(--shop-success-soft)] text-[var(--shop-success)]'
                           : 'border-[var(--shop-border)] bg-[var(--shop-card)] text-[var(--shop-muted)] hover:border-[var(--shop-primary)] hover:text-[var(--shop-text)]'
                       }`}
                       title="GPS lokatsiyani biriktirish"
                     >
                       <MapPinIcon />
-                      {locLoading ? '...' : coords ? 'GPS ✓' : 'GPS'}
+                      {locLoading ? '...' : coords ? 'GPS' : 'GPS'}
+                      {coords && <CheckIcon className="text-xs" />}
                     </button>
                   </div>
                 </Section>
@@ -509,6 +515,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
               <Section title="Aloqa ma'lumotlari">
                 <input
                   className={inputClass}
+                  aria-label="Ismingiz"
                   placeholder="Ismingiz"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -516,6 +523,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                 <div className="mt-2 flex gap-2">
                   <input
                     className={inputClass}
+                    aria-label="Telefon raqamingiz"
                     placeholder="+998 90 123-45-67"
                     inputMode="tel"
                     value={phone}
@@ -525,7 +533,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                     type="button"
                     onClick={handleShareContact}
                     disabled={contactLoading}
-                    className="flex shrink-0 items-center gap-1.5 rounded-[var(--shop-radius)] border border-[var(--shop-primary)] bg-[var(--shop-primary-soft)] px-3 text-xs font-bold text-[var(--shop-primary)] disabled:opacity-50"
+                    className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[var(--shop-radius)] border border-[var(--shop-primary)] bg-[var(--shop-primary-soft)] px-3.5 text-xs font-bold text-[var(--shop-primary)] disabled:opacity-50"
                   >
                     <PhoneIcon />
                     {contactLoading ? '...' : 'Ulashish'}
@@ -535,7 +543,8 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
 
               <Section title="Izoh (ixtiyoriy)">
                 <textarea
-                  className={`${inputClass} min-h-[68px] resize-none`}
+                  className={`${inputClass} min-h-[76px] resize-none`}
+                  aria-label="Buyurtma uchun izoh"
                   placeholder="Masalan: tort ustiga 'Baxtli bo'ling' deb yozilsin"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
@@ -543,7 +552,10 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
               </Section>
 
               {error && (
-                <p className="rounded-[var(--shop-radius)] border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-400">
+                <p
+                  role="alert"
+                  className="rounded-[var(--shop-radius)] border border-[var(--shop-danger)] bg-[var(--shop-danger-soft)] px-3.5 py-2.5 text-xs font-semibold text-[var(--shop-danger)]"
+                >
                   {error}
                 </p>
               )}
@@ -573,8 +585,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
             </Button>
           </div>
         )}
-      </div>
-    </div>
+    </BottomSheet>
   );
 }
 
@@ -605,8 +616,9 @@ function OptionCard({
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
-      className={`flex flex-col items-start gap-1 rounded-[var(--shop-radius)] border p-3 text-left transition ${
+      className={`flex min-h-[44px] flex-col items-start gap-1 rounded-[var(--shop-radius)] border p-3 text-left transition ${
         active
           ? 'border-[var(--shop-primary)] bg-[var(--shop-primary-soft)]'
           : 'border-[var(--shop-border)] bg-[var(--shop-card)]'
@@ -616,7 +628,7 @@ function OptionCard({
         {icon}
       </span>
       <span className="text-sm font-bold leading-tight">{title}</span>
-      <span className="text-[11px] text-[var(--shop-muted)]">{subtitle}</span>
+      <span className="text-xs text-[var(--shop-muted)]">{subtitle}</span>
     </button>
   );
 }
