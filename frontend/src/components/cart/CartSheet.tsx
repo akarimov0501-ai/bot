@@ -4,6 +4,7 @@ import { formatPrice } from '@/data/mock';
 import { haptic } from '@/sdk/telegram';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Button } from '@/components/ui/Button';
+import type { Shop } from '@/types';
 import {
   CartIcon,
   MinusIcon,
@@ -13,10 +14,16 @@ import {
   XIcon,
 } from '@/components/ui/icons';
 
-export function CartSheet({ onCheckout }: { onCheckout: () => void }) {
+export function CartSheet({ onCheckout, shop }: { onCheckout: () => void; shop?: Shop }) {
   const { items, isOpen, setOpen, setQty, clear, totalPrice, totalItems } =
     useCart();
   const { cssVars, theme } = useTheme();
+
+  const deliveryFee = Number(shop?.delivery_fee ?? 0);
+  const freeThreshold = Number(shop?.free_delivery_threshold ?? 0);
+  const showFreeDeliveryBar = deliveryFee > 0 && freeThreshold > 0 && items.length > 0;
+  const remainingForFree = Math.max(0, freeThreshold - totalPrice);
+  const freeProgress = freeThreshold > 0 ? Math.min(100, Math.round((totalPrice / freeThreshold) * 100)) : 0;
 
   return (
     <BottomSheet
@@ -143,6 +150,32 @@ export function CartSheet({ onCheckout }: { onCheckout: () => void }) {
 
       {items.length > 0 && (
         <div className="border-t border-[var(--shop-border)] bg-[var(--shop-card)] px-5 py-4">
+          {showFreeDeliveryBar && (
+            <div className="mb-3 rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-bg)] px-3 py-2">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
+                {remainingForFree > 0 ? (
+                  <span className="text-[var(--shop-text)]">
+                    🚚 Bepul yetkazishga yana{' '}
+                    <span className="font-extrabold text-[var(--shop-primary)]">
+                      {formatPrice(remainingForFree)}
+                    </span>{' '}
+                    qoldi
+                  </span>
+                ) : (
+                  <span className="text-[var(--shop-primary)]">
+                    🎉 Bepul yetkazib berish ochildi!
+                  </span>
+                )}
+                <span className="tabular-nums text-[var(--shop-muted)]">{freeProgress}%</span>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--shop-border)]">
+                <div
+                  className="h-full rounded-full bg-[var(--shop-primary)] transition-all duration-300"
+                  style={{ width: `${freeProgress}%` }}
+                />
+              </div>
+            </div>
+          )}
           <div className="mb-3 flex items-center justify-between">
             <span className="text-xs font-medium text-[var(--shop-muted)]">Jami summa</span>
             <span className="text-lg font-extrabold tabular-nums text-[var(--shop-primary)]">

@@ -28,6 +28,8 @@ class ShopUpdateIn(BaseModel):
     payment_card_holder: Optional[str] = None
     work_hours_json: Optional[dict[str, Any]] = None
     min_prep_hours: Optional[int] = Field(default=None, ge=0, le=720)
+    delivery_fee: Optional[Decimal] = Field(default=None, ge=0)
+    free_delivery_threshold: Optional[Decimal] = Field(default=None, ge=0)
 
 
 class ThemeConfigUpdateIn(BaseModel):
@@ -55,6 +57,7 @@ class ProductCreateIn(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     description: Optional[str] = None
     price: Decimal = Field(gt=0)
+    compare_at_price: Optional[Decimal] = Field(default=None, gt=0)
     unit: Optional[str] = Field(default=None, max_length=64)
     image_url: Optional[str] = None
     emoji: Optional[str] = Field(default=None, max_length=16)
@@ -67,6 +70,7 @@ class ProductUpdateIn(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=255)
     description: Optional[str] = None
     price: Optional[Decimal] = Field(default=None, gt=0)
+    compare_at_price: Optional[Decimal] = Field(default=None, gt=0)
     unit: Optional[str] = Field(default=None, max_length=64)
     image_url: Optional[str] = None
     emoji: Optional[str] = Field(default=None, max_length=16)
@@ -83,6 +87,7 @@ class ProductOut(BaseModel):
     name: str
     description: Optional[str] = None
     price: Decimal
+    compare_at_price: Optional[Decimal] = None
     unit: Optional[str] = None
     image_url: Optional[str] = None
     emoji: Optional[str] = None
@@ -108,8 +113,11 @@ class ShopOut(BaseModel):
     payment_card_holder: Optional[str] = None
     work_hours_json: Optional[dict[str, Any]] = None
     min_prep_hours: int
+    delivery_fee: Decimal = Decimal("0.00")
+    free_delivery_threshold: Optional[Decimal] = None
     theme_config: dict[str, Any]
     created_at: datetime
+    access_role: Optional[str] = None
 
 
 class StorefrontResponse(BaseModel):
@@ -138,6 +146,7 @@ class OrderCreateIn(BaseModel):
     customer_phone: str = Field(min_length=7, max_length=32)
     note: Optional[str] = None
     payment_receipt_url: Optional[str] = None
+    promocode: Optional[str] = Field(default=None, max_length=64)
 
 
 class OrderStatusUpdateIn(BaseModel):
@@ -164,6 +173,10 @@ class OrderOut(BaseModel):
     shop_name: Optional[str] = None
     shop_slug: Optional[str] = None
     order_number: int
+    subtotal_amount: Decimal = Decimal("0.00")
+    delivery_fee: Decimal = Decimal("0.00")
+    discount_amount: Decimal = Decimal("0.00")
+    promocode_code: Optional[str] = None
     total_amount: Decimal
     pickup_type: str
     address: Optional[str] = None
@@ -175,6 +188,118 @@ class OrderOut(BaseModel):
     customer_phone: str
     note: Optional[str] = None
     payment_receipt_url: Optional[str] = None
+    promocode: Optional[str] = Field(default=None, max_length=64)
     status: str
     created_at: datetime
     items: list[OrderItemOut] = []
+
+
+class AnalyticsDailyPoint(BaseModel):
+    date: str
+    orders_count: int
+    revenue: Decimal
+
+
+class AnalyticsTopProduct(BaseModel):
+    product_id: Optional[int] = None
+    product_name: str
+    quantity: int
+    revenue: Decimal
+
+
+class ShopAnalyticsOut(BaseModel):
+    period: str
+    total_revenue: Decimal
+    orders_count: int
+    completed_orders_count: int
+    cancelled_orders_count: int
+    cancelled_rate: float
+    average_check: Decimal
+    daily: list[AnalyticsDailyPoint] = []
+    top_products: list[AnalyticsTopProduct] = []
+
+
+class PromocodeCreateIn(BaseModel):
+    code: str = Field(min_length=2, max_length=64)
+    discount_type: Literal["percent", "fixed"]
+    discount_value: Decimal = Field(gt=0)
+    min_order_amount: Decimal = Field(default=Decimal("0.00"), ge=0)
+    max_uses: Optional[int] = Field(default=None, ge=1)
+    expires_at: Optional[datetime] = None
+    is_active: bool = True
+
+
+class PromocodeUpdateIn(BaseModel):
+    discount_type: Optional[Literal["percent", "fixed"]] = None
+    discount_value: Optional[Decimal] = Field(default=None, gt=0)
+    min_order_amount: Optional[Decimal] = Field(default=None, ge=0)
+    max_uses: Optional[int] = Field(default=None, ge=1)
+    expires_at: Optional[datetime] = None
+    is_active: Optional[bool] = None
+
+
+class PromocodeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    shop_id: int
+    code: str
+    discount_type: str
+    discount_value: Decimal
+    min_order_amount: Decimal
+    max_uses: Optional[int] = None
+    uses_count: int
+    expires_at: Optional[datetime] = None
+    is_active: bool
+    created_at: datetime
+
+
+class PromocodeValidateIn(BaseModel):
+    code: str = Field(min_length=1, max_length=64)
+    subtotal: Decimal = Field(ge=0)
+
+
+class PromocodeValidateOut(BaseModel):
+    valid: bool
+    code: str
+    discount_type: Optional[str] = None
+    discount_value: Optional[Decimal] = None
+    discount_amount: Decimal = Decimal("0.00")
+    message: str
+
+
+class ShopCustomerOut(BaseModel):
+    user_id: Optional[int] = None
+    telegram_id: Optional[int] = None
+    name: str
+    phone: str
+    orders_count: int
+    total_spent: Decimal
+    last_order_at: datetime
+    can_message: bool = False
+
+
+class BroadcastIn(BaseModel):
+    message: str = Field(min_length=3, max_length=2000)
+
+
+class BroadcastOut(BaseModel):
+    total_recipients: int
+    sent_count: int
+    failed_count: int
+
+
+class StaffAddIn(BaseModel):
+    telegram_id: int = Field(gt=0)
+    role: Literal["manager", "operator"] = "operator"
+
+
+class StaffOut(BaseModel):
+    id: int
+    shop_id: int
+    user_id: int
+    telegram_id: int
+    full_name: str
+    username: Optional[str] = None
+    role: str
+    created_at: datetime

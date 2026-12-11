@@ -48,6 +48,20 @@ def compress_to_webp(raw_bytes: bytes, max_kb: int = settings.MAX_IMAGE_KB) -> b
         return data
 
 
+def build_public_media_url(key: str) -> str:
+    clean_key = key.lstrip("/")
+    if settings.CLOUDFRONT_DOMAIN:
+        cf = settings.CLOUDFRONT_DOMAIN.strip().rstrip("/")
+        if not cf.startswith(("http://", "https://")):
+            cf = f"https://{cf}"
+        return f"{cf}/{clean_key}"
+    if settings.S3_PUBLIC_BASE_URL:
+        return f"{settings.S3_PUBLIC_BASE_URL.rstrip('/')}/{clean_key}"
+    if settings.S3_ENDPOINT_URL:
+        return f"{settings.S3_ENDPOINT_URL.rstrip('/')}/{settings.S3_BUCKET}/{clean_key}"
+    return f"https://{settings.S3_BUCKET}.s3.{settings.S3_REGION}.amazonaws.com/{clean_key}"
+
+
 def _upload_to_s3(data: bytes, key: str) -> str:
     client_kwargs: dict = {"region_name": settings.S3_REGION}
     if settings.S3_ENDPOINT_URL:
@@ -62,13 +76,9 @@ def _upload_to_s3(data: bytes, key: str) -> str:
         Key=key,
         Body=data,
         ContentType="image/webp",
-        CacheControl="public, max-age=31536000",
+        CacheControl="public, max-age=31536000, immutable",
     )
-    if settings.S3_PUBLIC_BASE_URL:
-        return f"{settings.S3_PUBLIC_BASE_URL.rstrip('/')}/{key}"
-    if settings.S3_ENDPOINT_URL:
-        return f"{settings.S3_ENDPOINT_URL.rstrip('/')}/{settings.S3_BUCKET}/{key}"
-    return f"https://{settings.S3_BUCKET}.s3.{settings.S3_REGION}.amazonaws.com/{key}"
+    return build_public_media_url(key)
 
 
 def _save_locally(data: bytes, key: str) -> str:

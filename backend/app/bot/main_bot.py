@@ -32,7 +32,7 @@ from app.bot.state import clear_bot_state, get_bot_state, patch_bot_state
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
 from app.models.core import CustomBot, User
-from app.models.shop import Shop, ShopCategory, ShopOrder, ShopOrderItem, ShopProduct, default_theme_config
+from app.models.shop import Shop, ShopCategory, ShopOrder, ShopOrderItem, ShopProduct, ShopStaff, default_theme_config
 from app.services.custom_bot import disconnect_custom_bot_service, register_custom_bot_service
 from app.services.media import process_and_store_image
 from app.services.payments import build_checkout_url, create_payment_invoice
@@ -1976,11 +1976,20 @@ async def handle_order_status_callback(callback: CallbackQuery) -> None:
             await callback.answer("Do'kon topilmadi", show_alert=True)
             return
 
-        # Egadorlik yoki kanal admini tekshiruvi
+        # Egadorlik, xodim (ShopStaff) yoki kanal admini tekshiruvi
         actor_tg_id = callback.from_user.id if callback.from_user else None
         owner_res = await db.execute(select(User).where(User.id == shop.owner_id))
         owner = owner_res.scalar_one_or_none()
         is_authorized = bool(owner and actor_tg_id and owner.telegram_id == actor_tg_id)
+
+        if not is_authorized and actor_tg_id:
+            staff_res = await db.execute(
+                select(ShopStaff)
+                .join(User, User.id == ShopStaff.user_id)
+                .where(ShopStaff.shop_id == shop.id, User.telegram_id == actor_tg_id)
+            )
+            if staff_res.scalar_one_or_none() is not None:
+                is_authorized = True
 
         if not is_authorized and actor_tg_id and callback.message and shop.channel_id:
             configured_ch = str(shop.channel_id).strip()

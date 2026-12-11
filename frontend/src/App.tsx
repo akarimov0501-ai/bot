@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { CartProvider } from './context/CartContext';
+import Admin from './pages/Admin';
 import Catalog from './pages/Catalog';
 import Constructor from './pages/Constructor';
 import MyOrders from './pages/MyOrders';
@@ -18,6 +19,7 @@ export default function App() {
         <Route path="/constructor/:slug" element={<Constructor />} />
         <Route path="/orders" element={<Orders />} />
         <Route path="/orders/:slug" element={<Orders />} />
+        <Route path="/admin" element={<Admin />} />
         <Route path="*" element={<Navigate to="/shop/madina-tortlari" replace />} />
       </Routes>
     </CartProvider>

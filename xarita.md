@@ -355,41 +355,41 @@ Loyihani barqaror ishga tushirish va tijoriy o'stirish uchun 4 bosqichli, har bi
 ### 3-bosqich: Sotuvchi Uchun Savdo va Marketing Vositalari
 
 #### 3.1. Sotuvchi Analitikasi va Kechki Hisobot (21:00)
-- [ ] **3.1.1.** Backendda `GET /api/v1/shops/{slug}/analytics?period=7d|30d` endpointini yaratish (jami tushum, buyurtmalar soni, o'rtacha chek, bekor qilinganlar ulushi, Top-10 mahsulotlar).
-- [ ] **3.1.2.** `scheduler.py` ga har kuni soat **21:00 (Asia/Tashkent)** da faol do'kon egalariga Telegram orqali kunlik yakuniy hisobot yuboruvchi job qo'shish.
-- [ ] **3.1.3.** Frontend `Orders.tsx` yoki alohida `Analytics` bo'limida grafik/KPI kartochkalarni ko'rsatish.
+- [x] **3.1.1.** Backendda `GET /api/v1/shops/{slug}/analytics?period=7d|30d` endpointini yaratish (jami tushum, buyurtmalar soni, o'rtacha chek, bekor qilinganlar ulushi, Top-10 mahsulotlar).
+- [x] **3.1.2.** `scheduler.py` ga har kuni soat **21:00 (Asia/Tashkent)** da faol do'kon egalariga Telegram orqali kunlik yakuniy hisobot yuboruvchi job qo'shish.
+- [x] **3.1.3.** Frontend `Orders.tsx` yoki alohida `Analytics` bo'limida grafik/KPI kartochkalarni ko'rsatish.
 
 #### 3.2. Yetkazib berish narxi va bepul chegara
-- [ ] **3.2.1.** `shops` jadvaliga `delivery_fee` (`NUMERIC(15, 2)`) va `free_delivery_threshold` (`NUMERIC(15, 2)`, nullable) ustunlarini qo'shish (model + Alembic).
-- [ ] **3.2.2.** `create_order` da `pickup_type == "delivery"` bo'lganda yetkazish narxini avtomatik hisoblash va `ShopOrder` da alohida saqlash, kanal chekida ko'rsatish.
-- [ ] **3.2.3.** `Constructor` (`Do'kon` tabi) va `CheckoutModal` / `CartSheet` UI'ga yetkazish narxi hamda "Bepul yetkazishga yana X so'm qoldi" indikatorini qo'shish.
+- [x] **3.2.1.** `shops` jadvaliga `delivery_fee` (`NUMERIC(15, 2)`) va `free_delivery_threshold` (`NUMERIC(15, 2)`, nullable) ustunlarini qo'shish (model + Alembic).
+- [x] **3.2.2.** `create_order` da `pickup_type == "delivery"` bo'lganda yetkazish narxini avtomatik hisoblash va `ShopOrder` da alohida saqlash, kanal chekida ko'rsatish.
+- [x] **3.2.3.** `Constructor` (`Do'kon` tabi) va `CheckoutModal` / `CartSheet` UI'ga yetkazish narxi hamda "Bepul yetkazishga yana X so'm qoldi" indikatorini qo'shish.
 
 #### 3.3. Chegirmalar va Promo-kodlar
-- [ ] **3.3.1.** `shop_products` jadvaliga `compare_at_price` (eski narx) qo'shish va vitrinada chegirma foizi badge'ini chiqarish.
-- [ ] **3.3.2.** `shop_promocodes` jadvali (`code`, `discount_type`: percent/fixed, `discount_value`, `min_order_amount`, `max_uses`, `expires_at`) va CRUD API yaratish.
-- [ ] **3.3.3.** `CheckoutModal` da promo-kod kiritish va backendda chegirmali yakuniy summani xavfsiz hisoblash.
+- [x] **3.3.1.** `shop_products` jadvaliga `compare_at_price` (eski narx) qo'shish va vitrinada chegirma foizi badge'ini chiqarish.
+- [x] **3.3.2.** `shop_promocodes` jadvali (`code`, `discount_type`: percent/fixed, `discount_value`, `min_order_amount`, `max_uses`, `expires_at`) va CRUD API yaratish.
+- [x] **3.3.3.** `CheckoutModal` da promo-kod kiritish va backendda chegirmali yakuniy summani xavfsiz hisoblash.
 
 #### 3.4. Mijozlarga Xabarnoma (Broadcast — PRO) va Xodimlar (Staff)
-- [ ] **3.4.1.** Sotuvchi do'konidan buyurtma bergan mijozlar ro'yxati (`GET /api/v1/shops/{slug}/customers`) va PRO tarifda aksiya xabari yuborish (navbat + rate-limit bilan).
-- [ ] **3.4.2.** `shop_staff` jadvali (`shop_id`, `user_id`, `role`: manager/operator) qo'shib, do'kon egasidan tashqari operatorlarga faqat buyurtma statusi va stop-listni boshqarish ruxsatini berish.
+- [x] **3.4.1.** Sotuvchi do'konidan buyurtma bergan mijozlar ro'yxati (`GET /api/v1/shops/{slug}/customers`) va PRO tarifda aksiya xabari yuborish (navbat + rate-limit bilan).
+- [x] **3.4.2.** `shop_staff` jadvali (`shop_id`, `user_id`, `role`: manager/operator) qo'shib, do'kon egasidan tashqari operatorlarga faqat buyurtma statusi va stop-listni boshqarish ruxsatini berish.
 
 ---
 
 ### 4-bosqich: Masshtablash, Refaktoring va Platforma Boshqaruvi
 
 #### 4.1. Frontend arxitekturasini modullashtirish
-- [ ] **4.1.1.** `Constructor.tsx` (2,273 qator) ni `frontend/src/components/constructor/tabs/` ostida 7 ta alohida tab komponentiga ajratish (`ThemeTab`, `BrandingTab`, `TextsTab`, `SectionsTab`, `ShopSettingsTab`, `ProductsTab`, `PlanBotTab`).
-- [ ] **4.1.2.** `StorefrontView.tsx` (1,184 qator) ni `frontend/src/components/storefront/sections/` ostida alohida blok fayllariga ajratish (`HeroSection`, `PromoSection`, `CategorySection`, `ProductSection`, `ProductDetailSheet`, `FooterSection`).
-- [ ] **4.1.3.** Asosiy foydalanuvchi oqimlari (Katalog → Vitrina → Savat → Checkout → Orders) uchun Playwright E2E testlarini qo'shish.
+- [x] **4.1.1.** `Constructor.tsx` (2,273 qator) ni `frontend/src/components/constructor/tabs/` ostida 7 ta alohida tab komponentiga ajratish (`ThemeTab`, `BrandingTab`, `TextsTab`, `SectionsTab`, `ShopSettingsTab`, `ProductsTab`, `PlanBotTab`).
+- [x] **4.1.2.** `StorefrontView.tsx` (1,184 qator) ni `frontend/src/components/storefront/sections/` ostida alohida blok fayllariga ajratish (`HeroSection`, `PromoSection`, `CategorySection`, `ProductSection`, `ProductDetailSheet`, `FooterSection`).
+- [x] **4.1.3.** Asosiy foydalanuvchi oqimlari (Katalog → Vitrina → Savat → Checkout → Orders) uchun Playwright E2E testlarini qo'shish.
 
 #### 4.2. Platforma Super-Admin Paneli
-- [ ] **4.2.1.** `ADMIN_TELEGRAM_IDS` bilan himoyalangan `/api/v1/admin/*` endpointlari: barcha do'konlar ro'yxati, umumiy statistika, qo'lda balans to'ldirish (audit log bilan), spam do'konni katalogdan yashirish.
-- [ ] **4.2.2.** Oddiy Admin UI sahifasi (`/admin`) yoki Telegram bot ichidagi `/admin` menyusi.
+- [x] **4.2.1.** `ADMIN_TELEGRAM_IDS` bilan himoyalangan `/api/v1/admin/*` endpointlari: barcha do'konlar ro'yxati, umumiy statistika, qo'lda balans to'ldirish (audit log bilan), spam do'konni katalogdan yashirish.
+- [x] **4.2.2.** Oddiy Admin UI sahifasi (`/admin`) yoki Telegram bot ichidagi `/admin` menyusi.
 
 #### 4.3. Infratuzilma, Monitoring va Kengaytirish
-- [ ] **4.3.1.** `alembic/versions/0001_initial.py` dagi ishlatilmayotgan eski modullar jadvallari bo'yicha tozalash migratsiyasi (yoki alohida arxivlash qarori).
-- [ ] **4.3.2.** Sentry (backend + frontend xatoliklar monitoringi) va S3 kunlik PostgreSQL backup holatini Telegramga hisobot qilib yuborish.
-- [ ] **4.3.3.** Rasmlar uchun AWS CloudFront CDN ulash (S3 ustidan tezroq yuklanish uchun).
+- [x] **4.3.1.** `alembic/versions/0001_initial.py` dagi ishlatilmayotgan eski modullar jadvallari bo'yicha tozalash migratsiyasi (yoki alohida arxivlash qarori).
+- [x] **4.3.2.** Sentry (backend + frontend xatoliklar monitoringi) va S3 kunlik PostgreSQL backup holatini Telegramga hisobot qilib yuborish.
+- [x] **4.3.3.** Rasmlar uchun AWS CloudFront CDN ulash (S3 ustidan tezroq yuklanish uchun).
 
 ---
 
@@ -418,5 +418,11 @@ Loyihani barqaror ishga tushirish va tijoriy o'stirish uchun 4 bosqichli, har bi
 | 2026-12-11 | `2.2.1–2.2.3` | Obuna workeri kengaytirildi: 3 kun/1 kun qolganda Redis dedup bilan eslatmalar, muddati tugagan PRO uchun avtomatik uzaytirish (`auto_renew`), 3 kunlik grace perioddan so'ng `CustomBot` pauzasi va PRO yoqilganda avtomatik tiklash. | `backend/app/workers/scheduler.py`, `backend/app/services/subscription.py` | ✅ `pytest` 10/10 |
 | 2026-12-11 | `2.3.1–2.3.3` | Xaridor kabineti (`/my-orders`) yaratildi: `fetchMyOrdersApi()`, jonli statuslar, do'kon havolasi, "Qayta buyurtma berish", `Catalog` va `Storefront` navigatsiyasi. | `backend/app/schemas/shop.py`, `backend/app/api/v1/shops.py`, `frontend/src/api/client.ts`, `frontend/src/pages/MyOrders.tsx`, `frontend/src/App.tsx`, `frontend/src/pages/Catalog.tsx`, `frontend/src/pages/Storefront.tsx` | ✅ `npm run build` OK |
 | 2026-12-11 | `2.4.1–2.4.3` | Backend `create_order` da `min_prep_hours` validatsiyasi, `StorefrontView` da Toshkent vaqtiga ko'ra jonli Ochiq/Yopiq status banneri, `CheckoutModal` da avtomatik `min` vaqt atributi qo'shildi. | `backend/app/api/v1/shops.py`, `frontend/src/components/storefront/StorefrontView.tsx`, `frontend/src/components/cart/CheckoutModal.tsx`, `backend/tests/test_api.py` | ✅ `pytest` 10/10 + build OK |
-| _YYYY-MM-DD_ | _3.1.1_ | _(Keyingi bajarilgan ish shu yerga qo'shiladi)_ | _..._ | _⏳ Kutilmoqda_ |
+| 2026-12-11 | `3.1.1–3.1.3` | Sotuvchi analitikasi (`GET /shops/{slug}/analytics?period=7d\|30d`), `scheduler.py` da 21:00 (Asia/Tashkent) kunlik Telegram hisobot jobi hamda `Orders.tsx` da KPI kartochkalar, kunlik tushum grafigi va Top-10 mahsulotlar bo'limi qo'shildi. | `backend/app/api/v1/shops.py`, `backend/app/schemas/shop.py`, `backend/app/workers/scheduler.py`, `frontend/src/pages/Orders.tsx`, `frontend/src/api/client.ts` | ✅ `pytest` 11/11 + build OK |
+| 2026-12-11 | `3.2.1–3.2.3` | `shops` ga `delivery_fee` va `free_delivery_threshold`, `shop_orders` ga `subtotal_amount`/`delivery_fee`/`discount_amount`/`promocode_code` qo'shildi (Alembic `0004`), chek HTMLi yangilandi, `Constructor`, `CartSheet` va `CheckoutModal` ga bepul yetkazish indikatori qo'shildi. | `backend/app/models/shop.py`, `backend/alembic/versions/0004_stage3_marketing_tools.py`, `backend/app/services/receipt.py`, `frontend/src/components/cart/CartSheet.tsx`, `frontend/src/components/cart/CheckoutModal.tsx`, `frontend/src/pages/Constructor.tsx` | ✅ `pytest` 11/11 + build OK |
+| 2026-12-11 | `3.3.1–3.3.3` | `shop_products.compare_at_price` (vitrinada `-XX%` chegirma badge va eski narx), `shop_promocodes` CRUD + `/promocodes/validate`, `create_order` da atomik promo-kod qo'llash va `CheckoutModal` / `MarketingPanel` UI qo'shildi. | `backend/app/models/shop.py`, `backend/app/api/v1/shops.py`, `frontend/src/components/storefront/StorefrontView.tsx`, `frontend/src/components/cart/CheckoutModal.tsx`, `frontend/src/components/constructor/MarketingPanel.tsx` | ✅ `pytest` 11/11 + build OK |
+| 2026-12-11 | `3.4.1–3.4.2` | Mijozlar ro'yxati (`GET /customers`), PRO/Trial `POST /broadcast` (rate-limit bilan), `shop_staff` (`manager`/`operator`) RBAC ruxsatlari (API + bot callback) va `Constructor` (`Marketing` tabi) boshqaruvi qo'shildi. | `backend/app/models/shop.py`, `backend/app/api/v1/shops.py`, `backend/app/bot/main_bot.py`, `frontend/src/components/constructor/MarketingPanel.tsx`, `backend/tests/test_api.py` | ✅ `pytest` 11/11 + build OK |
+| 2026-12-11 | `4.1.1–4.1.3` | `StorefrontView.tsx` 6 ta section komponentiga, `Constructor.tsx` 7 ta tab komponentiga ajratildi; Playwright E2E (`playwright.config.ts`, `e2e/storefront-flow.spec.ts`) qo'shildi. | `frontend/src/components/storefront/sections/*`, `frontend/src/components/constructor/tabs/*`, `frontend/playwright.config.ts`, `frontend/e2e/storefront-flow.spec.ts` | ✅ `npm run build` OK |
+| 2026-12-11 | `4.2.1–4.2.2` | `ADMIN_TELEGRAM_IDS` bilan himoyalangan `/api/v1/admin/*` (statistika, do'konlar, spam yashirish, audit-logli qo'lda top-up) va `/admin` UI sahifasi yaratildi. | `backend/app/api/v1/admin.py`, `backend/app/api/v1/router.py`, `frontend/src/pages/Admin.tsx`, `frontend/src/App.tsx`, `frontend/src/api/client.ts` | ✅ `pytest` 12/12 + build OK |
+| 2026-12-11 | `4.3.1–4.3.3` | Eski ERP/Edu/Liga jadvallarini tozalovchi `0005` Alembic migratsiyasi, Backend+Frontend Sentry monitoringi, S3 kunlik PostgreSQL backup + Telegram hisobot skripti (`backup-db.sh`) va AWS CloudFront CDN (`CLOUDFRONT_DOMAIN`) qo'shildi. | `backend/alembic/versions/0005_drop_legacy_unused_tables.py`, `backend/app/main.py`, `backend/app/services/media.py`, `frontend/src/utils/monitoring.ts`, `deploy/aws/backup-db.sh` | ✅ `pytest` 12/12 + build OK |
 

@@ -1307,3 +1307,416 @@ def test_my_orders_and_min_prep_hours_validation():
             assert my_orders[0]["shop_name"] == "Cake Studio"
 
     anyio.run(scenario)
+
+
+def test_stage3_analytics_delivery_promos_broadcast_and_staff():
+    from decimal import Decimal
+    from app.workers.scheduler import reset_memory_reminders, send_daily_shop_reports
+
+    async def scenario():
+        await _reset_db()
+        reset_memory_reminders()
+        transport = httpx.ASGITransport(app=app)
+        owner_h = {"Authorization": "tma dev:91001:ShopOwner"}
+        buyer_h = {"Authorization": "tma dev:91002:ShopBuyer"}
+        op_h = {"Authorization": "tma dev:91003:ShopOperator"}
+        mgr_h = {"Authorization": "tma dev:91004:ShopManager"}
+
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            # Foydalanuvchilarni ro'yxatdan o'tkazamiz
+            assert (await client.get("/api/v1/me", headers=op_h)).status_code == 200
+            assert (await client.get("/api/v1/me", headers=mgr_h)).status_code == 200
+
+            shop = (
+                await client.post(
+                    "/api/v1/shops",
+                    headers=owner_h,
+                    json={
+                        "name": "Market Pro",
+                        "slug": "market-pro",
+                        "is_public": True,
+                        "region": "Toshkent shahri",
+                        "district": "Chilonzor",
+                        "category_type": "Oziq-ovqat",
+                    },
+                )
+            ).json()
+            assert shop["slug"] == "market-pro"
+
+            # 1. Yetkazib berish narxi va bepul chegara
+            upd = await client.patch(
+                "/api/v1/shops/market-pro",
+                headers=owner_h,
+                json={"delivery_fee": 15000, "free_delivery_threshold": 150000},
+            )
+            assert upd.status_code == 200
+            assert Decimal(str(upd.json()["delivery_fee"])) == Decimal("15000")
+            assert Decimal(str(upd.json()["free_delivery_threshold"])) == Decimal("150000")
+
+            # 2. Chegirmali mahsulot (compare_at_price)
+            bad_p = await client.post(
+                "/api/v1/shops/market-pro/products",
+                headers=owner_h,
+                json={"name": "Somsa", "price": 50000, "compare_at_price": 40000},
+            )
+            assert bad_p.status_code == 400
+
+            p1 = (
+                await client.post(
+                    "/api/v1/shops/market-pro/products",
+                    headers=owner_h,
+                    json={"name": "Lavash", "price": 40000, "compare_at_price": 50000},
+                )
+            ).json()
+            assert Decimal(str(p1["compare_at_price"])) == Decimal("50000")
+
+            # 3. Promo-kod CRUD va validatsiya
+            promo_resp = await client.post(
+                "/api/v1/shops/market-pro/promocodes",
+                headers=owner_h,
+                json={
+                    "code": "sale10",
+                    "discount_type": "percent",
+                    "discount_value": 10,
+                    "min_order_amount": 50000,
+                    "max_uses": 1,
+                },
+            )
+            assert promo_resp.status_code == 201
+            promo = promo_resp.json()
+            assert promo["code"] == "SALE10"
+
+            # Minimal summadan past bo'lsa rad etiladi
+            val_low = (
+                await client.post(
+                    "/api/v1/shops/market-pro/promocodes/validate",
+                    json={"code": "SALE10", "subtotal": 40000},
+                )
+            ).json()
+            assert val_low["valid"] is False
+
+            val_ok = (
+                await client.post(
+                    "/api/v1/shops/market-pro/promocodes/validate",
+                    json={"code": "SALE10", "subtotal": 80000},
+                )
+            ).json()
+            assert val_ok["valid"] is True
+            assert Decimal(str(val_ok["discount_amount"])) == Decimal("8000")
+
+            # 4. Buyurtma #1: delivery + promo (80,000 - 8,000 + 15,000 = 87,000)
+            ord1 = await client.post(
+                "/api/v1/shops/market-pro/orders",
+                headers=buyer_h,
+                json={
+                    "items": [{"product_id": p1["id"], "quantity": 2}],
+                    "pickup_type": "delivery",
+                    "address": "Chilonzor 5",
+                    "payment_method": "cash",
+                    "customer_name": "Buyer",
+                    "customer_phone": "+998901112233",
+                    "promocode": "sale10",
+                },
+            )
+            assert ord1.status_code == 201
+            o1 = ord1.json()
+            assert Decimal(str(o1["subtotal_amount"])) == Decimal("80000")
+            assert Decimal(str(o1["discount_amount"])) == Decimal("8000")
+            assert Decimal(str(o1["delivery_fee"])) == Decimal("15000")
+            assert Decimal(str(o1["total_amount"])) == Decimal("87000")
+            assert o1["promocode_code"] == "SALE10"
+
+            # Chek HTMLda chegirma va yetkazish chiqishini tekshiramiz
+            async with AsyncSessionLocal() as db:
+                db_shop = (await db.execute(select(Shop).where(Shop.id == shop["id"]))).scalar_one()
+                db_order = (await db.execute(select(ShopOrder).where(ShopOrder.id == o1["id"]))).scalar_one()
+                db_items = list(
+                    (await db.execute(select(ShopOrderItem).where(ShopOrderItem.order_id == o1["id"]))).scalars().all()
+                )
+                html_text = format_order_receipt_html(db_shop, db_order, db_items)
+                assert "Chegirma (SALE10)" in html_text
+                assert "Yetkazib berish" in html_text
+
+            # max_uses=1 tugagan, ikkinchi marta ishlamasligi kerak
+            ord_fail_promo = await client.post(
+                "/api/v1/shops/market-pro/orders",
+                headers=buyer_h,
+                json={
+                    "items": [{"product_id": p1["id"], "quantity": 2}],
+                    "pickup_type": "pickup",
+                    "payment_method": "cash",
+                    "customer_name": "Buyer",
+                    "customer_phone": "+998901112233",
+                    "promocode": "SALE10",
+                },
+            )
+            assert ord_fail_promo.status_code == 400
+
+            # 5. Buyurtma #2: 4 * 40,000 = 160,000 >= 150,000 -> bepul yetkazib berish!
+            ord2 = await client.post(
+                "/api/v1/shops/market-pro/orders",
+                headers=buyer_h,
+                json={
+                    "items": [{"product_id": p1["id"], "quantity": 4}],
+                    "pickup_type": "delivery",
+                    "address": "Chilonzor 5",
+                    "payment_method": "cash",
+                    "customer_name": "Buyer",
+                    "customer_phone": "+998901112233",
+                },
+            )
+            assert ord2.status_code == 201
+            o2 = ord2.json()
+            assert Decimal(str(o2["delivery_fee"])) == Decimal("0")
+            assert Decimal(str(o2["total_amount"])) == Decimal("160000")
+
+            # 6. Analitika va 21:00 kunlik hisobot
+            an = (await client.get("/api/v1/shops/market-pro/analytics?period=7d", headers=owner_h)).json()
+            assert an["orders_count"] == 2
+            assert Decimal(str(an["total_revenue"])) == Decimal("247000")
+            assert len(an["top_products"]) == 1
+            assert an["top_products"][0]["quantity"] == 6
+
+            sent_reports = await send_daily_shop_reports()
+            assert sent_reports == 1
+            # Dedup: o'sha kuni qayta yuborilmaydi
+            assert await send_daily_shop_reports() == 0
+
+            # 7. Mijozlar ro'yxati va Broadcast (Trialda ishlaydi, 2-chi marta 429)
+            custs = (await client.get("/api/v1/shops/market-pro/customers", headers=owner_h)).json()
+            assert len(custs) == 1
+            assert custs[0]["orders_count"] == 2
+            assert custs[0]["can_message"] is True
+
+            bc1 = await client.post(
+                "/api/v1/shops/market-pro/broadcast",
+                headers=owner_h,
+                json={"message": "Bugun barcha lavashlarga 10% chegirma!"},
+            )
+            assert bc1.status_code == 200
+            assert bc1.json()["total_recipients"] == 1
+
+            bc2 = await client.post(
+                "/api/v1/shops/market-pro/broadcast",
+                headers=owner_h,
+                json={"message": "Qayta xabar"},
+            )
+            assert bc2.status_code == 429
+
+            # 8. Xodimlar (Staff RBAC)
+            st_op = await client.post(
+                "/api/v1/shops/market-pro/staff",
+                headers=owner_h,
+                json={"telegram_id": 91003, "role": "operator"},
+            )
+            assert st_op.status_code == 201
+            st_mgr = await client.post(
+                "/api/v1/shops/market-pro/staff",
+                headers=owner_h,
+                json={"telegram_id": 91004, "role": "manager"},
+            )
+            assert st_mgr.status_code == 201
+
+            # Operator my-shops da do'konni ko'radi
+            op_shops = (await client.get("/api/v1/my-shops", headers=op_h)).json()
+            assert len(op_shops) == 1
+            assert op_shops[0]["access_role"] == "operator"
+
+            # Operator buyurtma statusini va stop-listni o'zgartira oladi
+            assert (await client.get("/api/v1/shops/market-pro/orders", headers=op_h)).status_code == 200
+            assert (
+                await client.patch(
+                    f"/api/v1/shops/market-pro/orders/{o1['id']}/status",
+                    headers=op_h,
+                    json={"status": "accepted"},
+                )
+            ).status_code == 200
+            assert (
+                await client.patch(
+                    f"/api/v1/shops/market-pro/products/{p1['id']}",
+                    headers=op_h,
+                    json={"is_available": False},
+                )
+            ).status_code == 200
+
+            # Lekin operator narxni o'zgartira olmaydi va analitikani ko'ra olmaydi
+            assert (
+                await client.patch(
+                    f"/api/v1/shops/market-pro/products/{p1['id']}",
+                    headers=op_h,
+                    json={"price": 99999},
+                )
+            ).status_code == 403
+            assert (
+                await client.get("/api/v1/shops/market-pro/analytics", headers=op_h)
+            ).status_code == 403
+
+            # Menejer analitikani ko'ra oladi
+            assert (
+                await client.get("/api/v1/shops/market-pro/analytics", headers=mgr_h)
+            ).status_code == 200
+
+            # Xodimni olib tashlash
+            assert (
+                await client.delete(
+                    f"/api/v1/shops/market-pro/staff/{st_op.json()['id']}",
+                    headers=owner_h,
+                )
+            ).status_code == 204
+            assert (await client.get("/api/v1/shops/market-pro/orders", headers=op_h)).status_code == 403
+
+            # 9. Muddati o'tgan promo-kod rad etilishi va fixed promo-kod subtotaldan oshmasligi
+            exp_promo = await client.post(
+                "/api/v1/shops/market-pro/promocodes",
+                headers=owner_h,
+                json={
+                    "code": "OLD50",
+                    "discount_type": "fixed",
+                    "discount_value": 50000,
+                    "expires_at": (utcnow() - timedelta(hours=1)).isoformat(),
+                },
+            )
+            assert exp_promo.status_code == 201
+            val_exp = (
+                await client.post(
+                    "/api/v1/shops/market-pro/promocodes/validate",
+                    json={"code": "OLD50", "subtotal": 100000},
+                )
+            ).json()
+            assert val_exp["valid"] is False
+
+            fix_promo = await client.post(
+                "/api/v1/shops/market-pro/promocodes",
+                headers=owner_h,
+                json={
+                    "code": "BIGFIX",
+                    "discount_type": "fixed",
+                    "discount_value": 500000,
+                },
+            )
+            assert fix_promo.status_code == 201
+            val_fix = (
+                await client.post(
+                    "/api/v1/shops/market-pro/promocodes/validate",
+                    json={"code": "BIGFIX", "subtotal": 40000},
+                )
+            ).json()
+            assert val_fix["valid"] is True
+            assert Decimal(str(val_fix["discount_amount"])) == Decimal("40000")
+
+            # 10. FREE tarifda Broadcast 402 qaytarishi kerak
+            async with AsyncSessionLocal() as db:
+                sub = (
+                    await db.execute(
+                        select(Subscription).where(
+                            Subscription.module == "shop", Subscription.target_id == shop["id"]
+                        )
+                    )
+                ).scalar_one()
+                sub.plan = "free"
+                sub.trial_ends_at = utcnow() - timedelta(days=1)
+                await db.commit()
+
+            reset_memory_rate_limits()
+            bc_free = await client.post(
+                "/api/v1/shops/market-pro/broadcast",
+                headers=owner_h,
+                json={"message": "Free tarifda broadcast taqiqlangan"},
+            )
+            assert bc_free.status_code == 402
+
+    anyio.run(scenario)
+
+
+def test_stage4_super_admin_and_cloudfront_cdn():
+    from decimal import Decimal
+    from app.services.media import build_public_media_url
+
+    # CloudFront CDN URL tekshiruvi
+    prev_cf = settings.CLOUDFRONT_DOMAIN
+    prev_bucket = settings.S3_BUCKET
+    try:
+        settings.S3_BUCKET = "my-shop-bucket"
+        settings.CLOUDFRONT_DOMAIN = "d111111abcdef8.cloudfront.net"
+        assert (
+            build_public_media_url("products/img.webp")
+            == "https://d111111abcdef8.cloudfront.net/products/img.webp"
+        )
+        settings.CLOUDFRONT_DOMAIN = ""
+        assert (
+            build_public_media_url("products/img.webp")
+            == f"https://my-shop-bucket.s3.{settings.S3_REGION}.amazonaws.com/products/img.webp"
+        )
+    finally:
+        settings.CLOUDFRONT_DOMAIN = prev_cf
+        settings.S3_BUCKET = prev_bucket
+
+    async def scenario():
+        await _reset_db()
+        prev_admins = settings.ADMIN_TELEGRAM_IDS
+        settings.ADMIN_TELEGRAM_IDS = "999001"
+        try:
+            transport = httpx.ASGITransport(app=app)
+            admin_h = {"Authorization": "tma dev:999001:SuperAdmin"}
+            user_h = {"Authorization": "tma dev:999002:RegularSeller"}
+
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                shop = (
+                    await client.post(
+                        "/api/v1/shops",
+                        headers=user_h,
+                        json={
+                            "name": "Spam Test Shop",
+                            "slug": "spam-test-shop",
+                            "is_public": True,
+                            "region": "Toshkent shahri",
+                            "district": "Yunusobod",
+                            "category_type": "Boshqa",
+                        },
+                    )
+                ).json()
+
+                # Oddiy foydalanuvchi /admin/* ga kira olmaydi
+                assert (await client.get("/api/v1/admin/stats", headers=user_h)).status_code == 403
+
+                # Super-Admin statistikani oladi
+                stats_resp = await client.get("/api/v1/admin/stats", headers=admin_h)
+                assert stats_resp.status_code == 200
+                st = stats_resp.json()
+                assert st["total_shops"] == 1
+                assert st["public_shops"] == 1
+
+                # Do'konlar ro'yxati va spam do'konni katalogdan yashirish
+                shops_resp = await client.get("/api/v1/admin/shops?q=Spam", headers=admin_h)
+                assert shops_resp.status_code == 200
+                assert len(shops_resp.json()) == 1
+
+                hide_resp = await client.patch(
+                    f"/api/v1/admin/shops/{shop['id']}/visibility",
+                    headers=admin_h,
+                    json={"is_public": False, "reason": "Spam tekshiruvi"},
+                )
+                assert hide_resp.status_code == 200
+                assert hide_resp.json()["is_public"] is False
+
+                # Katalogdan yo'qolganini tekshiramiz
+                cat = (await client.get("/api/v1/catalog")).json()
+                assert len(cat) == 0
+
+                # Qo'lda balans to'ldirish + audit log
+                topup = await client.post(
+                    "/api/v1/admin/wallet/topup",
+                    headers=admin_h,
+                    json={"telegram_id": 999002, "amount": 100000, "reason": "Bank kvitansiya #7"},
+                )
+                assert topup.status_code == 200
+                assert topup.json()["tx_type"] == "admin_topup"
+                assert Decimal(str(topup.json()["amount"])) == Decimal("100000")
+
+                logs = (await client.get("/api/v1/admin/audit-logs", headers=admin_h)).json()
+                assert len(logs) >= 1
+                assert "Bank kvitansiya #7" in logs[0]["description"]
+        finally:
+            settings.ADMIN_TELEGRAM_IDS = prev_admins
+
+    anyio.run(scenario)

@@ -65,6 +65,7 @@ export interface Product {
   name: string;
   description?: string | null;
   price: number;
+  compare_at_price?: number | null;
   unit?: string | null;
   image_url?: string | null;
   emoji?: string | null;
@@ -92,6 +93,9 @@ export interface Shop {
     days: number[];
   };
   min_prep_hours?: number;
+  delivery_fee?: number;
+  free_delivery_threshold?: number | null;
+  access_role?: string | null;
   theme_config: ThemeConfig;
 }
 
@@ -115,6 +119,10 @@ export interface Order {
   number: number;
   shop_id: number;
   items: CartItem[];
+  subtotal_amount?: number;
+  delivery_fee?: number;
+  discount_amount?: number;
+  promocode_code?: string | null;
   total: number;
   pickup_type: PickupType;
   address?: string;

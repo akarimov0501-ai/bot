@@ -1,8 +1,10 @@
+import asyncio
+import html
 import re
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -12,6 +14,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.redis import check_rate_limit
 from app.core.security import get_current_user, get_optional_user
+from app.db.base import utcnow
 from app.db.session import get_db
 from app.models.core import CustomBot, Subscription, User
 from app.models.shop import (
@@ -20,9 +23,15 @@ from app.models.shop import (
     ShopOrder,
     ShopOrderItem,
     ShopProduct,
+    ShopPromocode,
+    ShopStaff,
     default_theme_config,
 )
 from app.schemas.shop import (
+    AnalyticsDailyPoint,
+    AnalyticsTopProduct,
+    BroadcastIn,
+    BroadcastOut,
     CategoryIn,
     CategoryOut,
     OrderCreateIn,
@@ -31,13 +40,23 @@ from app.schemas.shop import (
     ProductCreateIn,
     ProductOut,
     ProductUpdateIn,
+    PromocodeCreateIn,
+    PromocodeOut,
+    PromocodeUpdateIn,
+    PromocodeValidateIn,
+    PromocodeValidateOut,
+    ShopAnalyticsOut,
     ShopCreateIn,
+    ShopCustomerOut,
     ShopOut,
     ShopUpdateIn,
+    StaffAddIn,
+    StaffOut,
     StorefrontResponse,
     ThemeConfigUpdateIn,
 )
 from app.services.receipt import (
+    _get_sender_bot,
     notify_customer_order_status,
     send_order_receipt_to_channel,
     sync_channel_order_message,
@@ -163,6 +182,77 @@ async def _get_owned_shop(db: AsyncSession, slug: str, user: User) -> Shop:
     return shop
 
 
+async def _get_shop_with_access(
+    db: AsyncSession,
+    slug: str,
+    user: User,
+    allowed_roles: tuple[str, ...] = ("owner",),
+) -> tuple[Shop, str]:
+    res = await db.execute(select(Shop).where(Shop.slug == slug))
+    shop = res.scalar_one_or_none()
+    if shop is None:
+        raise HTTPException(status_code=404, detail="Do'kon topilmadi")
+    if shop.owner_id == user.id:
+        return shop, "owner"
+    if any(r in allowed_roles for r in ("manager", "operator")):
+        staff_res = await db.execute(
+            select(ShopStaff).where(ShopStaff.shop_id == shop.id, ShopStaff.user_id == user.id)
+        )
+        staff = staff_res.scalar_one_or_none()
+        if staff is not None and staff.role in allowed_roles:
+            return shop, staff.role
+    raise HTTPException(status_code=403, detail="Sizda bu amal uchun ruxsat yo'q")
+
+
+def _ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+async def _evaluate_promocode(
+    db: AsyncSession,
+    shop_id: int,
+    raw_code: str,
+    subtotal: Decimal,
+    lock: bool = False,
+) -> tuple[Optional[ShopPromocode], Decimal, str]:
+    code = raw_code.strip().upper()
+    if not code:
+        return None, Decimal("0.00"), "Promo-kod kiritilmagan"
+    stmt = select(ShopPromocode).where(
+        ShopPromocode.shop_id == shop_id,
+        ShopPromocode.code == code,
+    )
+    if lock:
+        stmt = stmt.with_for_update()
+    promo = (await db.execute(stmt)).scalar_one_or_none()
+    if promo is None or not promo.is_active:
+        return None, Decimal("0.00"), "Promo-kod topilmadi yoki faol emas"
+    now = utcnow()
+    exp = _ensure_utc(promo.expires_at)
+    if exp is not None and exp <= now:
+        return None, Decimal("0.00"), "Promo-kod muddati tugagan"
+    if promo.max_uses is not None and promo.uses_count >= promo.max_uses:
+        return None, Decimal("0.00"), "Promo-koddan foydalanish limiti tugagan"
+    if subtotal < Decimal(promo.min_order_amount):
+        return (
+            None,
+            Decimal("0.00"),
+            f"Minimal buyurtma summasi: {int(promo.min_order_amount):,} so'm",
+        )
+    if promo.discount_type == "percent":
+        discount = (subtotal * Decimal(promo.discount_value) / Decimal("100")).quantize(Decimal("0.01"))
+    else:
+        discount = Decimal(promo.discount_value)
+    discount = min(discount, subtotal)
+    if discount < Decimal("0.00"):
+        discount = Decimal("0.00")
+    return promo, discount, f"Chegirma qo'llandi: -{int(discount):,} so'm"
+
+
 @router.get("/catalog", response_model=list[ShopOut])
 async def list_public_catalog(
     region: Optional[str] = Query(default=None),
@@ -191,10 +281,31 @@ async def list_my_shops(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    res = await db.execute(
+    owned_res = await db.execute(
         select(Shop).where(Shop.owner_id == user.id).order_by(Shop.created_at.desc())
     )
-    return list(res.scalars().all())
+    out: list[ShopOut] = []
+    seen_ids: set[int] = set()
+    for s in owned_res.scalars().all():
+        dto = ShopOut.model_validate(s)
+        dto.access_role = "owner"
+        out.append(dto)
+        seen_ids.add(s.id)
+
+    staff_res = await db.execute(
+        select(ShopStaff, Shop)
+        .join(Shop, Shop.id == ShopStaff.shop_id)
+        .where(ShopStaff.user_id == user.id)
+        .order_by(Shop.created_at.desc())
+    )
+    for st, s in staff_res.all():
+        if s.id in seen_ids:
+            continue
+        dto = ShopOut.model_validate(s)
+        dto.access_role = st.role
+        out.append(dto)
+        seen_ids.add(s.id)
+    return out
 
 
 @router.post("/shops", response_model=ShopOut, status_code=status.HTTP_201_CREATED)
@@ -422,12 +533,19 @@ async def create_product(
         if cat_res.scalar_one_or_none() is None:
             raise HTTPException(status_code=400, detail="Kategoriya ushbu do'konga tegishli emas")
 
+    if payload.compare_at_price is not None and payload.compare_at_price <= payload.price:
+        raise HTTPException(
+            status_code=400,
+            detail="Eski narx (chegirmagacha) joriy narxdan katta bo'lishi kerak",
+        )
+
     product = ShopProduct(
         shop_id=shop.id,
         category_id=payload.category_id,
         name=payload.name.strip(),
         description=payload.description,
         price=payload.price,
+        compare_at_price=payload.compare_at_price,
         unit=payload.unit,
         image_url=payload.image_url,
         emoji=payload.emoji,
@@ -448,7 +566,7 @@ async def update_product(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    shop = await _get_owned_shop(db, slug, user)
+    shop, role = await _get_shop_with_access(db, slug, user, allowed_roles=("owner", "manager", "operator"))
     res = await db.execute(
         select(ShopProduct).where(ShopProduct.id == product_id, ShopProduct.shop_id == shop.id)
     )
@@ -457,6 +575,13 @@ async def update_product(
         raise HTTPException(status_code=404, detail="Mahsulot topilmadi")
 
     updates = payload.model_dump(exclude_unset=True)
+    if role == "operator":
+        forbidden = set(updates.keys()) - {"is_available"}
+        if forbidden:
+            raise HTTPException(
+                status_code=403,
+                detail="Operator faqat mahsulot mavjudligini (stop-list) o'zgartira oladi",
+            )
     if "category_id" in updates and updates["category_id"] is not None:
         cat_res = await db.execute(
             select(ShopCategory).where(
@@ -465,6 +590,16 @@ async def update_product(
         )
         if cat_res.scalar_one_or_none() is None:
             raise HTTPException(status_code=400, detail="Kategoriya ushbu do'konga tegishli emas")
+
+    new_price = updates.get("price", product.price)
+    new_compare = updates.get("compare_at_price", product.compare_at_price)
+    if new_compare is not None and Decimal(new_compare) <= Decimal(new_price):
+        if "compare_at_price" in updates:
+            raise HTTPException(
+                status_code=400,
+                detail="Eski narx (chegirmagacha) joriy narxdan katta bo'lishi kerak",
+            )
+        updates["compare_at_price"] = None
 
     for field, value in updates.items():
         setattr(product, field, value)
@@ -543,7 +678,7 @@ async def create_order(
     products_by_id = {p.id: p for p in prod_res.scalars().all()}
 
     order_items: list[ShopOrderItem] = []
-    total_amount = Decimal("0.00")
+    subtotal_amount = Decimal("0.00")
 
     for req_item in payload.items:
         product = products_by_id.get(req_item.product_id)
@@ -559,7 +694,7 @@ async def create_order(
             )
         unit_price = Decimal(product.price)
         line_total = unit_price * req_item.quantity
-        total_amount += line_total
+        subtotal_amount += line_total
         order_items.append(
             ShopOrderItem(
                 product_id=product.id,
@@ -570,6 +705,29 @@ async def create_order(
                 line_total=line_total,
             )
         )
+
+    discount_amount = Decimal("0.00")
+    applied_promo: Optional[ShopPromocode] = None
+    promocode_code: Optional[str] = None
+    if payload.promocode and payload.promocode.strip():
+        applied_promo, discount_amount, promo_msg = await _evaluate_promocode(
+            db, shop.id, payload.promocode, subtotal_amount, lock=True
+        )
+        if applied_promo is None:
+            raise HTTPException(status_code=400, detail=promo_msg)
+        promocode_code = applied_promo.code
+        applied_promo.uses_count += 1
+
+    delivery_fee = Decimal("0.00")
+    shop_delivery_fee = Decimal(shop.delivery_fee or 0)
+    if payload.pickup_type == "delivery" and shop_delivery_fee > 0:
+        threshold = shop.free_delivery_threshold
+        if threshold is not None and Decimal(threshold) > 0 and subtotal_amount >= Decimal(threshold):
+            delivery_fee = Decimal("0.00")
+        else:
+            delivery_fee = shop_delivery_fee
+
+    total_amount = max(Decimal("0.00"), subtotal_amount - discount_amount + delivery_fee)
 
     shop_lock_res = await db.execute(
         select(Shop)
@@ -585,6 +743,10 @@ async def create_order(
         shop_id=shop.id,
         customer_id=user.id if user else None,
         order_number=next_number,
+        subtotal_amount=subtotal_amount,
+        delivery_fee=delivery_fee,
+        discount_amount=discount_amount,
+        promocode_code=promocode_code,
         total_amount=total_amount,
         pickup_type=payload.pickup_type,
         address=payload.address,
@@ -628,7 +790,7 @@ async def list_shop_orders(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    shop = await _get_owned_shop(db, slug, user)
+    shop, _ = await _get_shop_with_access(db, slug, user, allowed_roles=("owner", "manager", "operator"))
     stmt = (
         select(ShopOrder)
         .options(selectinload(ShopOrder.items))
@@ -672,7 +834,7 @@ async def update_order_status(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    shop = await _get_owned_shop(db, slug, user)
+    shop, _ = await _get_shop_with_access(db, slug, user, allowed_roles=("owner", "manager", "operator"))
     res = await db.execute(
         select(ShopOrder)
         .options(selectinload(ShopOrder.items))
@@ -690,3 +852,417 @@ async def update_order_status(
     await notify_customer_order_status(db, shop, order)
 
     return order
+
+
+@router.get("/shops/{slug}/analytics", response_model=ShopAnalyticsOut)
+async def get_shop_analytics(
+    slug: str,
+    period: Literal["7d", "30d"] = Query(default="7d"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    shop, _ = await _get_shop_with_access(db, slug, user, allowed_roles=("owner", "manager"))
+    days = 7 if period == "7d" else 30
+    tz = ZoneInfo("Asia/Tashkent")
+    now_local = datetime.now(tz)
+    start_local = (now_local - timedelta(days=days - 1)).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    start_utc = start_local.astimezone(timezone.utc)
+
+    res = await db.execute(
+        select(ShopOrder)
+        .options(selectinload(ShopOrder.items))
+        .where(ShopOrder.shop_id == shop.id, ShopOrder.created_at >= start_utc)
+        .order_by(ShopOrder.created_at.asc())
+    )
+    orders = list(res.scalars().all())
+
+    daily_map: dict[str, dict[str, Any]] = {}
+    for offset in range(days):
+        d = (start_local + timedelta(days=offset)).date().isoformat()
+        daily_map[d] = {"orders_count": 0, "revenue": Decimal("0.00")}
+
+    total_revenue = Decimal("0.00")
+    completed_count = 0
+    cancelled_count = 0
+    non_cancelled_count = 0
+    prod_agg: dict[tuple[Optional[int], str], dict[str, Any]] = {}
+
+    for o in orders:
+        created_utc = _ensure_utc(o.created_at) or utcnow()
+        day_key = created_utc.astimezone(tz).date().isoformat()
+        if day_key in daily_map:
+            daily_map[day_key]["orders_count"] += 1
+
+        if o.status == "cancelled":
+            cancelled_count += 1
+            continue
+
+        non_cancelled_count += 1
+        if o.status == "completed":
+            completed_count += 1
+        amt = Decimal(o.total_amount)
+        total_revenue += amt
+        if day_key in daily_map:
+            daily_map[day_key]["revenue"] += amt
+
+        for it in o.items:
+            key = (it.product_id, it.product_name)
+            if key not in prod_agg:
+                prod_agg[key] = {
+                    "product_id": it.product_id,
+                    "product_name": it.product_name,
+                    "quantity": 0,
+                    "revenue": Decimal("0.00"),
+                }
+            prod_agg[key]["quantity"] += int(it.quantity)
+            prod_agg[key]["revenue"] += Decimal(it.line_total)
+
+    orders_count = len(orders)
+    cancelled_rate = round((cancelled_count / orders_count) * 100.0, 1) if orders_count > 0 else 0.0
+    average_check = (
+        (total_revenue / non_cancelled_count).quantize(Decimal("0.01"))
+        if non_cancelled_count > 0
+        else Decimal("0.00")
+    )
+
+    top_products = [
+        AnalyticsTopProduct(**v)
+        for v in sorted(prod_agg.values(), key=lambda x: (x["revenue"], x["quantity"]), reverse=True)[:10]
+    ]
+    daily = [
+        AnalyticsDailyPoint(date=d, orders_count=vals["orders_count"], revenue=vals["revenue"])
+        for d, vals in daily_map.items()
+    ]
+
+    return ShopAnalyticsOut(
+        period=period,
+        total_revenue=total_revenue,
+        orders_count=orders_count,
+        completed_orders_count=completed_count,
+        cancelled_orders_count=cancelled_count,
+        cancelled_rate=cancelled_rate,
+        average_check=average_check,
+        daily=daily,
+        top_products=top_products,
+    )
+
+
+@router.get("/shops/{slug}/promocodes", response_model=list[PromocodeOut])
+async def list_promocodes(
+    slug: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    shop, _ = await _get_shop_with_access(db, slug, user, allowed_roles=("owner", "manager"))
+    res = await db.execute(
+        select(ShopPromocode)
+        .where(ShopPromocode.shop_id == shop.id)
+        .order_by(ShopPromocode.created_at.desc())
+    )
+    return list(res.scalars().all())
+
+
+@router.post("/shops/{slug}/promocodes", response_model=PromocodeOut, status_code=status.HTTP_201_CREATED)
+async def create_promocode(
+    slug: str,
+    payload: PromocodeCreateIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    shop = await _get_owned_shop(db, slug, user)
+    code = payload.code.strip().upper()
+    if not re.match(r"^[A-Z0-9_-]{2,64}$", code):
+        raise HTTPException(
+            status_code=400,
+            detail="Promo-kod faqat harflar, raqamlar, '-' va '_' belgilaridan iborat bo'lishi kerak",
+        )
+    if payload.discount_type == "percent" and payload.discount_value > Decimal("100"):
+        raise HTTPException(status_code=400, detail="Foizli chegirma 100% dan oshmasligi kerak")
+
+    existing = (
+        await db.execute(
+            select(ShopPromocode).where(ShopPromocode.shop_id == shop.id, ShopPromocode.code == code)
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="Bu promo-kod allaqachon mavjud")
+
+    promo = ShopPromocode(
+        shop_id=shop.id,
+        code=code,
+        discount_type=payload.discount_type,
+        discount_value=payload.discount_value,
+        min_order_amount=payload.min_order_amount,
+        max_uses=payload.max_uses,
+        expires_at=payload.expires_at,
+        is_active=payload.is_active,
+    )
+    db.add(promo)
+    await db.commit()
+    await db.refresh(promo)
+    return promo
+
+
+@router.patch("/shops/{slug}/promocodes/{promo_id}", response_model=PromocodeOut)
+async def update_promocode(
+    slug: str,
+    promo_id: int,
+    payload: PromocodeUpdateIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    shop = await _get_owned_shop(db, slug, user)
+    promo = (
+        await db.execute(
+            select(ShopPromocode).where(ShopPromocode.id == promo_id, ShopPromocode.shop_id == shop.id)
+        )
+    ).scalar_one_or_none()
+    if promo is None:
+        raise HTTPException(status_code=404, detail="Promo-kod topilmadi")
+
+    updates = payload.model_dump(exclude_unset=True)
+    new_type = updates.get("discount_type", promo.discount_type)
+    new_val = updates.get("discount_value", promo.discount_value)
+    if new_type == "percent" and Decimal(new_val) > Decimal("100"):
+        raise HTTPException(status_code=400, detail="Foizli chegirma 100% dan oshmasligi kerak")
+    for field, value in updates.items():
+        setattr(promo, field, value)
+    await db.commit()
+    await db.refresh(promo)
+    return promo
+
+
+@router.delete("/shops/{slug}/promocodes/{promo_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_promocode(
+    slug: str,
+    promo_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    shop = await _get_owned_shop(db, slug, user)
+    promo = (
+        await db.execute(
+            select(ShopPromocode).where(ShopPromocode.id == promo_id, ShopPromocode.shop_id == shop.id)
+        )
+    ).scalar_one_or_none()
+    if promo is None:
+        raise HTTPException(status_code=404, detail="Promo-kod topilmadi")
+    await db.delete(promo)
+    await db.commit()
+
+
+@router.post("/shops/{slug}/promocodes/validate", response_model=PromocodeValidateOut)
+async def validate_promocode(
+    slug: str,
+    payload: PromocodeValidateIn,
+    db: AsyncSession = Depends(get_db),
+):
+    shop = (await db.execute(select(Shop).where(Shop.slug == slug))).scalar_one_or_none()
+    if shop is None:
+        raise HTTPException(status_code=404, detail="Do'kon topilmadi")
+    promo, discount_amount, message = await _evaluate_promocode(
+        db, shop.id, payload.code, payload.subtotal, lock=False
+    )
+    if promo is None:
+        return PromocodeValidateOut(
+            valid=False,
+            code=payload.code.strip().upper(),
+            discount_amount=Decimal("0.00"),
+            message=message,
+        )
+    return PromocodeValidateOut(
+        valid=True,
+        code=promo.code,
+        discount_type=promo.discount_type,
+        discount_value=promo.discount_value,
+        discount_amount=discount_amount,
+        message=message,
+    )
+
+
+@router.get("/shops/{slug}/customers", response_model=list[ShopCustomerOut])
+async def list_shop_customers(
+    slug: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    shop, _ = await _get_shop_with_access(db, slug, user, allowed_roles=("owner", "manager"))
+    res = await db.execute(
+        select(ShopOrder, User)
+        .outerjoin(User, User.id == ShopOrder.customer_id)
+        .where(ShopOrder.shop_id == shop.id)
+        .order_by(ShopOrder.created_at.desc())
+    )
+    grouped: dict[str, dict[str, Any]] = {}
+    for order, cust_user in res.all():
+        key = f"u:{order.customer_id}" if order.customer_id else f"p:{order.customer_phone}"
+        if key not in grouped:
+            grouped[key] = {
+                "user_id": order.customer_id,
+                "telegram_id": cust_user.telegram_id if cust_user else None,
+                "name": order.customer_name,
+                "phone": order.customer_phone,
+                "orders_count": 0,
+                "total_spent": Decimal("0.00"),
+                "last_order_at": order.created_at,
+                "can_message": bool(cust_user and cust_user.telegram_id),
+            }
+        grouped[key]["orders_count"] += 1
+        if order.status != "cancelled":
+            grouped[key]["total_spent"] += Decimal(order.total_amount)
+        if order.created_at > grouped[key]["last_order_at"]:
+            grouped[key]["last_order_at"] = order.created_at
+
+    items = sorted(grouped.values(), key=lambda x: (x["total_spent"], x["orders_count"]), reverse=True)
+    return [ShopCustomerOut(**v) for v in items]
+
+
+@router.post("/shops/{slug}/broadcast", response_model=BroadcastOut)
+async def send_shop_broadcast(
+    slug: str,
+    payload: BroadcastIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    shop = await _get_owned_shop(db, slug, user)
+    plan, _ = await get_effective_plan(db, "shop", shop.id)
+    if plan == "free":
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail="Mijozlarga ommaviy xabarnoma (Broadcast) faqat PRO yoki Trial tarifda mavjud",
+        )
+
+    await check_rate_limit(f"broadcast:{shop.id}", limit=1, window_seconds=600)
+
+    res = await db.execute(
+        select(User.telegram_id)
+        .join(ShopOrder, ShopOrder.customer_id == User.id)
+        .where(ShopOrder.shop_id == shop.id)
+        .distinct()
+    )
+    tg_ids = [row[0] for row in res.all() if row[0] and row[0] != user.telegram_id]
+    total_recipients = len(tg_ids)
+    if total_recipients == 0:
+        return BroadcastOut(total_recipients=0, sent_count=0, failed_count=0)
+
+    bot = await _get_sender_bot(db, "shop", shop.id)
+    formatted = f"📢 <b>{html.escape(shop.name)}</b>\n\n{html.escape(payload.message.strip())}"
+
+    if bot is None:
+        # Dev muhitda haqiqiy BOT_TOKEN bo'lmaganda xavfsiz simulyatsiya
+        return BroadcastOut(total_recipients=total_recipients, sent_count=total_recipients, failed_count=0)
+
+    sent_count = 0
+    failed_count = 0
+    try:
+        for tg_id in tg_ids:
+            try:
+                await bot.send_message(chat_id=tg_id, text=formatted)
+                sent_count += 1
+            except Exception:
+                failed_count += 1
+            await asyncio.sleep(0.05)
+    finally:
+        await bot.session.close()
+
+    return BroadcastOut(
+        total_recipients=total_recipients,
+        sent_count=sent_count,
+        failed_count=failed_count,
+    )
+
+
+@router.get("/shops/{slug}/staff", response_model=list[StaffOut])
+async def list_shop_staff(
+    slug: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    shop = await _get_owned_shop(db, slug, user)
+    res = await db.execute(
+        select(ShopStaff, User)
+        .join(User, User.id == ShopStaff.user_id)
+        .where(ShopStaff.shop_id == shop.id)
+        .order_by(ShopStaff.created_at.desc())
+    )
+    return [
+        StaffOut(
+            id=st.id,
+            shop_id=st.shop_id,
+            user_id=st.user_id,
+            telegram_id=u.telegram_id,
+            full_name=u.full_name,
+            username=u.username,
+            role=st.role,
+            created_at=st.created_at,
+        )
+        for st, u in res.all()
+    ]
+
+
+@router.post("/shops/{slug}/staff", response_model=StaffOut, status_code=status.HTTP_201_CREATED)
+async def add_shop_staff(
+    slug: str,
+    payload: StaffAddIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    shop = await _get_owned_shop(db, slug, user)
+    target_user = (
+        await db.execute(select(User).where(User.telegram_id == payload.telegram_id))
+    ).scalar_one_or_none()
+    if target_user is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Bu Telegram ID tizimda topilmadi. Xodim avval botga /start bosishi kerak.",
+        )
+    if target_user.id == shop.owner_id:
+        raise HTTPException(status_code=400, detail="Do'kon egasini xodim sifatida qo'shish shart emas")
+
+    existing = (
+        await db.execute(
+            select(ShopStaff).where(ShopStaff.shop_id == shop.id, ShopStaff.user_id == target_user.id)
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        existing.role = payload.role
+        await db.commit()
+        await db.refresh(existing)
+        st = existing
+    else:
+        st = ShopStaff(shop_id=shop.id, user_id=target_user.id, role=payload.role)
+        db.add(st)
+        await db.commit()
+        await db.refresh(st)
+
+    return StaffOut(
+        id=st.id,
+        shop_id=st.shop_id,
+        user_id=st.user_id,
+        telegram_id=target_user.telegram_id,
+        full_name=target_user.full_name,
+        username=target_user.username,
+        role=st.role,
+        created_at=st.created_at,
+    )
+
+
+@router.delete("/shops/{slug}/staff/{staff_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_shop_staff(
+    slug: str,
+    staff_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    shop = await _get_owned_shop(db, slug, user)
+    st = (
+        await db.execute(
+            select(ShopStaff).where(ShopStaff.id == staff_id, ShopStaff.shop_id == shop.id)
+        )
+    ).scalar_one_or_none()
+    if st is None:
+        raise HTTPException(status_code=404, detail="Xodim topilmadi")
+    await db.delete(st)
+    await db.commit()

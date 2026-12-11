@@ -19,6 +19,27 @@ import app.models  # noqa: F401
 logger = logging.getLogger(__name__)
 
 
+def _init_sentry() -> None:
+    if not settings.SENTRY_DSN:
+        return
+    try:
+        import sentry_sdk
+        from sentry_sdk.integrations.fastapi import FastApiIntegration
+
+        sentry_sdk.init(
+            dsn=settings.SENTRY_DSN,
+            environment=settings.ENV,
+            traces_sample_rate=settings.SENTRY_TRACES_SAMPLE_RATE,
+            integrations=[FastApiIntegration()],
+        )
+        logger.info("Sentry monitoring ishga tushdi (env=%s)", settings.ENV)
+    except Exception as exc:
+        logger.warning("Sentry ishga tushirishda xatolik: %s", exc)
+
+
+_init_sentry()
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Path(settings.LOCAL_MEDIA_DIR).mkdir(parents=True, exist_ok=True)

@@ -36,8 +36,12 @@ class Settings(BaseSettings):
     S3_ACCESS_KEY_ID: str = ""
     S3_SECRET_ACCESS_KEY: str = ""
     S3_PUBLIC_BASE_URL: str = ""
+    CLOUDFRONT_DOMAIN: str = ""
     LOCAL_MEDIA_DIR: str = "./media"
     MAX_IMAGE_KB: int = 150
+
+    SENTRY_DSN: str = ""
+    SENTRY_TRACES_SAMPLE_RATE: float = 0.1
 
     PRO_SHOP_MONTHLY_PRICE: int = 49000
     PRO_ERP_MONTHLY_PRICE: int = 99000

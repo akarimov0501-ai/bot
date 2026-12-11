@@ -148,6 +148,9 @@ export function normalizeThemeConfig(raw?: Partial<ThemeConfig> | null): ThemeCo
 export function normalizeShop(shop: Shop): Shop {
   return {
     ...shop,
+    delivery_fee: shop.delivery_fee != null ? Number(shop.delivery_fee) : 0,
+    free_delivery_threshold:
+      shop.free_delivery_threshold != null ? Number(shop.free_delivery_threshold) : null,
     theme_config: normalizeThemeConfig(shop.theme_config),
   };
 }

@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ApiError, fetchShopOrdersApi, mapApiOrderToUi, updateOrderStatusApi } from '@/api/client';
+import {
+  ApiError,
+  fetchShopAnalyticsApi,
+  fetchShopOrdersApi,
+  mapApiOrderToUi,
+  updateOrderStatusApi,
+  type ShopAnalyticsOut,
+} from '@/api/client';
 import { getActiveShopSlug, loadOrders, updateOrderStatus } from '@/data/shopStore';
 import { demoShop, formatPrice } from '@/data/mock';
 import { haptic } from '@/sdk/telegram';
@@ -75,6 +82,10 @@ export default function Orders() {
   const { slug } = useParams<{ slug?: string }>();
   const activeSlug = slug || getActiveShopSlug() || demoShop.slug;
   const [orders, setOrders] = useState<Order[]>(() => loadOrders(activeSlug));
+  const [viewMode, setViewMode] = useState<'orders' | 'analytics'>('orders');
+  const [analyticsPeriod, setAnalyticsPeriod] = useState<'7d' | '30d'>('7d');
+  const [analytics, setAnalytics] = useState<ShopAnalyticsOut | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [filter, setFilter] = useState<OrderStatus | 'all'>('all');
   const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState<number | null>(null);
@@ -107,6 +118,27 @@ export default function Orders() {
     }, 20000);
     return () => window.clearInterval(id);
   }, [activeSlug, reloadOrders]);
+
+  useEffect(() => {
+    if (viewMode !== 'analytics') return;
+    let active = true;
+    setAnalyticsLoading(true);
+    fetchShopAnalyticsApi(activeSlug, analyticsPeriod)
+      .then((res) => {
+        if (!active) return;
+        setAnalytics(res);
+      })
+      .catch((e) => {
+        if (!active) return;
+        if (e instanceof ApiError) setErrorMsg(e.message);
+      })
+      .finally(() => {
+        if (active) setAnalyticsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeSlug, viewMode, analyticsPeriod]);
 
   const newCount = useMemo(() => orders.filter((o) => o.status === 'new').length, [orders]);
   const totalRevenue = useMemo(
@@ -181,28 +213,83 @@ export default function Orders() {
           </div>
         </div>
 
-        <div className="no-scrollbar mx-auto flex max-w-4xl gap-2 overflow-x-auto px-4 pb-3 sm:px-6">
-          {filters.map((f) => {
-            const count =
-              f.key === 'all' ? orders.length : orders.filter((o) => o.status === f.key).length;
-            const active = filter === f.key;
-            return (
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-4 pb-2.5 sm:px-6">
+          <div className="inline-flex rounded-md border border-[#102542]/12 bg-white p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('orders')}
+              className={`rounded px-3 py-1.5 text-xs font-semibold transition ${
+                viewMode === 'orders'
+                  ? 'bg-[#102542] text-white'
+                  : 'text-[#465A73] hover:text-[#102542]'
+              }`}
+            >
+              Buyurtmalar ({orders.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('analytics')}
+              className={`rounded px-3 py-1.5 text-xs font-semibold transition ${
+                viewMode === 'analytics'
+                  ? 'bg-[#1A6B72] text-white'
+                  : 'text-[#465A73] hover:text-[#102542]'
+              }`}
+            >
+              Analitika
+            </button>
+          </div>
+          {viewMode === 'analytics' && (
+            <div className="inline-flex rounded-md border border-[#102542]/12 bg-white p-0.5">
               <button
-                key={f.key}
                 type="button"
-                onClick={() => setFilter(f.key)}
-                className={`shrink-0 rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
-                  active
-                    ? 'bg-[#1A6B72] text-white'
-                    : 'border border-[#102542]/12 bg-white text-[#465A73] hover:text-[#102542]'
+                onClick={() => setAnalyticsPeriod('7d')}
+                className={`rounded px-2.5 py-1 text-xs font-semibold transition ${
+                  analyticsPeriod === '7d'
+                    ? 'bg-[#102542] text-white'
+                    : 'text-[#465A73] hover:text-[#102542]'
                 }`}
               >
-                {f.label}
-                {count > 0 && <span className="ml-1.5 opacity-80 tabular-nums">{count}</span>}
+                7 kun
               </button>
-            );
-          })}
+              <button
+                type="button"
+                onClick={() => setAnalyticsPeriod('30d')}
+                className={`rounded px-2.5 py-1 text-xs font-semibold transition ${
+                  analyticsPeriod === '30d'
+                    ? 'bg-[#102542] text-white'
+                    : 'text-[#465A73] hover:text-[#102542]'
+                }`}
+              >
+                30 kun
+              </button>
+            </div>
+          )}
         </div>
+
+        {viewMode === 'orders' && (
+          <div className="no-scrollbar mx-auto flex max-w-4xl gap-2 overflow-x-auto px-4 pb-3 sm:px-6">
+            {filters.map((f) => {
+              const count =
+                f.key === 'all' ? orders.length : orders.filter((o) => o.status === f.key).length;
+              const active = filter === f.key;
+              return (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() => setFilter(f.key)}
+                  className={`shrink-0 rounded-md px-3.5 py-1.5 text-xs font-semibold transition ${
+                    active
+                      ? 'bg-[#1A6B72] text-white'
+                      : 'border border-[#102542]/12 bg-white text-[#465A73] hover:text-[#102542]'
+                  }`}
+                >
+                  {f.label}
+                  {count > 0 && <span className="ml-1.5 opacity-80 tabular-nums">{count}</span>}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </header>
 
       <main className="mx-auto max-w-4xl space-y-5 px-4 py-6 sm:px-6">
@@ -223,7 +310,128 @@ export default function Orders() {
           </div>
         )}
 
-        {orders.length > 0 && (
+        {viewMode === 'analytics' ? (
+          <div className="space-y-4">
+            {analyticsLoading && !analytics ? (
+              <div className="rounded-lg border border-platform-border bg-white p-8 text-center text-sm text-[#465A73]">
+                Analitika yuklanmoqda...
+              </div>
+            ) : analytics ? (
+              <>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div className="rounded-lg border border-[#102542]/12 bg-white p-3.5">
+                    <div className="text-[11px] font-medium text-[#465A73]">Jami tushum</div>
+                    <div className="mt-1 font-display text-base font-extrabold tabular-nums text-[#1A6B72]">
+                      {formatPrice(Number(analytics.total_revenue))}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[#102542]/12 bg-white p-3.5">
+                    <div className="text-[11px] font-medium text-[#465A73]">Buyurtmalar</div>
+                    <div className="mt-1 font-display text-base font-extrabold tabular-nums text-[#102542]">
+                      {analytics.orders_count} ta
+                    </div>
+                    <div className="text-[10px] text-[#465A73]">
+                      Yakunlandi: {analytics.completed_orders_count}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[#102542]/12 bg-white p-3.5">
+                    <div className="text-[11px] font-medium text-[#465A73]">O&apos;rtacha chek</div>
+                    <div className="mt-1 font-display text-base font-extrabold tabular-nums text-[#102542]">
+                      {formatPrice(Number(analytics.average_check))}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-[#102542]/12 bg-white p-3.5">
+                    <div className="text-[11px] font-medium text-[#465A73]">Bekor ulushi</div>
+                    <div className="mt-1 font-display text-base font-extrabold tabular-nums text-[#B85D3B]">
+                      {analytics.cancelled_rate}%
+                    </div>
+                    <div className="text-[10px] text-[#465A73]">
+                      {analytics.cancelled_orders_count} ta bekor
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-[#102542]/12 bg-white p-4">
+                  <div className="mb-3 flex items-center justify-between">
+                    <h2 className="font-display text-sm font-bold text-[#102542]">
+                      Kunlik tushum ({analytics.period === '7d' ? 'oxirgi 7 kun' : 'oxirgi 30 kun'})
+                    </h2>
+                  </div>
+                  {(() => {
+                    const maxRev = Math.max(
+                      1,
+                      ...analytics.daily.map((d) => Number(d.revenue)),
+                    );
+                    return (
+                      <div className="flex h-36 items-end gap-1.5 overflow-x-auto pb-1">
+                        {analytics.daily.map((d) => {
+                          const rev = Number(d.revenue);
+                          const pct = Math.max(rev > 0 ? 8 : 2, Math.round((rev / maxRev) * 100));
+                          return (
+                            <div
+                              key={d.date}
+                              className="flex min-w-[20px] flex-1 flex-col items-center justify-end gap-1"
+                              title={`${d.date}: ${formatPrice(rev)} (${d.orders_count} ta)`}
+                            >
+                              <div
+                                className="w-full rounded-t bg-[#1A6B72] transition-all"
+                                style={{ height: `${pct}%`, opacity: rev > 0 ? 1 : 0.2 }}
+                              />
+                              <span className="text-[9px] tabular-nums text-[#465A73]">
+                                {d.date.slice(8)}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+                </div>
+
+                <div className="rounded-lg border border-[#102542]/12 bg-white p-4">
+                  <h2 className="mb-3 font-display text-sm font-bold text-[#102542]">
+                    Top-10 mahsulotlar
+                  </h2>
+                  {analytics.top_products.length === 0 ? (
+                    <p className="text-xs text-[#465A73]">
+                      Ushbu davrda sotilgan mahsulotlar hali yo&apos;q.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#102542]/8">
+                      {analytics.top_products.map((tp, idx) => (
+                        <div
+                          key={`${tp.product_id ?? tp.product_name}-${idx}`}
+                          className="flex items-center justify-between gap-3 py-2 text-xs"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="grid h-6 w-6 shrink-0 place-items-center rounded bg-[#EEF2F5] font-bold tabular-nums text-[#102542]">
+                              {idx + 1}
+                            </span>
+                            <span className="truncate font-semibold text-[#102542]">
+                              {tp.product_name}
+                            </span>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <div className="font-bold tabular-nums text-[#1A6B72]">
+                              {formatPrice(Number(tp.revenue))}
+                            </div>
+                            <div className="text-[10px] text-[#465A73]">{tp.quantity} ta</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="rounded-lg border border-platform-border bg-white p-8 text-center text-sm text-[#465A73]">
+                Analitika ma&apos;lumotlari mavjud emas.
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
+            {orders.length > 0 && (
           <div className="grid gap-3 rounded-lg border border-platform-border bg-platform-surface-2 p-4 sm:grid-cols-12 sm:items-center">
             <div className="relative sm:col-span-6">
               <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-platform-muted" />
@@ -328,6 +536,24 @@ export default function Orders() {
                               </span>
                             </div>
                           ))}
+                          {(order.discount_amount ?? 0) > 0 && (
+                            <div className="flex items-center justify-between gap-2 text-[#1A6B72]">
+                              <span>
+                                Chegirma{order.promocode_code ? ` (${order.promocode_code})` : ''}
+                              </span>
+                              <span className="font-semibold tabular-nums">
+                                -{formatPrice(order.discount_amount ?? 0)}
+                              </span>
+                            </div>
+                          )}
+                          {(order.delivery_fee ?? 0) > 0 && (
+                            <div className="flex items-center justify-between gap-2 text-[#465A73]">
+                              <span>Yetkazib berish</span>
+                              <span className="font-semibold tabular-nums">
+                                +{formatPrice(order.delivery_fee ?? 0)}
+                              </span>
+                            </div>
+                          )}
                           <div className="flex items-center justify-between border-t border-[#102542]/12 pt-2 text-sm font-bold text-[#102542]">
                             <span>Jami</span>
                             <span className="tabular-nums text-[#1A6B72]">{formatPrice(order.total)}</span>
@@ -436,6 +662,8 @@ export default function Orders() {
               );
             })}
           </div>
+        )}
+          </>
         )}
       </main>
     </div>

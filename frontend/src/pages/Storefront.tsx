@@ -45,7 +45,11 @@ export default function Storefront() {
       .then((res) => {
         if (!active) return;
         const norm = normalizeShop(res.shop);
-        const prods = res.products.map((p) => ({ ...p, price: Number(p.price) }));
+        const prods = res.products.map((p) => ({
+          ...p,
+          price: Number(p.price),
+          compare_at_price: p.compare_at_price != null ? Number(p.compare_at_price) : null,
+        }));
         setShop(norm);
         setCategories(res.categories);
         setProducts(prods);
@@ -149,6 +153,7 @@ export default function Storefront() {
       </div>
       <CartButton />
       <CartSheet
+        shop={shop}
         onCheckout={() => {
           setOpen(false);
           setCheckoutOpen(true);

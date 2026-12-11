@@ -105,6 +105,20 @@ def format_order_receipt_html(
         lines.append("")
         lines.append(f"💬 Izoh: <i>{html.escape(order.note)}</i>")
     lines.append("")
+    subtotal = getattr(order, "subtotal_amount", None)
+    delivery_fee = getattr(order, "delivery_fee", None) or 0
+    discount_amount = getattr(order, "discount_amount", None) or 0
+    promocode_code = getattr(order, "promocode_code", None)
+    if subtotal and (delivery_fee > 0 or discount_amount > 0):
+        lines.append(f"🧾 Mahsulotlar: {int(subtotal):,} so'm")
+    if discount_amount and discount_amount > 0:
+        promo_label = f" ({html.escape(promocode_code)})" if promocode_code else ""
+        lines.append(f"🎟 Chegirma{promo_label}: <b>-{int(discount_amount):,} so'm</b>")
+    if order.pickup_type == "delivery":
+        if delivery_fee and delivery_fee > 0:
+            lines.append(f"🚚 Yetkazib berish: <b>{int(delivery_fee):,} so'm</b>")
+        elif getattr(shop, "delivery_fee", 0) and shop.delivery_fee > 0:
+            lines.append("🚚 Yetkazib berish: <b>Bepul</b>")
     lines.append(f"💳 <b>Jami summa: {int(order.total_amount):,} so'm</b>")
     return "\n".join(lines)
 

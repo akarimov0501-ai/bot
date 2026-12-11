@@ -24,6 +24,14 @@ import {
 } from '@/api/client';
 import { isLightHex, ThemeProvider } from '@/context/ThemeContext';
 import { StorefrontView } from '@/components/storefront/StorefrontView';
+import { MarketingPanel } from '@/components/constructor/MarketingPanel';
+import { ThemeTab } from '@/components/constructor/tabs/ThemeTab';
+import { BrandingTab } from '@/components/constructor/tabs/BrandingTab';
+import { TextsTab } from '@/components/constructor/tabs/TextsTab';
+import { SectionsTab } from '@/components/constructor/tabs/SectionsTab';
+import { ShopSettingsTab } from '@/components/constructor/tabs/ShopSettingsTab';
+import { ProductsTab } from '@/components/constructor/tabs/ProductsTab';
+import { PlanBotTab } from '@/components/constructor/tabs/PlanBotTab';
 import { SHOP_CATEGORY_TYPES, UZ_REGIONS } from '@/data/constants';
 import { defaultTheme, demoShop, formatPrice } from '@/data/mock';
 import {
@@ -117,7 +125,7 @@ const colorPresets = [
   '#FAFAFA',
 ];
 
-type TabKey = 'theme' | 'branding' | 'texts' | 'sections' | 'shop' | 'products' | 'bot';
+type TabKey = 'theme' | 'branding' | 'texts' | 'sections' | 'shop' | 'products' | 'marketing' | 'bot';
 
 const tabs: { key: TabKey; label: string }[] = [
   { key: 'theme', label: 'Mavzu' },
@@ -126,6 +134,7 @@ const tabs: { key: TabKey; label: string }[] = [
   { key: 'sections', label: 'Bloklar' },
   { key: 'shop', label: "Do'kon" },
   { key: 'products', label: 'Mahsulotlar' },
+  { key: 'marketing', label: 'Marketing' },
   { key: 'bot', label: 'Tarif & Bot' },
 ];
 
@@ -180,6 +189,7 @@ export default function Constructor() {
   const [editingProductId, setEditingProductId] = useState<number | null>(null);
   const [prodName, setProdName] = useState('');
   const [prodPrice, setProdPrice] = useState('');
+  const [prodComparePrice, setProdComparePrice] = useState('');
   const [prodUnit, setProdUnit] = useState('1 dona');
   const [prodDesc, setProdDesc] = useState('');
   const [prodImg, setProdImg] = useState('');
@@ -252,17 +262,26 @@ export default function Constructor() {
         setSavedSnapshot(JSON.stringify(norm));
         setActiveShopSlug(norm.slug);
         setCategories(res.categories);
-        setProducts(res.products.map((p) => ({ ...p, price: Number(p.price) })));
+        setProducts(
+          res.products.map((p) => ({
+            ...p,
+            price: Number(p.price),
+            compare_at_price: p.compare_at_price != null ? Number(p.compare_at_price) : null,
+          })),
+        );
         setProdCatId(res.categories[0]?.id ?? null);
         setEffectivePlan(res.effective_plan);
         setTrialEndsAt(res.trial_ends_at ?? null);
         setProEndsAt(res.pro_ends_at ?? null);
         setOnlineLoaded(true);
-        const owned = ownedList.some((s) => s.slug === norm.slug);
+        const owned = ownedList.some(
+          (s) => s.slug === norm.slug && (!s.access_role || s.access_role === 'owner'),
+        );
+        const canViewOrders = ownedList.some((s) => s.slug === norm.slug);
         setIsOwner(owned);
         setSaveError('');
         setConfirmDeleteShop(false);
-        if (owned) {
+        if (canViewOrders) {
           fetchShopOrdersApi(norm.slug)
             .then((ordersList) => {
               if (active) setNewOrdersCount(ordersList.filter((o) => o.status === 'new').length);
@@ -516,6 +535,11 @@ export default function Constructor() {
         payment_card_holder: preparedShop.payment_card_holder,
         work_hours_json: preparedShop.work_hours_json,
         min_prep_hours: preparedShop.min_prep_hours ?? 0,
+        delivery_fee: Number(preparedShop.delivery_fee ?? 0),
+        free_delivery_threshold:
+          preparedShop.free_delivery_threshold != null && Number(preparedShop.free_delivery_threshold) > 0
+            ? Number(preparedShop.free_delivery_threshold)
+            : null,
       });
       const normUpdated = normalizeShop(updated);
       setShop(normUpdated);
@@ -629,6 +653,7 @@ export default function Constructor() {
     setEditingProductId(null);
     setProdName('');
     setProdPrice('');
+    setProdComparePrice('');
     setProdUnit('1 dona');
     setProdDesc('');
     setProdImg('');
@@ -639,6 +664,7 @@ export default function Constructor() {
     setEditingProductId(p.id);
     setProdName(p.name);
     setProdPrice(String(p.price));
+    setProdComparePrice(p.compare_at_price != null ? String(p.compare_at_price) : '');
     setProdUnit(p.unit ?? '');
     setProdDesc(p.description ?? '');
     setProdImg(p.image_url ?? '');
@@ -648,12 +674,17 @@ export default function Constructor() {
   const handleSaveProduct = async () => {
     const cleanName = prodName.trim();
     const numericPrice = Number(prodPrice);
+    const numericCompare = prodComparePrice.trim() ? Number(prodComparePrice) : null;
     if (!cleanName) {
       setProdMsg('Mahsulot nomini kiriting');
       return;
     }
     if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
       setProdMsg("Mahsulot narxi 0 dan katta bo'lishi kerak");
+      return;
+    }
+    if (numericCompare !== null && (!Number.isFinite(numericCompare) || numericCompare <= numericPrice)) {
+      setProdMsg("Eski narx (chegirmagacha) joriy narxdan katta bo'lishi kerak");
       return;
     }
     if (prodSaving) return;
@@ -669,13 +700,21 @@ export default function Constructor() {
         name: cleanName,
         description: prodDesc.trim() || null,
         price: numericPrice,
+        compare_at_price: numericCompare,
         unit: prodUnit.trim() || null,
         image_url: prodImg || null,
       };
       try {
         const updated = await updateProductApi(shop.slug, editingProductId, payload);
         const nextProds = products.map((p) =>
-          p.id === editingProductId ? { ...updated, price: Number(updated.price) } : p,
+          p.id === editingProductId
+            ? {
+                ...updated,
+                price: Number(updated.price),
+                compare_at_price:
+                  updated.compare_at_price != null ? Number(updated.compare_at_price) : null,
+              }
+            : p,
         );
         setProducts(nextProds);
         saveLocalCatalog(shop.slug, categories, nextProds);
@@ -692,6 +731,7 @@ export default function Constructor() {
                   name: cleanName,
                   description: prodDesc.trim() || undefined,
                   price: numericPrice,
+                  compare_at_price: numericCompare,
                   unit: prodUnit.trim() || undefined,
                   image_url: prodImg || undefined,
                 }
@@ -713,11 +753,20 @@ export default function Constructor() {
         name: cleanName,
         description: prodDesc.trim() || undefined,
         price: numericPrice,
+        compare_at_price: numericCompare,
         unit: prodUnit.trim() || undefined,
         image_url: prodImg || undefined,
         is_available: true,
       });
-      const nextProds = [...products, { ...created, price: Number(created.price) }];
+      const nextProds = [
+        ...products,
+        {
+          ...created,
+          price: Number(created.price),
+          compare_at_price:
+            created.compare_at_price != null ? Number(created.compare_at_price) : null,
+        },
+      ];
       setProducts(nextProds);
       saveLocalCatalog(shop.slug, categories, nextProds);
       resetProductForm();
@@ -1175,1054 +1224,129 @@ export default function Constructor() {
 
           <div className="min-w-0 w-full space-y-5 rounded-2xl border border-white/10 bg-zinc-900/70 p-4 sm:p-5 lg:flex-1 lg:overflow-y-auto">
             {tab === 'theme' && (
-              <>
-                <Field label="Tayyor uslublar">
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                    {themePresets.map((p) => {
-                      const isActive =
-                        theme.theme.primary_color.toUpperCase() === p.primary_color.toUpperCase() &&
-                        theme.theme.background_color.toUpperCase() === p.background_color.toUpperCase();
-                      return (
-                        <button
-                          key={p.name}
-                          type="button"
-                          onClick={() =>
-                            patch.theme({
-                              mode: p.mode,
-                              primary_color: p.primary_color,
-                              background_color: p.background_color,
-                              card_color: p.card_color,
-                              text_color: p.text_color,
-                            })
-                          }
-                          className={`relative overflow-hidden rounded-xl border p-3 text-left transition ${
-                            isActive
-                              ? 'border-indigo-400 ring-2 ring-indigo-500/30'
-                              : 'border-white/10 hover:border-white/25'
-                          }`}
-                          style={{ background: p.background_color }}
-                        >
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-1.5">
-                              <span
-                                className="h-3.5 w-3.5 rounded-full ring-1 ring-black/20"
-                                style={{ background: p.primary_color }}
-                              />
-                              <span
-                                className="h-3.5 w-3.5 rounded-full ring-1 ring-black/20"
-                                style={{ background: p.card_color }}
-                              />
-                            </div>
-                            {isActive && (
-                              <span className="grid h-4 w-4 place-items-center rounded-full bg-indigo-500 text-[9px] text-white">
-                                <CheckIcon />
-                              </span>
-                            )}
-                          </div>
-                          <div
-                            className="mt-2 truncate text-xs font-bold"
-                            style={{ color: p.text_color }}
-                          >
-                            {p.name}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </Field>
-
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <SegmentedControl
-                    label="Rejim"
-                    value={theme.theme.mode}
-                    options={[
-                      { value: 'light', label: "Yorug'" },
-                      { value: 'dark', label: 'Tungi' },
-                      { value: 'auto', label: 'Avto' },
-                    ]}
-                    onChange={handleModeChange}
-                  />
-
-                  <SegmentedControl
-                    label="Mahsulotlar ko'rinishi"
-                    value={theme.theme.layout}
-                    options={[
-                      { value: 'grid_2', label: '2 ustun' },
-                      { value: 'list_1', label: "Ro'yxat" },
-                      { value: 'banner', label: 'Katta' },
-                    ]}
-                    onChange={(layout) => patch.theme({ layout })}
-                  />
-                </div>
-
-                <ColorField
-                  label="Asosiy urg'u rangi"
-                  value={theme.theme.primary_color}
-                  onChange={(primary_color) => patch.theme({ primary_color })}
-                  presets={colorPresets}
-                />
-
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <ColorField
-                    label="Fon"
-                    value={theme.theme.background_color}
-                    onChange={handleBackgroundColorChange}
-                  />
-                  <ColorField
-                    label="Karta foni"
-                    value={theme.theme.card_color}
-                    onChange={(card_color) => patch.theme({ card_color })}
-                  />
-                  <ColorField
-                    label="Matn"
-                    value={theme.theme.text_color}
-                    onChange={(text_color) => patch.theme({ text_color })}
-                  />
-                </div>
-
-                <SegmentedControl
-                  label="Burchak yumaloqligi"
-                  value={theme.theme.border_radius}
-                  options={[
-                    { value: 'none', label: "Yo'q" },
-                    { value: 'sm', label: 'Kichik' },
-                    { value: 'md', label: "O'rta" },
-                    { value: 'lg', label: 'Katta' },
-                    { value: 'xl', label: 'XL' },
-                  ]}
-                  onChange={(border_radius) => patch.theme({ border_radius })}
-                />
-              </>
+              <ThemeTab
+                theme={theme}
+                patchTheme={patch.theme}
+                onModeChange={handleModeChange}
+                onBackgroundColorChange={handleBackgroundColorChange}
+              />
             )}
 
             {tab === 'branding' && (
-              <>
-                <div className="grid gap-5 sm:grid-cols-2">
-                  <ImageUpload
-                    label="Logo"
-                    rounded
-                    value={theme.branding.logo_url ?? ''}
-                    onChange={(logo_url) => patch.branding({ logo_url: logo_url || undefined })}
-                    hint="Kvadrat rasm (512×512)"
-                  />
-                  <ImageUpload
-                    label="Hero banner"
-                    value={theme.branding.hero_banner_url ?? ''}
-                    onChange={(hero_banner_url) =>
-                      patch.branding({ hero_banner_url: hero_banner_url || undefined })
-                    }
-                    hint="Keng muqova (1200×620). Bo'sh bo'lsa gradient ko'rinadi"
-                  />
-                </div>
-
-                <div className="space-y-3 border-t border-white/10 pt-4">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                      Aksiya bannerlari ({theme.branding.promo_banners.length}/{MAX_PROMOS})
-                    </span>
-                    <button
-                      type="button"
-                      disabled={theme.branding.promo_banners.length >= MAX_PROMOS}
-                      onClick={addPromo}
-                      className="inline-flex items-center gap-1 rounded-xl bg-indigo-500 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-indigo-400 disabled:opacity-40"
-                    >
-                      <PlusIcon className="text-xs" /> Qo'shish
-                    </button>
-                  </div>
-                  {theme.branding.promo_banners.length === 0 && (
-                    <p className="text-xs text-zinc-500">Hozircha aksiya bannerlari yo'q.</p>
-                  )}
-                  {theme.branding.promo_banners.map((b, idx) => (
-                    <div
-                      key={b.id}
-                      className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/60 p-3.5"
-                    >
-                      <div className="flex items-start gap-3">
-                        <div className="flex-1 space-y-3">
-                          <TextField
-                            label="Sarlavha"
-                            value={b.title}
-                            onChange={(title) => patchPromo(b.id, { title })}
-                            placeholder="Masalan: 20% chegirma"
-                          />
-                          <Field label="Kategoriya havolasi">
-                            <select
-                              value={b.link_category_id ?? ''}
-                              onChange={(e) =>
-                                patchPromo(b.id, {
-                                  link_category_id: e.target.value ? Number(e.target.value) : undefined,
-                                })
-                              }
-                              className="w-full rounded-xl border border-white/10 bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-100 outline-none focus:border-indigo-400"
-                            >
-                              <option value="">— Havolasiz —</option>
-                              {categories.map((c) => (
-                                <option key={c.id} value={c.id}>
-                                  {c.emoji ? `${c.emoji} ` : ''}
-                                  {c.name}
-                                </option>
-                              ))}
-                            </select>
-                          </Field>
-                        </div>
-                        <div className="mt-6 flex flex-col gap-1">
-                          <button
-                            type="button"
-                            disabled={idx === 0}
-                            onClick={() => movePromo(idx, -1)}
-                            className="grid h-7 w-7 place-items-center rounded-lg border border-white/10 text-zinc-400 transition hover:text-white disabled:opacity-25"
-                            aria-label="Yuqoriga"
-                          >
-                            <ChevronUpIcon className="text-xs" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={idx === theme.branding.promo_banners.length - 1}
-                            onClick={() => movePromo(idx, 1)}
-                            className="grid h-7 w-7 place-items-center rounded-lg border border-white/10 text-zinc-400 transition hover:text-white disabled:opacity-25"
-                            aria-label="Pastga"
-                          >
-                            <ChevronDownIcon className="text-xs" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => removePromo(b.id)}
-                            className="grid h-7 w-7 place-items-center rounded-lg border border-white/10 text-zinc-400 transition hover:border-rose-500/50 hover:text-rose-400"
-                            aria-label="O'chirish"
-                          >
-                            <XIcon className="text-xs" />
-                          </button>
-                        </div>
-                      </div>
-                      <ImageUpload
-                        label="Banner rasmi (ixtiyoriy)"
-                        value={b.image_url ?? ''}
-                        onChange={(image_url) =>
-                          patchPromo(b.id, { image_url: image_url || undefined })
-                        }
-                      />
-                    </div>
-                  ))}
-                </div>
-              </>
+              <BrandingTab
+                theme={theme}
+                categories={categories}
+                patchBranding={patch.branding}
+                addPromo={addPromo}
+                patchPromo={patchPromo}
+                movePromo={movePromo}
+                removePromo={removePromo}
+              />
             )}
 
             {tab === 'texts' && (
-              <>
-                <TextField
-                  label="Hero sarlavha"
-                  value={theme.texts.hero_title ?? ''}
-                  onChange={(hero_title) => patch.texts({ hero_title })}
-                  placeholder={shop.name}
-                />
-                <TextAreaField
-                  label="Hero tagmatn"
-                  value={theme.texts.hero_subtitle ?? ''}
-                  onChange={(hero_subtitle) => patch.texts({ hero_subtitle })}
-                  placeholder="Masalan: Har kuni yangi pishiriqlar"
-                />
-                <TextAreaField
-                  label="E'lon matni"
-                  value={theme.texts.announcement ?? ''}
-                  onChange={(announcement) => patch.texts({ announcement })}
-                  placeholder="Bo'sh qoldirsangiz bo'lim ko'rinmaydi"
-                />
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <TextField
-                    label="Savatga tugma matni"
-                    value={theme.texts.add_to_cart_label ?? ''}
-                    onChange={(add_to_cart_label) => patch.texts({ add_to_cart_label })}
-                  />
-                  <TextField
-                    label="Buyurtma tugma matni"
-                    value={theme.texts.checkout_label ?? ''}
-                    onChange={(checkout_label) => patch.texts({ checkout_label })}
-                  />
-                </div>
-                <TextAreaField
-                  label="Do'kon haqida (Ma'lumotnoma)"
-                  value={theme.texts.about_text ?? ''}
-                  onChange={(about_text) => patch.texts({ about_text })}
-                  placeholder="Do'koningiz, kafolat va yetkazib berish haqida qisqacha yozing"
-                />
-                <TextField
-                  label="Footer manzili"
-                  value={theme.texts.footer_note ?? ''}
-                  onChange={(footer_note) => patch.texts({ footer_note })}
-                />
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <TextField
-                    label="Aloqa telefoni"
-                    value={theme.texts.contact_phone ?? ''}
-                    onChange={(contact_phone) => patch.texts({ contact_phone })}
-                    placeholder="+998 90 123-45-67"
-                  />
-                  <TextField
-                    label="Telegram"
-                    value={theme.texts.telegram_url ?? ''}
-                    onChange={(telegram_url) => patch.texts({ telegram_url })}
-                    placeholder="@username"
-                  />
-                  <TextField
-                    label="Instagram"
-                    value={theme.texts.instagram_url ?? ''}
-                    onChange={(instagram_url) => patch.texts({ instagram_url })}
-                    placeholder="@instagram"
-                  />
-                </div>
-              </>
+              <TextsTab shop={shop} theme={theme} patchTexts={patch.texts} />
             )}
 
             {tab === 'sections' && (
-              <>
-                <p className="text-xs leading-relaxed text-zinc-400">
-                  Vitrindagi bo'limlarni yoqib-o'chiring yoki joylashuv tartibini o'zgartiring.
-                </p>
-                <div className="space-y-2">
-                  {theme.sections_order.map((key, i) => {
-                    const isHidden = (theme.sections_hidden ?? []).includes(key);
-                    return (
-                      <div
-                        key={key}
-                        className={`flex items-center gap-3 rounded-xl border border-white/10 bg-zinc-950/60 px-3.5 py-2.5 transition ${
-                          isHidden ? 'opacity-50' : ''
-                        }`}
-                      >
-                        <span className="grid h-6 w-6 place-items-center rounded-lg bg-white/5 font-mono text-xs font-bold text-zinc-400">
-                          {i + 1}
-                        </span>
-                        <span className="flex-1 text-sm font-semibold">{sectionLabels[key]}</span>
-                        <div className="flex gap-1">
-                          <button
-                            type="button"
-                            onClick={() => toggleSection(key)}
-                            className={`grid h-8 w-8 place-items-center rounded-lg border border-white/10 transition ${
-                              isHidden
-                                ? 'text-zinc-500 hover:text-zinc-300'
-                                : 'text-emerald-400 hover:bg-emerald-500/10'
-                            }`}
-                            aria-label={isHidden ? 'Yoqish' : "O'chirish"}
-                            title={isHidden ? 'Yoqish' : "O'chirish"}
-                          >
-                            {isHidden ? <EyeOffIcon className="text-sm" /> : <EyeIcon className="text-sm" />}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => moveSection(i, -1)}
-                            disabled={i === 0}
-                            className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 text-zinc-300 transition hover:bg-white/5 disabled:opacity-25"
-                            aria-label="Yuqoriga"
-                          >
-                            <ChevronUpIcon className="text-sm" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => moveSection(i, 1)}
-                            disabled={i === theme.sections_order.length - 1}
-                            className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 text-zinc-300 transition hover:bg-white/5 disabled:opacity-25"
-                            aria-label="Pastga"
-                          >
-                            <ChevronDownIcon className="text-sm" />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
+              <SectionsTab
+                theme={theme}
+                toggleSection={toggleSection}
+                moveSection={moveSection}
+              />
             )}
 
             {tab === 'shop' && (
-              <>
-                <div className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/40 p-4">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    Asosiy ma'lumotlar
-                  </p>
-                  <TextField
-                    label="Do'kon nomi"
-                    value={shop.name}
-                    onChange={(name) => patch.shop({ name })}
-                    placeholder="Masalan: Madina Tortlari"
-                  />
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="Viloyat">
-                      <select
-                        value={shop.region}
-                        onChange={(e) => patch.shop({ region: e.target.value })}
-                        className="w-full rounded-xl border border-white/10 bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-100 outline-none focus:border-indigo-400"
-                      >
-                        {!REGION_OPTIONS.includes(shop.region) && (
-                          <option value={shop.region}>{shop.region}</option>
-                        )}
-                        {REGION_OPTIONS.map((r) => (
-                          <option key={r} value={r}>
-                            {r}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                    <TextField
-                      label="Shahar / Tuman"
-                      value={shop.district}
-                      onChange={(district) => patch.shop({ district })}
-                      placeholder="Masalan: Farg'ona shahri"
-                    />
-                  </div>
-                  <Field label="Soha">
-                    <select
-                      value={shop.category_type}
-                      onChange={(e) => patch.shop({ category_type: e.target.value })}
-                      className="w-full rounded-xl border border-white/10 bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-100 outline-none focus:border-indigo-400"
-                    >
-                      {!CATEGORY_TYPE_OPTIONS.includes(shop.category_type) && (
-                        <option value={shop.category_type}>{shop.category_type}</option>
-                      )}
-                      {CATEGORY_TYPE_OPTIONS.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                </div>
-
-                <Toggle
-                  label="Naqd pul"
-                  checked={shop.payment_cash_enabled}
-                  onChange={(nextCash) => {
-                    if (!nextCash && !shop.payment_card_enabled) {
-                      setSaveError("Kamida bitta to'lov usuli yoqilgan bo'lishi kerak");
-                      return;
-                    }
-                    setSaveError('');
-                    patch.shop({ payment_cash_enabled: nextCash });
-                  }}
-                  hint="Buyurtmani qabul qilganda naqd to'lash"
-                />
-                <Toggle
-                  label="Kartaga o'tkazma"
-                  checked={Boolean(shop.payment_card_enabled)}
-                  onChange={(nextCard) => {
-                    if (!nextCard && !shop.payment_cash_enabled) {
-                      setSaveError("Kamida bitta to'lov usuli yoqilgan bo'lishi kerak");
-                      return;
-                    }
-                    setSaveError('');
-                    patch.shop({ payment_card_enabled: nextCard });
-                  }}
-                  hint="Mijoz karta raqamini ko'rib, o'zi o'tkazadi"
-                />
-                {shop.payment_card_enabled && (
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <TextField
-                      label="Karta raqami"
-                      value={shop.payment_card_number ?? ''}
-                      onChange={(payment_card_number) => patch.shop({ payment_card_number })}
-                      placeholder="8600 0000 0000 0000"
-                    />
-                    <TextField
-                      label="Karta egasi"
-                      value={shop.payment_card_holder ?? ''}
-                      onChange={(payment_card_holder) => patch.shop({ payment_card_holder })}
-                      placeholder="ISM FAMILIYA"
-                    />
-                  </div>
-                )}
-                <Field label="Eng kam tayyorlanish vaqti (soat)" hint="0 — tezkor buyurtma">
-                  <input
-                    type="number"
-                    min={0}
-                    max={720}
-                    value={shop.min_prep_hours ?? 0}
-                    onChange={(e) =>
-                      patch.shop({ min_prep_hours: Math.min(720, Math.max(0, Number(e.target.value) || 0)) })
-                    }
-                    className="w-full rounded-xl border border-white/10 bg-zinc-950/70 px-3.5 py-2.5 text-sm text-zinc-100 outline-none focus:border-indigo-400"
-                  />
-                </Field>
-
-                <div className="space-y-4 rounded-xl border border-white/10 bg-zinc-950/40 p-4">
-                  <Toggle
-                    label="Ish vaqtini vitrinda ko'rsatish"
-                    checked={Boolean(shop.work_hours_json?.enabled)}
-                    onChange={(enabled) =>
-                      patch.shop({
-                        work_hours_json: {
-                          enabled,
-                          open: shop.work_hours_json?.open ?? '09:00',
-                          close: shop.work_hours_json?.close ?? '20:00',
-                          days:
-                            shop.work_hours_json?.days && shop.work_hours_json.days.length > 0
-                              ? shop.work_hours_json.days
-                              : [1, 2, 3, 4, 5, 6, 7],
-                        },
-                      })
-                    }
-                    hint="Mijozlar Ochilish/Yopilish vaqtini ko'radi"
-                  />
-                  {shop.work_hours_json?.enabled && (
-                    <>
-                      <div className="grid grid-cols-2 gap-3">
-                        <Field label="Ochilish vaqti">
-                          <input
-                            type="time"
-                            value={shop.work_hours_json.open}
-                            onChange={(e) =>
-                              patch.shop({
-                                work_hours_json: { ...shop.work_hours_json!, open: e.target.value },
-                              })
-                            }
-                            className="w-full rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-indigo-400"
-                          />
-                        </Field>
-                        <Field label="Yopilish vaqti">
-                          <input
-                            type="time"
-                            value={shop.work_hours_json.close}
-                            onChange={(e) =>
-                              patch.shop({
-                                work_hours_json: { ...shop.work_hours_json!, close: e.target.value },
-                              })
-                            }
-                            className="w-full rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-indigo-400"
-                          />
-                        </Field>
-                      </div>
-                      <Field label="Ish kunlari">
-                        <div className="flex flex-wrap gap-1.5">
-                          {dayOptions.map((d) => {
-                            const active = shop.work_hours_json!.days.includes(d.value);
-                            return (
-                              <button
-                                key={d.value}
-                                type="button"
-                                onClick={() => toggleDay(d.value)}
-                                className={`h-9 w-11 rounded-xl text-xs font-bold transition ${
-                                  active
-                                    ? 'bg-indigo-500 text-white'
-                                    : 'border border-white/10 bg-zinc-900 text-zinc-400 hover:text-white'
-                                }`}
-                              >
-                                {d.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </Field>
-                    </>
-                  )}
-                </div>
-
-                {onlineLoaded && isOwner && (
-                  <div className="rounded-xl border border-rose-500/25 bg-rose-500/5 p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <p className="text-xs font-bold text-rose-300">Do'konni o'chirish</p>
-                        <p className="mt-0.5 text-[11px] text-zinc-400">
-                          Barcha mahsulotlar, kategoriyalar va buyurtmalar tarixi o'chiriladi.
-                        </p>
-                      </div>
-                      {!confirmDeleteShop ? (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteShop(true)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
-                        >
-                          <TrashIcon className="text-xs" /> O'chirish
-                        </button>
-                      ) : (
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteShop(false)}
-                            className="rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:text-white"
-                          >
-                            Bekor
-                          </button>
-                          <button
-                            type="button"
-                            disabled={deletingShop}
-                            onClick={handleDeleteShop}
-                            className="rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-500 disabled:opacity-50"
-                          >
-                            {deletingShop ? "O'chirilmoqda..." : "Ha, o'chirish"}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </>
+              <ShopSettingsTab
+                shop={shop}
+                patchShop={patch.shop}
+                toggleDay={toggleDay}
+                isOwner={isOwner}
+                onlineLoaded={onlineLoaded}
+                confirmDeleteShop={confirmDeleteShop}
+                deletingShop={deletingShop}
+                setConfirmDeleteShop={setConfirmDeleteShop}
+                setSaveError={setSaveError}
+                handleDeleteShop={handleDeleteShop}
+              />
             )}
 
             {tab === 'products' && (
-              <>
-                <div className="flex items-center justify-between rounded-xl border border-white/10 bg-zinc-950/60 px-3.5 py-2.5 text-xs">
-                  <span>
-                    Tarif: <strong className="uppercase text-indigo-400">{effectivePlan}</strong>
-                  </span>
-                  <span className="text-zinc-400 tabular-nums">
-                    Mahsulotlar: <strong className="text-white">{products.length}</strong>
-                    {effectivePlan === 'free' ? ' / 10 (bepul)' : ' (cheksiz)'}
-                  </span>
-                </div>
+              <ProductsTab
+                effectivePlan={effectivePlan}
+                categories={categories}
+                products={products}
+                catName={catName}
+                catEmoji={catEmoji}
+                catSaving={catSaving}
+                setCatName={setCatName}
+                setCatEmoji={setCatEmoji}
+                handleAddCategory={handleAddCategory}
+                handleDeleteCategory={handleDeleteCategory}
+                editingProductId={editingProductId}
+                prodName={prodName}
+                prodPrice={prodPrice}
+                prodComparePrice={prodComparePrice}
+                prodUnit={prodUnit}
+                prodDesc={prodDesc}
+                prodImg={prodImg}
+                prodCatId={prodCatId}
+                prodSaving={prodSaving}
+                prodMsg={prodMsg}
+                prodSearch={prodSearch}
+                prodFilterCat={prodFilterCat}
+                setProdName={setProdName}
+                setProdPrice={setProdPrice}
+                setProdComparePrice={setProdComparePrice}
+                setProdUnit={setProdUnit}
+                setProdDesc={setProdDesc}
+                setProdImg={setProdImg}
+                setProdCatId={setProdCatId}
+                setProdSearch={setProdSearch}
+                setProdFilterCat={setProdFilterCat}
+                resetProductForm={resetProductForm}
+                startEditProduct={startEditProduct}
+                handleSaveProduct={handleSaveProduct}
+                handleToggleProductAvail={handleToggleProductAvail}
+                handleDeleteProduct={handleDeleteProduct}
+                onGoToPlanTab={() => setTab('bot')}
+              />
+            )}
 
-                {prodMsg && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
-                    <span>{prodMsg}</span>
-                    {prodMsg.toLowerCase().includes('pro') && (
-                      <button
-                        type="button"
-                        onClick={() => setTab('bot')}
-                        className="rounded-lg bg-indigo-500 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-indigo-400"
-                      >
-                        PRO ga o'tish
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* Kategoriyalar boshqaruvi */}
-                <div className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/50 p-3.5">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    Kategoriyalar ({categories.length})
-                  </p>
-                  {categories.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {categories.map((c) => (
-                        <span
-                          key={c.id}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-zinc-900 px-3 py-1 text-xs font-semibold text-zinc-200"
-                        >
-                          <span>
-                            {c.emoji ? `${c.emoji} ` : ''}
-                            {c.name}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCategory(c.id)}
-                            className="text-zinc-400 transition hover:text-rose-400"
-                            aria-label={`${c.name} kategoriyasini o'chirish`}
-                          >
-                            <XIcon className="text-[11px]" />
-                          </button>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <div className="flex gap-2">
-                    <input
-                      value={catEmoji}
-                      onChange={(e) => setCatEmoji(e.target.value)}
-                      placeholder="🎂"
-                      maxLength={4}
-                      className="w-12 rounded-xl border border-white/10 bg-zinc-900 px-2 py-2 text-center text-xs text-white outline-none focus:border-indigo-400"
-                    />
-                    <input
-                      value={catName}
-                      onChange={(e) => setCatName(e.target.value)}
-                      placeholder="Yangi kategoriya nomi"
-                      className="flex-1 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
-                    />
-                    <button
-                      type="button"
-                      disabled={!catName.trim() || catSaving}
-                      onClick={handleAddCategory}
-                      className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-zinc-800 px-3 py-2 text-xs font-bold text-white transition hover:bg-zinc-700 disabled:opacity-40"
-                    >
-                      <PlusIcon className="text-xs" /> Qo'shish
-                    </button>
-                  </div>
-                </div>
-
-                {/* Mahsulot qo'shish / tahrirlash */}
-                <div className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/50 p-3.5">
-                  <div className="flex items-center justify-between">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                      {editingProductId !== null ? 'Mahsulotni tahrirlash' : "Yangi mahsulot qo'shish"}
-                    </p>
-                    {editingProductId !== null && (
-                      <button
-                        type="button"
-                        onClick={resetProductForm}
-                        className="text-xs font-semibold text-zinc-400 hover:text-white"
-                      >
-                        Bekor qilish
-                      </button>
-                    )}
-                  </div>
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    <input
-                      value={prodName}
-                      onChange={(e) => setProdName(e.target.value)}
-                      placeholder="Nomi (masalan, Medovik 1.5 kg)"
-                      className="rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
-                    />
-                    <input
-                      type="number"
-                      min={1}
-                      value={prodPrice}
-                      onChange={(e) => setProdPrice(e.target.value)}
-                      placeholder="Narxi (so'm)"
-                      className="rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
-                    />
-                    <input
-                      value={prodUnit}
-                      onChange={(e) => setProdUnit(e.target.value)}
-                      placeholder="Birlik (1 kg, 1 dona)"
-                      className="rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
-                    />
-                    <select
-                      value={prodCatId ?? ''}
-                      onChange={(e) =>
-                        setProdCatId(e.target.value ? Number(e.target.value) : null)
-                      }
-                      className="rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
-                    >
-                      <option value="">— Kategoriyasiz —</option>
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.emoji ? `${c.emoji} ` : ''}
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <textarea
-                    value={prodDesc}
-                    onChange={(e) => setProdDesc(e.target.value)}
-                    rows={2}
-                    placeholder="Qisqa tavsif (ixtiyoriy)"
-                    className="w-full resize-none rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
-                  />
-                  <ImageUpload
-                    label="Mahsulot rasmi (WebP ≤ 150 KB)"
-                    value={prodImg}
-                    onChange={setProdImg}
-                  />
-                  <button
-                    type="button"
-                    disabled={prodSaving}
-                    onClick={handleSaveProduct}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-400 disabled:opacity-50"
-                  >
-                    {editingProductId !== null ? (
-                      <>
-                        <CheckIcon className="text-xs" /> O'zgarishni saqlash
-                      </>
-                    ) : (
-                      <>
-                        <PlusIcon className="text-xs" /> Mahsulot qo'shish
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                <div className="space-y-2.5">
-                  {products.length > 0 && (
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                      <div className="relative flex-1">
-                        <SearchIcon className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-zinc-500" />
-                        <input
-                          type="search"
-                          value={prodSearch}
-                          onChange={(e) => setProdSearch(e.target.value)}
-                          placeholder="Mahsulotlardan qidirish..."
-                          className="w-full rounded-xl border border-white/10 bg-zinc-950/70 py-2 pl-8 pr-3 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-indigo-400"
-                        />
-                      </div>
-                      <select
-                        value={String(prodFilterCat)}
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          if (v === 'all' || v === 'none') setProdFilterCat(v);
-                          else setProdFilterCat(Number(v));
-                        }}
-                        className="rounded-xl border border-white/10 bg-zinc-950/70 px-3 py-2 text-xs text-zinc-200 outline-none focus:border-indigo-400"
-                      >
-                        <option value="all">Barcha kategoriyalar ({products.length})</option>
-                        <option value="none">Kategoriyasiz</option>
-                        {categories.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.emoji ? `${c.emoji} ` : ''}
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
-                  {filteredProducts.length === 0 && (
-                    <p className="rounded-xl border border-dashed border-white/10 py-6 text-center text-xs text-zinc-500">
-                      {products.length === 0
-                        ? "Hozircha mahsulot qo'shilmagan."
-                        : "Qidiruv bo'yicha mahsulot topilmadi."}
-                    </p>
-                  )}
-
-                  {filteredProducts.map((p) => {
-                    const cat = categories.find((c) => c.id === p.category_id);
-                    return (
-                      <div
-                        key={p.id}
-                        className={`flex items-center justify-between gap-2.5 rounded-xl border bg-zinc-950/60 px-3 py-2.5 ${
-                          editingProductId === p.id ? 'border-indigo-500' : 'border-white/10'
-                        }`}
-                      >
-                        <div className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-lg border border-white/10 bg-zinc-900">
-                          {p.image_url ? (
-                            <img src={p.image_url} alt={p.name} className="h-full w-full object-cover" />
-                          ) : (
-                            <span className="text-sm">{p.emoji || '🛍️'}</span>
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <p className="truncate text-xs font-bold text-white">{p.name}</p>
-                            {cat && (
-                              <span className="shrink-0 rounded-md bg-white/5 px-1.5 py-0.5 text-[10px] text-zinc-400">
-                                {cat.name}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-zinc-400 tabular-nums">
-                            {formatPrice(p.price)} {p.unit ? `· ${p.unit}` : ''}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => startEditProduct(p)}
-                          className="rounded-lg border border-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 transition hover:border-indigo-400 hover:text-white"
-                        >
-                          Tahrir
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleProductAvail(p)}
-                          className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                            p.is_available
-                              ? 'bg-emerald-500/15 text-emerald-300'
-                              : 'bg-rose-500/15 text-rose-300'
-                          }`}
-                        >
-                          {p.is_available ? 'Mavjud' : 'Tugadi'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteProduct(p.id)}
-                          className="grid h-7 w-7 place-items-center rounded-lg border border-white/10 text-zinc-400 hover:bg-rose-500/15 hover:text-rose-300"
-                          aria-label="O'chirish"
-                        >
-                          <XIcon className="text-xs" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </>
+            {tab === 'marketing' && (
+              <MarketingPanel
+                slug={shop.slug}
+                effectivePlan={effectivePlan}
+              />
             )}
 
             {tab === 'bot' && (
-              <>
-                <Toggle
-                  label="Umumiy Katalogda ko'rinish (Opt-in)"
-                  checked={shop.is_public}
-                  onChange={(is_public) => patch.shop({ is_public })}
-                  hint="Yoqilsa, do'kon Viloyat → Shahar → Soha bo'yicha katalogga chiqadi"
-                />
-
-                <div className="rounded-xl border border-white/10 bg-zinc-950/60 p-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                        Do'kon vitrinasi havolasi
-                      </p>
-                      <p className="mt-1 truncate font-mono text-xs text-zinc-200">
-                        /shop/{shop.slug}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-zinc-500">
-                        Telegram deep-link: <span className="font-mono">startapp=shop_{shop.slug}</span>
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleCopyShopLink}
-                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-200 hover:border-indigo-400"
-                    >
-                      {copiedLink ? <CheckIcon className="text-emerald-400" /> : <CopyIcon />}
-                      {copiedLink ? 'Nusxalandi' : 'Nusxalash'}
-                    </button>
-                  </div>
-                </div>
-
-                <TextField
-                  label="Buyurtmalar Telegram kanali (channel_id)"
-                  value={shop.channel_id ?? ''}
-                  onChange={(channel_id) => patch.shop({ channel_id })}
-                  placeholder="-1001234567890 yoki @kanal_username"
-                  hint="Yangi buyurtma cheklari shu kanalga inline tugmalar bilan boradi"
-                />
-
-                <div className="space-y-2.5 rounded-xl border border-white/10 bg-zinc-950/60 p-4">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-zinc-400">Hamyon balansi:</span>
-                    <strong className="text-emerald-400 tabular-nums">{formatPrice(walletBalance)}</strong>
-                  </div>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-zinc-400">Joriy tarif:</span>
-                    <strong className="uppercase text-indigo-400">{effectivePlan}</strong>
-                  </div>
-                  {effectivePlan === 'trial' && trialEndsAt && (
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-zinc-400">Trial tugash sanasi:</span>
-                      <span className="text-zinc-200 tabular-nums">
-                        {new Date(trialEndsAt).toLocaleDateString('uz-UZ')}
-                      </span>
-                    </div>
-                  )}
-                  {effectivePlan === 'pro' && proEndsAt && (
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-zinc-400">PRO tugash sanasi:</span>
-                      <span className="text-emerald-300 tabular-nums">
-                        {new Date(proEndsAt).toLocaleDateString('uz-UZ')}
-                      </span>
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    disabled={upgradingPlan}
-                    onClick={handleUpgradePro}
-                    className="w-full rounded-xl bg-indigo-500 py-2.5 text-xs font-bold text-white hover:bg-indigo-400 disabled:opacity-50"
-                  >
-                    {upgradingPlan
-                      ? 'Faollashtirilmoqda...'
-                      : effectivePlan === 'pro'
-                      ? "PRO tarifni 30 kunga uzaytirish (49 000 so'm)"
-                      : "PRO tarifni hamyondan faollashtirish (49 000 so'm/oy)"}
-                  </button>
-                </div>
-
-                <div className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/60 p-4">
-                  <p className="text-xs font-bold text-white">💳 Hisobni to'ldirish (Click / Payme)</p>
-                  <div className="grid grid-cols-2 gap-2">
-                    {(['click', 'payme'] as const).map((prov) => (
-                      <button
-                        key={prov}
-                        type="button"
-                        onClick={() => setTopupProvider(prov)}
-                        className={`rounded-lg border py-2 text-xs font-bold uppercase transition ${
-                          topupProvider === prov
-                            ? 'border-indigo-400 bg-indigo-500/20 text-white'
-                            : 'border-white/10 bg-zinc-900 text-zinc-400 hover:text-white'
-                        }`}
-                      >
-                        {prov}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[49000, 98000, 147000].map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setTopupAmount(String(preset))}
-                        className="rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:border-indigo-400"
-                      >
-                        {formatPrice(preset)}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex gap-2">
-                    <input
-                      type="number"
-                      min={1000}
-                      step={1000}
-                      value={topupAmount}
-                      onChange={(e) => setTopupAmount(e.target.value)}
-                      placeholder="49000"
-                      className="flex-1 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
-                    />
-                    <button
-                      type="button"
-                      disabled={topupLoading}
-                      onClick={handleCreateTopup}
-                      className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-50"
-                    >
-                      {topupLoading ? 'Yaratilmoqda...' : "To'ldirish"}
-                    </button>
-                  </div>
-                  {topupCheckoutUrl && (
-                    <a
-                      href={topupCheckoutUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="block rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-center text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
-                    >
-                      🔗 To'lov sahifasini ochish ({topupProvider.toUpperCase()})
-                    </a>
-                  )}
-                </div>
-
-                <div className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/60 p-4">
-                  <p className="text-xs font-bold text-white">Shaxsiy Sub-Bot ulash (PRO)</p>
-                  <p className="text-[11px] text-zinc-400">
-                    @BotFather dan olingan tokenni kiriting — tizim avtomatik webhook ulab, mijozlarga faqat sizning do'koningizni ochadi.
-                  </p>
-                  <div className="flex gap-2">
-                    <input
-                      type="password"
-                      value={botToken}
-                      onChange={(e) => setBotToken(e.target.value)}
-                      placeholder="123456789:AAH..."
-                      className="flex-1 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
-                    />
-                    <button
-                      type="button"
-                      disabled={!botToken.trim() || connectingBot}
-                      onClick={handleConnectBot}
-                      className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-50"
-                    >
-                      {connectingBot ? 'Ulanmoqda...' : 'Ulash'}
-                    </button>
-                  </div>
-                  {shopBots.length > 0 && (
-                    <div className="space-y-2 pt-1">
-                      {shopBots.map((b) => (
-                        <div
-                          key={b.id}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-[11px] text-emerald-200"
-                        >
-                          <div className="min-w-0 truncate">
-                            ✅ Ulangan bot:{' '}
-                            <a
-                              href={`https://t.me/${b.bot_username}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="font-bold underline hover:text-white"
-                            >
-                              @{b.bot_username}
-                            </a>{' '}
-                            <span className="text-emerald-300/70">(ID: {b.bot_id})</span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleDisconnectBot(b.id, b.bot_username)}
-                            className="shrink-0 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 py-1 text-[10px] font-bold text-rose-300 hover:bg-rose-500/20"
-                          >
-                            Uzish
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {botMsg && (
-                  <div className="rounded-xl border border-indigo-500/35 bg-indigo-500/10 px-3.5 py-2.5 text-xs text-indigo-200">
-                    {botMsg}
-                  </div>
-                )}
-              </>
+              <PlanBotTab
+                shop={shop}
+                patchShop={patch.shop}
+                copiedLink={copiedLink}
+                handleCopyShopLink={handleCopyShopLink}
+                effectivePlan={effectivePlan}
+                trialEndsAt={trialEndsAt}
+                proEndsAt={proEndsAt}
+                walletBalance={walletBalance}
+                upgradingPlan={upgradingPlan}
+                handleUpgradePro={handleUpgradePro}
+                topupProvider={topupProvider}
+                topupAmount={topupAmount}
+                topupLoading={topupLoading}
+                topupCheckoutUrl={topupCheckoutUrl}
+                setTopupProvider={setTopupProvider}
+                setTopupAmount={setTopupAmount}
+                handleCreateTopup={handleCreateTopup}
+                shopBots={shopBots}
+                botToken={botToken}
+                connectingBot={connectingBot}
+                botMsg={botMsg}
+                setBotToken={setBotToken}
+                handleConnectBot={handleConnectBot}
+                handleDisconnectBot={handleDisconnectBot}
+              />
             )}
           </div>
         </div>

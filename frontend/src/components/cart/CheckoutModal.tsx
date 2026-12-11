@@ -6,6 +6,8 @@ import {
   mapApiOrderToUi,
   saveContactApi,
   uploadMediaApi,
+  validatePromocodeApi,
+  type PromocodeValidateResult,
 } from '@/api/client';
 import { useTheme } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
@@ -80,6 +82,9 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [note, setNote] = useState('');
+  const [promoInput, setPromoInput] = useState('');
+  const [promoLoading, setPromoLoading] = useState(false);
+  const [promoResult, setPromoResult] = useState<PromocodeValidateResult | null>(null);
   const [receiptUrl, setReceiptUrl] = useState('');
   const [receiptUploading, setReceiptUploading] = useState(false);
   const [contactLoading, setContactLoading] = useState(false);
@@ -105,6 +110,8 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
       setPlacedOrder(null);
       setError('');
       setReceiptUrl('');
+      setPromoInput('');
+      setPromoResult(null);
       setSubmitting(false);
       setPaymentMethod(shop.payment_cash_enabled ? 'cash' : cardEnabled ? 'card' : 'cash');
       fetchMeApi()
@@ -196,6 +203,47 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
     }
   };
 
+  const shopDeliveryFee = Number(shop.delivery_fee ?? 0);
+  const freeThreshold = Number(shop.free_delivery_threshold ?? 0);
+  const computedDeliveryFee =
+    pickupType === 'delivery' && shopDeliveryFee > 0
+      ? freeThreshold > 0 && totalPrice >= freeThreshold
+        ? 0
+        : shopDeliveryFee
+      : 0;
+  const remainingForFree =
+    pickupType === 'delivery' && shopDeliveryFee > 0 && freeThreshold > 0
+      ? Math.max(0, freeThreshold - totalPrice)
+      : 0;
+  const discountAmount = promoResult?.valid ? Number(promoResult.discount_amount) : 0;
+  const finalTotal = Math.max(0, totalPrice - discountAmount + computedDeliveryFee);
+
+  const handleApplyPromo = async () => {
+    const code = promoInput.trim();
+    if (!code) return;
+    setPromoLoading(true);
+    setError('');
+    try {
+      const res = await validatePromocodeApi(shop.slug, code, totalPrice);
+      setPromoResult(res);
+      if (res.valid) {
+        setPromoInput(res.code);
+        haptic('success');
+      } else {
+        haptic('warning');
+      }
+    } catch (err) {
+      setPromoResult({
+        valid: false,
+        code: code.toUpperCase(),
+        discount_amount: 0,
+        message: err instanceof ApiError ? err.message : "Promo-kodni tekshirib bo'lmadi",
+      });
+    } finally {
+      setPromoLoading(false);
+    }
+  };
+
   const handleSubmit = async () => {
     if (submitting || items.length === 0) return;
     if (!phone.trim() || phone.replace(/\D/g, '').length < 7) {
@@ -235,6 +283,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
         customer_phone: phone.trim(),
         note: note.trim() || undefined,
         payment_receipt_url: paymentMethod === 'card' && receiptUrl ? receiptUrl : undefined,
+        promocode: promoResult?.valid ? promoResult.code : undefined,
       });
       const mapped = mapApiOrderToUi(apiOrder);
       saveOrder(mapped, shop.slug);
@@ -258,7 +307,11 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
       number: Math.floor(100 + Math.random() * 900),
       shop_id: shop.id,
       items,
-      total: totalPrice,
+      subtotal_amount: totalPrice,
+      delivery_fee: computedDeliveryFee,
+      discount_amount: discountAmount,
+      promocode_code: promoResult?.valid ? promoResult.code : undefined,
+      total: finalTotal,
       pickup_type: pickupType,
       address: pickupType === 'delivery' ? address.trim() || undefined : undefined,
       latitude: pickupType === 'delivery' ? coords?.lat : undefined,
@@ -320,6 +373,18 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                 Buyurtmangiz sotuvchiga yuborildi. Tez orada bog'lanishadi.
               </p>
               <div className="mt-5 w-full divide-y divide-[var(--shop-border)] rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] px-4 py-1 text-left text-sm">
+                {(placedOrder.discount_amount ?? 0) > 0 && (
+                  <Row
+                    label={`Chegirma${placedOrder.promocode_code ? ` (${placedOrder.promocode_code})` : ''}`}
+                    value={`-${formatPrice(placedOrder.discount_amount ?? 0)}`}
+                  />
+                )}
+                {(placedOrder.delivery_fee ?? 0) > 0 && (
+                  <Row
+                    label="Yetkazib berish"
+                    value={`+${formatPrice(placedOrder.delivery_fee ?? 0)}`}
+                  />
+                )}
                 <Row label="Jami summa" value={formatPrice(placedOrder.total)} highlight />
                 <Row
                   label="Qabul turi"
@@ -353,9 +418,32 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                     onClick={() => setPickupType('delivery')}
                     icon={<MapPinIcon />}
                     title="Yetkazib berish"
-                    subtitle="Uyingizga"
+                    subtitle={
+                      shopDeliveryFee > 0
+                        ? freeThreshold > 0 && totalPrice >= freeThreshold
+                          ? 'Bepul'
+                          : `+${formatPrice(shopDeliveryFee)}`
+                        : 'Uyingizga'
+                    }
                   />
                 </div>
+                {pickupType === 'delivery' && shopDeliveryFee > 0 && freeThreshold > 0 && (
+                  <p className="mt-2 rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] px-3 py-2 text-[11px] font-semibold text-[var(--shop-muted)]">
+                    {remainingForFree > 0 ? (
+                      <>
+                        🚚 Bepul yetkazib berish uchun yana{' '}
+                        <span className="font-extrabold text-[var(--shop-primary)]">
+                          {formatPrice(remainingForFree)}
+                        </span>{' '}
+                        qo&apos;shing
+                      </>
+                    ) : (
+                      <span className="text-[var(--shop-primary)]">
+                        🎉 Buyurtmangiz bepul yetkazib beriladi!
+                      </span>
+                    )}
+                  </p>
+                )}
               </Section>
 
               {pickupType === 'delivery' && (
@@ -546,6 +634,51 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                 </div>
               </Section>
 
+              <Section title="Promo-kod (ixtiyoriy)">
+                <div className="flex gap-2">
+                  <input
+                    className={`${inputClass} uppercase`}
+                    aria-label="Promo-kod"
+                    placeholder="Masalan: SALE10"
+                    value={promoInput}
+                    onChange={(e) => {
+                      setPromoInput(e.target.value.toUpperCase());
+                      if (promoResult) setPromoResult(null);
+                    }}
+                  />
+                  {promoResult?.valid ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPromoResult(null);
+                        setPromoInput('');
+                      }}
+                      className="min-h-[44px] shrink-0 rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] px-3.5 text-xs font-bold text-[var(--shop-muted)]"
+                    >
+                      Bekor
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleApplyPromo}
+                      disabled={promoLoading || !promoInput.trim()}
+                      className="min-h-[44px] shrink-0 rounded-[var(--shop-radius)] bg-[var(--shop-primary)] px-4 text-xs font-bold text-[var(--shop-on-primary)] disabled:opacity-50"
+                    >
+                      {promoLoading ? '...' : "Qo'llash"}
+                    </button>
+                  )}
+                </div>
+                {promoResult && (
+                  <p
+                    className={`mt-1.5 text-xs font-semibold ${
+                      promoResult.valid ? 'text-[var(--shop-primary)]' : 'text-[var(--shop-danger)]'
+                    }`}
+                  >
+                    {promoResult.message}
+                  </p>
+                )}
+              </Section>
+
               <Section title="Izoh (ixtiyoriy)">
                 <textarea
                   className={`${inputClass} min-h-[76px] resize-none`}
@@ -570,12 +703,32 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
 
         {step === 'form' && (
           <div className="border-t border-[var(--shop-border)] bg-[var(--shop-card)] px-5 py-4">
+            {(computedDeliveryFee > 0 || discountAmount > 0) && (
+              <div className="mb-2 space-y-1 border-b border-[var(--shop-border)] pb-2 text-xs">
+                <div className="flex items-center justify-between text-[var(--shop-muted)]">
+                  <span>Mahsulotlar</span>
+                  <span className="tabular-nums">{formatPrice(totalPrice)}</span>
+                </div>
+                {discountAmount > 0 && (
+                  <div className="flex items-center justify-between font-semibold text-[var(--shop-primary)]">
+                    <span>Chegirma ({promoResult?.code})</span>
+                    <span className="tabular-nums">-{formatPrice(discountAmount)}</span>
+                  </div>
+                )}
+                {computedDeliveryFee > 0 && (
+                  <div className="flex items-center justify-between text-[var(--shop-muted)]">
+                    <span>Yetkazib berish</span>
+                    <span className="tabular-nums">+{formatPrice(computedDeliveryFee)}</span>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="mb-3 flex items-center justify-between">
               <span className="text-xs font-medium text-[var(--shop-muted)]">
                 {items.length} ta mahsulot · Jami
               </span>
               <span className="text-lg font-extrabold tabular-nums text-[var(--shop-primary)]">
-                {formatPrice(totalPrice)}
+                {formatPrice(finalTotal)}
               </span>
             </div>
             <Button

@@ -124,6 +124,10 @@ export interface ApiOrderOut {
   shop_name?: string | null;
   shop_slug?: string | null;
   order_number: number;
+  subtotal_amount?: string | number;
+  delivery_fee?: string | number;
+  discount_amount?: string | number;
+  promocode_code?: string | null;
   total_amount: string | number;
   pickup_type: 'pickup' | 'delivery';
   address?: string;
@@ -165,6 +169,10 @@ export function mapApiOrderToUi(o: ApiOrderOut): Order {
       },
       quantity: it.quantity,
     })),
+    subtotal_amount: o.subtotal_amount != null ? Number(o.subtotal_amount) : undefined,
+    delivery_fee: o.delivery_fee != null ? Number(o.delivery_fee) : undefined,
+    discount_amount: o.discount_amount != null ? Number(o.discount_amount) : undefined,
+    promocode_code: o.promocode_code,
     total: Number(o.total_amount),
     pickup_type: o.pickup_type,
     address: o.address,
@@ -195,6 +203,7 @@ export function createOrderApi(
     customer_phone: string;
     note?: string;
     payment_receipt_url?: string;
+    promocode?: string;
   },
 ): Promise<ApiOrderOut> {
   return request<ApiOrderOut>(`/shops/${encodeURIComponent(slug)}/orders`, {
@@ -341,6 +350,7 @@ export function createProductApi(
     name: string;
     description?: string | null;
     price: number;
+    compare_at_price?: number | null;
     unit?: string | null;
     image_url?: string | null;
     emoji?: string | null;
@@ -368,4 +378,257 @@ export function deleteProductApi(slug: string, productId: number): Promise<void>
   return request<void>(`/shops/${encodeURIComponent(slug)}/products/${productId}`, {
     method: 'DELETE',
   });
+}
+
+/* ---------------- Stage 3: Analytics, Promocodes, Broadcast, Staff ---------------- */
+
+export interface AnalyticsDailyPoint {
+  date: string;
+  orders_count: number;
+  revenue: string | number;
+}
+
+export interface AnalyticsTopProduct {
+  product_id?: number | null;
+  product_name: string;
+  quantity: number;
+  revenue: string | number;
+}
+
+export interface ShopAnalyticsOut {
+  period: '7d' | '30d';
+  total_revenue: string | number;
+  orders_count: number;
+  completed_orders_count: number;
+  cancelled_orders_count: number;
+  cancelled_rate: number;
+  average_check: string | number;
+  daily: AnalyticsDailyPoint[];
+  top_products: AnalyticsTopProduct[];
+}
+
+export function fetchShopAnalyticsApi(
+  slug: string,
+  period: '7d' | '30d' = '7d',
+): Promise<ShopAnalyticsOut> {
+  return request<ShopAnalyticsOut>(
+    `/shops/${encodeURIComponent(slug)}/analytics?period=${period}`,
+  );
+}
+
+export interface PromocodeItem {
+  id: number;
+  shop_id: number;
+  code: string;
+  discount_type: 'percent' | 'fixed';
+  discount_value: string | number;
+  min_order_amount: string | number;
+  max_uses?: number | null;
+  uses_count: number;
+  expires_at?: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface PromocodeValidateResult {
+  valid: boolean;
+  code: string;
+  discount_type?: 'percent' | 'fixed' | null;
+  discount_value?: string | number | null;
+  discount_amount: string | number;
+  message: string;
+}
+
+export function fetchPromocodesApi(slug: string): Promise<PromocodeItem[]> {
+  return request<PromocodeItem[]>(`/shops/${encodeURIComponent(slug)}/promocodes`);
+}
+
+export function createPromocodeApi(
+  slug: string,
+  payload: {
+    code: string;
+    discount_type: 'percent' | 'fixed';
+    discount_value: number;
+    min_order_amount?: number;
+    max_uses?: number | null;
+    expires_at?: string | null;
+    is_active?: boolean;
+  },
+): Promise<PromocodeItem> {
+  return request<PromocodeItem>(`/shops/${encodeURIComponent(slug)}/promocodes`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updatePromocodeApi(
+  slug: string,
+  promoId: number,
+  payload: Partial<{
+    discount_type: 'percent' | 'fixed';
+    discount_value: number;
+    min_order_amount: number;
+    max_uses: number | null;
+    expires_at: string | null;
+    is_active: boolean;
+  }>,
+): Promise<PromocodeItem> {
+  return request<PromocodeItem>(`/shops/${encodeURIComponent(slug)}/promocodes/${promoId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deletePromocodeApi(slug: string, promoId: number): Promise<void> {
+  return request<void>(`/shops/${encodeURIComponent(slug)}/promocodes/${promoId}`, {
+    method: 'DELETE',
+  });
+}
+
+export function validatePromocodeApi(
+  slug: string,
+  code: string,
+  subtotal: number,
+): Promise<PromocodeValidateResult> {
+  return request<PromocodeValidateResult>(
+    `/shops/${encodeURIComponent(slug)}/promocodes/validate`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ code, subtotal }),
+    },
+  );
+}
+
+export interface ShopCustomerItem {
+  user_id?: number | null;
+  telegram_id?: number | null;
+  name: string;
+  phone: string;
+  orders_count: number;
+  total_spent: string | number;
+  last_order_at: string;
+  can_message: boolean;
+}
+
+export function fetchShopCustomersApi(slug: string): Promise<ShopCustomerItem[]> {
+  return request<ShopCustomerItem[]>(`/shops/${encodeURIComponent(slug)}/customers`);
+}
+
+export function sendShopBroadcastApi(
+  slug: string,
+  message: string,
+): Promise<{ total_recipients: number; sent_count: number; failed_count: number }> {
+  return request(`/shops/${encodeURIComponent(slug)}/broadcast`, {
+    method: 'POST',
+    body: JSON.stringify({ message }),
+  });
+}
+
+export interface ShopStaffItem {
+  id: number;
+  shop_id: number;
+  user_id: number;
+  telegram_id: number;
+  full_name: string;
+  username?: string | null;
+  role: 'manager' | 'operator';
+  created_at: string;
+}
+
+export function fetchShopStaffApi(slug: string): Promise<ShopStaffItem[]> {
+  return request<ShopStaffItem[]>(`/shops/${encodeURIComponent(slug)}/staff`);
+}
+
+export function addShopStaffApi(
+  slug: string,
+  telegram_id: number,
+  role: 'manager' | 'operator',
+): Promise<ShopStaffItem> {
+  return request<ShopStaffItem>(`/shops/${encodeURIComponent(slug)}/staff`, {
+    method: 'POST',
+    body: JSON.stringify({ telegram_id, role }),
+  });
+}
+
+export function removeShopStaffApi(slug: string, staffId: number): Promise<void> {
+  return request<void>(`/shops/${encodeURIComponent(slug)}/staff/${staffId}`, {
+    method: 'DELETE',
+  });
+}
+
+/* ---------------- Stage 4: Super-Admin Panel ---------------- */
+
+export interface AdminStatsOut {
+  total_users: number;
+  total_shops: number;
+  public_shops: number;
+  active_pro_shops: number;
+  active_trial_shops: number;
+  total_orders: number;
+  total_gmv: string | number;
+  active_custom_bots: number;
+}
+
+export interface AdminShopRow {
+  id: number;
+  slug: string;
+  name: string;
+  is_public: boolean;
+  region: string;
+  district: string;
+  category_type: string;
+  owner_id: number;
+  owner_telegram_id: number;
+  owner_name: string;
+  effective_plan: string;
+  products_count: number;
+  orders_count: number;
+  created_at: string;
+}
+
+export interface AdminAuditTx {
+  id: number;
+  user_id: number;
+  telegram_id: number;
+  user_name: string;
+  amount: string | number;
+  tx_type: string;
+  description: string;
+  reference_id?: string | null;
+  created_at: string;
+}
+
+export function fetchAdminStatsApi(): Promise<AdminStatsOut> {
+  return request<AdminStatsOut>('/admin/stats');
+}
+
+export function fetchAdminShopsApi(q?: string): Promise<AdminShopRow[]> {
+  const qs = q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : '';
+  return request<AdminShopRow[]>(`/admin/shops${qs}`);
+}
+
+export function adminSetShopVisibilityApi(
+  shopId: number,
+  is_public: boolean,
+  reason?: string,
+): Promise<AdminShopRow> {
+  return request<AdminShopRow>(`/admin/shops/${shopId}/visibility`, {
+    method: 'PATCH',
+    body: JSON.stringify({ is_public, reason }),
+  });
+}
+
+export function adminManualTopupApi(payload: {
+  telegram_id: number;
+  amount: number;
+  reason: string;
+}): Promise<AdminAuditTx> {
+  return request<AdminAuditTx>('/admin/wallet/topup', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchAdminAuditLogsApi(): Promise<AdminAuditTx[]> {
+  return request<AdminAuditTx[]>('/admin/audit-logs');
 }

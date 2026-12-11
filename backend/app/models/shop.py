@@ -12,6 +12,7 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -68,6 +69,12 @@ class Shop(Base):
 
     work_hours_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONBType, nullable=True)
     min_prep_hours: Mapped[int] = mapped_column(Integer, default=0)
+    delivery_fee: Mapped[Decimal] = mapped_column(
+        Numeric(15, 2), default=Decimal("0.00"), server_default="0"
+    )
+    free_delivery_threshold: Mapped[Optional[Decimal]] = mapped_column(
+        Numeric(15, 2), nullable=True
+    )
     last_order_number: Mapped[int] = mapped_column(Integer, default=100, server_default="100")
     theme_config: Mapped[dict[str, Any]] = mapped_column(JSONBType, default=default_theme_config)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -80,6 +87,12 @@ class Shop(Base):
     )
     orders: Mapped[list["ShopOrder"]] = relationship(
         back_populates="shop", cascade="all, delete-orphan", order_by="ShopOrder.created_at.desc()"
+    )
+    promocodes: Mapped[list["ShopPromocode"]] = relationship(
+        back_populates="shop", cascade="all, delete-orphan", order_by="ShopPromocode.created_at.desc()"
+    )
+    staff: Mapped[list["ShopStaff"]] = relationship(
+        back_populates="shop", cascade="all, delete-orphan", order_by="ShopStaff.created_at.desc()"
     )
 
 
@@ -107,6 +120,7 @@ class ShopProduct(Base):
     name: Mapped[str] = mapped_column(String(255))
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     price: Mapped[Decimal] = mapped_column(Numeric(15, 2))
+    compare_at_price: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2), nullable=True)
     unit: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     image_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     emoji: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
@@ -127,6 +141,16 @@ class ShopOrder(Base):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     order_number: Mapped[int] = mapped_column(Integer)
+    subtotal_amount: Mapped[Decimal] = mapped_column(
+        Numeric(15, 2), default=Decimal("0.00"), server_default="0"
+    )
+    delivery_fee: Mapped[Decimal] = mapped_column(
+        Numeric(15, 2), default=Decimal("0.00"), server_default="0"
+    )
+    discount_amount: Mapped[Decimal] = mapped_column(
+        Numeric(15, 2), default=Decimal("0.00"), server_default="0"
+    )
+    promocode_code: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     total_amount: Mapped[Decimal] = mapped_column(Numeric(15, 2))
     pickup_type: Mapped[str] = mapped_column(String(16))  # pickup | delivery
     address: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -168,3 +192,37 @@ class ShopOrderItem(Base):
     line_total: Mapped[Decimal] = mapped_column(Numeric(15, 2))
 
     order: Mapped["ShopOrder"] = relationship(back_populates="items")
+
+
+class ShopPromocode(Base):
+    __tablename__ = "shop_promocodes"
+    __table_args__ = (UniqueConstraint("shop_id", "code", name="uq_shop_promocodes_shop_code"),)
+
+    id: Mapped[int] = mapped_column(PKBigInt, primary_key=True, autoincrement=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    code: Mapped[str] = mapped_column(String(64), index=True)
+    discount_type: Mapped[str] = mapped_column(String(16))  # percent | fixed
+    discount_value: Mapped[Decimal] = mapped_column(Numeric(15, 2))
+    min_order_amount: Mapped[Decimal] = mapped_column(
+        Numeric(15, 2), default=Decimal("0.00"), server_default="0"
+    )
+    max_uses: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    uses_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    shop: Mapped["Shop"] = relationship(back_populates="promocodes")
+
+
+class ShopStaff(Base):
+    __tablename__ = "shop_staff"
+    __table_args__ = (UniqueConstraint("shop_id", "user_id", name="uq_shop_staff_shop_user"),)
+
+    id: Mapped[int] = mapped_column(PKBigInt, primary_key=True, autoincrement=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(32), default="operator")  # manager | operator
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    shop: Mapped["Shop"] = relationship(back_populates="staff")

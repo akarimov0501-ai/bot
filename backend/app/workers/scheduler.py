@@ -12,13 +12,14 @@ from aiogram.enums import ParseMode
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.redis import get_redis
 from app.db.base import utcnow
 from app.db.session import AsyncSessionLocal
 from app.models.core import CustomBot, Subscription, User, WalletTransaction
-from app.models.shop import Shop
+from app.models.shop import Shop, ShopOrder
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -304,6 +305,75 @@ async def enforce_custom_bot_grace_period() -> int:
     return paused
 
 
+async def send_daily_shop_reports() -> int:
+    """Har kuni 21:00 (Asia/Tashkent) da kun davomida buyurtma olgan faol do'kon egalariga hisobot yuboradi."""
+    now_local = datetime.now(TASHKENT_TZ)
+    day_start_local = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+    day_start_utc = day_start_local.astimezone(timezone.utc)
+    today_iso = now_local.date().isoformat()
+
+    sent_count = 0
+    notices: list[tuple[int, str]] = []
+
+    async with AsyncSessionLocal() as db:
+        orders_res = await db.execute(
+            select(ShopOrder)
+            .options(selectinload(ShopOrder.items))
+            .where(ShopOrder.created_at >= day_start_utc)
+        )
+        today_orders = list(orders_res.scalars().all())
+        if not today_orders:
+            return 0
+
+        orders_by_shop: dict[int, list[ShopOrder]] = {}
+        for o in today_orders:
+            orders_by_shop.setdefault(o.shop_id, []).append(o)
+
+        for shop_id, shop_orders in orders_by_shop.items():
+            dedup_key = f"daily_report:{shop_id}:{today_iso}"
+            if not await _mark_reminder_once(dedup_key, ttl_seconds=2 * 86400):
+                continue
+
+            shop = (await db.execute(select(Shop).where(Shop.id == shop_id))).scalar_one_or_none()
+            if shop is None:
+                continue
+            owner = (await db.execute(select(User).where(User.id == shop.owner_id))).scalar_one_or_none()
+            if owner is None:
+                continue
+
+            total_count = len(shop_orders)
+            cancelled_count = sum(1 for o in shop_orders if o.status == "cancelled")
+            completed_count = sum(1 for o in shop_orders if o.status == "completed")
+            active_orders = [o for o in shop_orders if o.status != "cancelled"]
+            revenue = sum((Decimal(o.total_amount) for o in active_orders), Decimal("0.00"))
+            avg_check = (revenue / len(active_orders)) if active_orders else Decimal("0.00")
+
+            prod_counts: dict[str, int] = {}
+            for o in active_orders:
+                for it in o.items:
+                    prod_counts[it.product_name] = prod_counts.get(it.product_name, 0) + int(it.quantity)
+            top_line = ""
+            if prod_counts:
+                top_name, top_qty = max(prod_counts.items(), key=lambda x: x[1])
+                top_line = f"\n🏆 Eng ko'p sotilgan: <b>{html.escape(top_name)}</b> ({top_qty} ta)"
+
+            text = (
+                f"📊 <b>Kunlik hisobot ({now_local.strftime('%d.%m.%Y')})</b> — {html.escape(shop.name)}\n\n"
+                f"📦 Buyurtmalar: <b>{total_count} ta</b> (yakunlandi: {completed_count}, bekor: {cancelled_count})\n"
+                f"💰 Kunlik tushum: <b>{int(revenue):,} so'm</b>\n"
+                f"🧾 O'rtacha chek: <b>{int(avg_check):,} so'm</b>"
+                f"{top_line}"
+            )
+            notices.append((owner.telegram_id, text))
+
+    for tg_id, text in notices:
+        await _send_tg_notice(tg_id, text)
+        sent_count += 1
+    if sent_count:
+        logger.info("%s ta do'kon egasiga 21:00 kunlik hisobot yuborildi", sent_count)
+    return sent_count
+
+
 async def run_subscription_maintenance() -> None:
     await check_expired_trials()
     await process_expired_pro_subscriptions()
@@ -314,8 +384,9 @@ async def run_subscription_maintenance() -> None:
 async def main() -> None:
     scheduler = AsyncIOScheduler(timezone=TASHKENT_TZ)
     scheduler.add_job(run_subscription_maintenance, CronTrigger(minute=15))
+    scheduler.add_job(send_daily_shop_reports, CronTrigger(hour=21, minute=0, timezone=TASHKENT_TZ))
     scheduler.start()
-    logger.info("Do'kon Worker ishga tushdi (Trial, PRO auto-renew, Eslatmalar, CustomBot grace period)")
+    logger.info("Do'kon Worker ishga tushdi (Trial, PRO auto-renew, Eslatmalar, CustomBot grace, 21:00 hisobot)")
     try:
         while True:
             await asyncio.sleep(3600)
