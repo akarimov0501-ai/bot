@@ -3,7 +3,7 @@ import { ApiError, uploadMediaApi } from '@/api/client';
 import { ImageIcon, XIcon } from '@/components/ui/icons';
 
 const inputClass =
-  'min-h-[44px] w-full rounded-xl border border-white/12 bg-zinc-950/75 px-3.5 py-2.5 text-base text-zinc-100 transition placeholder:text-zinc-400 focus:border-[#2AA3AD] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1A6B72]/35 sm:text-sm';
+  'min-h-[44px] min-w-0 w-full rounded-xl border border-white/12 bg-zinc-950/75 px-3.5 py-2.5 text-base text-zinc-100 transition placeholder:text-zinc-400 focus:border-[#2AA3AD] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1A6B72]/35 sm:text-sm';
 
 export function Field({
   label,
