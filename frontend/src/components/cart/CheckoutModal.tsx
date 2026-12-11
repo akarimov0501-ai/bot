@@ -337,7 +337,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                     <input
                       type="datetime-local"
                       style={{ colorScheme: isLight ? 'light' : 'dark' }}
-                      className={inputClass}
+                      className={`${inputClass} ${isLight ? 'light-picker' : 'dark-picker'}`}
                       value={deliveryTime}
                       onChange={(e) => setDeliveryTime(e.target.value)}
                     />
