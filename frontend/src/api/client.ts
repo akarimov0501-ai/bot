@@ -30,7 +30,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  const res = await fetch(`${API_BASE}${path}`, {
+    cache: 'no-store',
+    ...init,
+    headers,
+  });
   if (!res.ok) {
     let detail = `Xatolik (${res.status})`;
     try {

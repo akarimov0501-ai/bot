@@ -8,7 +8,13 @@ import { CartButton } from '@/components/cart/CartButton';
 import { CartSheet } from '@/components/cart/CartSheet';
 import { CheckoutModal } from '@/components/cart/CheckoutModal';
 import { demoCategories, demoProducts } from '@/data/mock';
-import { loadLocalCatalog, loadShop, normalizeShop } from '@/data/shopStore';
+import {
+  loadLocalCatalog,
+  loadShop,
+  normalizeShop,
+  saveLocalCatalog,
+  saveShopConfig,
+} from '@/data/shopStore';
 import { SearchIcon, StoreIcon } from '@/components/ui/icons';
 import { syncShopThemeColors } from '@/sdk/telegram';
 import type { Category, Product, Shop } from '@/types';
@@ -38,9 +44,13 @@ export default function Storefront() {
     fetchStorefront(slug)
       .then((res) => {
         if (!active) return;
-        setShop(normalizeShop(res.shop));
+        const norm = normalizeShop(res.shop);
+        const prods = res.products.map((p) => ({ ...p, price: Number(p.price) }));
+        setShop(norm);
         setCategories(res.categories);
-        setProducts(res.products.map((p) => ({ ...p, price: Number(p.price) })));
+        setProducts(prods);
+        saveShopConfig(norm);
+        saveLocalCatalog(slug, res.categories, prods);
         setLoaded(true);
       })
       .catch(() => {

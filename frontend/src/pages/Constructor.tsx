@@ -176,6 +176,7 @@ export default function Constructor() {
   const [myShops, setMyShops] = useState<Shop[]>([]);
   const [onlineLoaded, setOnlineLoaded] = useState(false);
   const [isOwner, setIsOwner] = useState(true);
+  const [authWarning, setAuthWarning] = useState('');
 
   const [categories, setCategories] = useState<Category[]>(initialCatalog.categories);
   const [products, setProducts] = useState<Product[]>(initialCatalog.products);
@@ -235,14 +236,22 @@ export default function Constructor() {
     async function loadData() {
       let ownedList: Shop[] = [];
       let apiReachable = false;
+      let authErrMsg = '';
 
       try {
         ownedList = await fetchMyShopsApi();
         apiReachable = true;
         if (active) setMyShops(ownedList.map(normalizeShop));
-      } catch {
-        /* offline yoki avtorizatsiya yo'q */
+      } catch (e) {
+        if (e instanceof ApiError) {
+          apiReachable = true;
+          if (e.status === 401) {
+            authErrMsg =
+              "Avtorizatsiya topilmadi: o'zgarishlar serverga saqlanishi uchun konstruktorni Telegram bot ichidan oching.";
+          }
+        }
       }
+      if (active) setAuthWarning(authErrMsg);
 
       const targetSlug =
         requestedSlug ||
@@ -479,6 +488,14 @@ export default function Constructor() {
 
   const handleSave = async () => {
     setSaveError('');
+    if (authWarning) {
+      setSaveError(authWarning);
+      return;
+    }
+    if (onlineLoaded && !isOwner) {
+      setSaveError("Siz bu do'konning egasi emassiz. O'z do'koningizni ochib tahrirlang.");
+      return;
+    }
     const validationErr = validateShopBeforeSave();
     if (validationErr) {
       setSaveError(validationErr);
@@ -499,9 +516,6 @@ export default function Constructor() {
     };
 
     setSaving(true);
-    saveShopConfig(preparedShop);
-    setActiveShopSlug(preparedShop.slug);
-
     try {
       await saveShopThemeApi(preparedShop.slug, normalizedTheme);
       const updated = await updateShopApi(preparedShop.slug, {
@@ -522,6 +536,7 @@ export default function Constructor() {
       setShop(normUpdated);
       setSavedSnapshot(JSON.stringify(normUpdated));
       saveShopConfig(normUpdated);
+      setActiveShopSlug(normUpdated.slug);
       setMyShops((prev) => prev.map((s) => (s.slug === normUpdated.slug ? normUpdated : s)));
       setSavedFlag('saved');
       setTimeout(() => setSavedFlag('idle'), 2200);
@@ -529,6 +544,8 @@ export default function Constructor() {
       if (err instanceof ApiError) {
         setSaveError(err.message);
       } else {
+        saveShopConfig(preparedShop);
+        setActiveShopSlug(preparedShop.slug);
         setShop(preparedShop);
         setSavedSnapshot(JSON.stringify(preparedShop));
         setSavedFlag('offline');
@@ -1046,7 +1063,13 @@ export default function Constructor() {
             </div>
           )}
 
-          {onlineLoaded && !isOwner && (
+          {authWarning && (
+            <div className="mb-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+              {authWarning}
+            </div>
+          )}
+
+          {onlineLoaded && !isOwner && !authWarning && (
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
               <span>
                 Siz hozir namuna do'konni ko'ryapsiz (egasi emassiz). O'z do'koningizni ochib tahrirlashingiz mumkin.

@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import logging
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, status
@@ -7,12 +8,15 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
 from app.api.v1.router import api_router
+from app.bot.setup_webhook import register_main_webhook
 from app.bot.webhook import router as webhook_router
 from app.core.config import settings
 from app.core.redis import get_redis
 from app.db.base import Base
 from app.db.session import AsyncSessionLocal, engine
 import app.models  # noqa: F401
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -22,6 +26,16 @@ async def lifespan(_: FastAPI):
     if settings.DATABASE_URL.startswith("sqlite"):
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+    if settings.ENV == "production":
+        try:
+            redis_client = await get_redis()
+            should_setup = True
+            if redis_client is not None:
+                should_setup = bool(await redis_client.set("webhook:auto_init", "1", nx=True, ex=60))
+            if should_setup:
+                await register_main_webhook()
+        except Exception as exc:
+            logger.warning("Startup webhook sozlashda xatolik: %s", exc)
     yield
     await engine.dispose()
 

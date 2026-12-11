@@ -286,7 +286,7 @@ async def _seller_dashboard_payload(
     bot_res = await db.execute(
         select(CustomBot).where(CustomBot.target_type == "shop", CustomBot.target_id == shop.id)
     )
-    linked_bot = bot_res.scalar_one_or_none()
+    linked_bot = bot_res.scalars().first()
 
     plan_label = {"trial": "Trial (PRO)", "pro": "PRO", "free": "Bepul (max 10)"}.get(plan, plan)
     vis_label = "Ochiq katalog" if shop.is_public else "Yopiq (faqat havola)"
@@ -1955,5 +1955,7 @@ async def feed_update(
     try:
         update = Update.model_validate(update_payload, context={"bot": bot})
         await dispatcher.feed_update(bot, update, custom_bot=custom_bot)
+    except Exception:
+        logger.exception("Telegram update qayta ishlashda kutilmagan xatolik")
     finally:
         await bot.session.close()
