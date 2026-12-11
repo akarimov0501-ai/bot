@@ -86,7 +86,7 @@ export function StorefrontView({
   return (
     <div
       style={cssVars}
-      className="relative min-h-full bg-[var(--shop-bg)] text-[var(--shop-text)] pb-28 transition-colors duration-200"
+      className="relative min-h-full w-full max-w-full overflow-x-clip bg-[var(--shop-bg)] text-[var(--shop-text)] pb-28 transition-colors duration-200"
     >
       {theme.sections_order
         .filter((section) => !(theme.sections_hidden ?? []).includes(section))
@@ -268,7 +268,7 @@ function HeroSection({
         </div>
       </div>
 
-      <div className="no-scrollbar mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[11px] font-medium">
+      <div className="no-scrollbar scroll-x-strip mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[11px] font-medium">
         <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--shop-border)] bg-[var(--shop-card)] px-2.5 py-1.5 text-[var(--shop-muted)]">
           <MapPinIcon className="text-[var(--shop-primary)]" />
           <span className="text-[var(--shop-text)]">{shop.district}</span>
@@ -327,8 +327,8 @@ function PromoSection({
       <div
         className={
           responsiveDesktop
-            ? 'no-scrollbar flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-px-4 px-4 pb-1 md:grid md:grid-cols-2 md:overflow-visible'
-            : 'no-scrollbar flex snap-x snap-mandatory gap-2.5 overflow-x-auto scroll-px-4 px-4 pb-1'
+            ? 'no-scrollbar scroll-x-strip flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-px-4 px-4 pb-1 md:grid md:grid-cols-2 md:overflow-visible'
+            : 'no-scrollbar scroll-x-strip flex snap-x snap-mandatory gap-2.5 overflow-x-auto scroll-px-4 px-4 pb-1'
         }
       >
         {banners.map((b) => (
@@ -419,7 +419,7 @@ function CategorySection({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Mahsulot qidirish..."
-              className="min-h-[40px] w-full rounded-full border border-[var(--shop-border)] bg-[var(--shop-card)] py-2 pl-10 pr-10 text-sm font-medium text-[var(--shop-text)] outline-none transition placeholder:text-xs placeholder:text-[var(--shop-muted)] focus:border-[var(--shop-primary)] focus:ring-2 focus:ring-[var(--shop-primary-soft)]"
+              className="min-h-[42px] w-full rounded-full border border-[var(--shop-border)] bg-[var(--shop-card)] py-2 pl-10 pr-10 text-base font-medium text-[var(--shop-text)] outline-none transition placeholder:text-xs placeholder:text-[var(--shop-muted)] focus:border-[var(--shop-primary)] focus:ring-2 focus:ring-[var(--shop-primary-soft)] sm:min-h-[40px] sm:text-sm"
             />
             {searchQuery && (
               <button
@@ -435,7 +435,7 @@ function CategorySection({
         </div>
       )}
 
-      <div className="no-scrollbar flex snap-x gap-2 overflow-x-auto scroll-px-4 px-4">
+      <div className="no-scrollbar scroll-x-strip flex snap-x gap-2 overflow-x-auto scroll-px-4 px-4">
         <button
           type="button"
           onClick={() => {
@@ -739,7 +739,7 @@ function ProductCard({
     return (
       <article
         onClick={() => onInspect?.(product)}
-        className={`group flex items-center gap-3.5 overflow-hidden rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] p-2.5 shadow-sm transition ${
+        className={`group flex min-w-0 items-center gap-3.5 overflow-hidden rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] p-2.5 shadow-sm transition ${
           interactive
             ? 'cursor-pointer hover:border-[color-mix(in_srgb,var(--shop-primary)_55%,transparent)] active:scale-[0.995]'
             : ''
@@ -793,7 +793,7 @@ function ProductCard({
     return (
       <article
         onClick={() => onInspect?.(product)}
-        className={`group flex flex-col overflow-hidden rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] shadow-sm transition ${
+        className={`group flex min-w-0 flex-col overflow-hidden rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] shadow-sm transition ${
           interactive
             ? 'cursor-pointer hover:border-[color-mix(in_srgb,var(--shop-primary)_55%,transparent)] active:scale-[0.995]'
             : ''
@@ -849,7 +849,7 @@ function ProductCard({
   return (
     <article
       onClick={() => onInspect?.(product)}
-      className={`group flex flex-col overflow-hidden rounded-[var(--shop-radius)] border transition ${
+      className={`group flex min-w-0 flex-col overflow-hidden rounded-[var(--shop-radius)] border transition ${
         inCart && !unavailable
           ? 'border-[color-mix(in_srgb,var(--shop-primary)_50%,transparent)] shadow-[0_8px_24px_-12px_var(--shop-primary-glow)]'
           : 'border-[var(--shop-border)] shadow-sm'

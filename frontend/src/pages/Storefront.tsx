@@ -125,7 +125,7 @@ export default function Storefront() {
   return (
     <ThemeProvider theme={shop.theme_config}>
       <div
-        className="relative min-h-[100dvh] sm:px-4 sm:py-6"
+        className="relative min-h-[100dvh] w-full max-w-full overflow-x-clip sm:px-4 sm:py-6"
         style={{
           background: `radial-gradient(ellipse 80% 50% at 50% 0%, color-mix(in srgb, ${shop.theme_config.theme.primary_color} 18%, transparent), transparent 65%), #06080E`,
         }}

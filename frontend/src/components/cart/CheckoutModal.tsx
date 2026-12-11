@@ -279,7 +279,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
   };
 
   const inputClass =
-    'w-full rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] px-3.5 py-2.5 text-sm outline-none placeholder:text-[var(--shop-muted)] focus:border-[var(--shop-primary)]';
+    'w-full min-w-0 rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] px-3.5 py-2.5 text-base sm:text-sm outline-none placeholder:text-[var(--shop-muted)] focus:border-[var(--shop-primary)]';
 
   return (
     <div className="fixed inset-0 z-[60] flex items-end justify-center">
