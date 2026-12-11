@@ -35,6 +35,7 @@ from app.models.core import CustomBot, User
 from app.models.shop import Shop, ShopCategory, ShopOrder, ShopOrderItem, ShopProduct, default_theme_config
 from app.services.custom_bot import disconnect_custom_bot_service, register_custom_bot_service
 from app.services.media import process_and_store_image
+from app.services.payments import build_checkout_url, create_payment_invoice
 from app.services.receipt import (
     STATUS_LABELS,
     build_order_keyboard,
@@ -411,6 +412,14 @@ async def _subbot_menu_payload(
         )
 
     rows: list[list[InlineKeyboardButton]] = []
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="💳 Hisobni to'ldirish (Click / Payme)",
+                callback_data=f"sb:topup:{shop.id}",
+            )
+        ]
+    )
     if plan == "free":
         rows.append(
             [
@@ -1547,6 +1556,94 @@ async def handle_sb_upgrade(callback: CallbackQuery) -> None:
         text, kb = await _subbot_menu_payload(db, user, shop)
     await _safe_edit(callback, f"✅ <b>PRO tarif 30 kunga yoqildi!</b>\n\n{text}", kb)
     await callback.answer("PRO yoqildi!")
+
+
+@router.callback_query(F.data.startswith("sb:topup:"))
+async def handle_sb_topup_menu(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    shop_id = int(callback.data.split(":", 2)[2])
+    base = settings.PRO_SHOP_MONTHLY_PRICE
+    amounts = [base, base * 2, base * 3]
+    rows = [
+        [
+            InlineKeyboardButton(
+                text=f"💵 {amt:,} so'm",
+                callback_data=f"sb:topup_amt:{shop_id}:{amt}",
+            )
+        ]
+        for amt in amounts
+    ]
+    rows.append([InlineKeyboardButton(text="⬅️ Orqaga", callback_data=f"sb:menu:{shop_id}")])
+    await _safe_edit(
+        callback,
+        "💳 <b>Hamyonni to'ldirish</b>\n\nTo'ldirish summasini tanlang:",
+        InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("sb:topup_amt:"))
+async def handle_sb_topup_amount(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    parts = callback.data.split(":")
+    shop_id, amount = int(parts[2]), int(parts[3])
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🔵 Click orqali",
+                    callback_data=f"sb:pay:{shop_id}:click:{amount}",
+                ),
+                InlineKeyboardButton(
+                    text="🟢 Payme orqali",
+                    callback_data=f"sb:pay:{shop_id}:payme:{amount}",
+                ),
+            ],
+            [InlineKeyboardButton(text="⬅️ Orqaga", callback_data=f"sb:topup:{shop_id}")],
+        ]
+    )
+    await _safe_edit(
+        callback,
+        f"💳 <b>Summa: {amount:,} so'm</b>\n\nTo'lov tizimini tanlang:",
+        kb,
+    )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("sb:pay:"))
+async def handle_sb_topup_pay(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    parts = callback.data.split(":")
+    shop_id, provider, amount = int(parts[2]), parts[3], int(parts[4])
+    if provider not in ("click", "payme"):
+        await callback.answer("Noto'g'ri to'lov tizimi", show_alert=True)
+        return
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        inv = await create_payment_invoice(db, user, provider, Decimal(amount))
+        checkout_url = build_checkout_url(inv)
+
+    rows: list[list[InlineKeyboardButton]] = []
+    if checkout_url:
+        rows.append([InlineKeyboardButton(text=f"💳 {provider.upper()} orqali to'lash", url=checkout_url)])
+        msg_text = (
+            f"🧾 <b>Hisob-faktura #{inv.id}</b>\n"
+            f"Summa: <b>{amount:,} so'm</b> ({provider.upper()})\n\n"
+            "Quyidagi tugmani bosib to'lovni amalga oshiring. To'lov tasdiqlangach balansingiz avtomatik yangilanadi."
+        )
+    else:
+        msg_text = (
+            f"🧾 <b>Hisob-faktura #{inv.id} yaratildi</b>\n"
+            f"Summa: <b>{amount:,} so'm</b> ({provider.upper()})\n\n"
+            "⚠️ Hozircha serverda ushbu to'lov shlyuzi kalitlari sozlanmagan. "
+            "Administrator bilan bog'laning yoki keyinroq urinib ko'ring."
+        )
+    rows.append([InlineKeyboardButton(text="⬅️ Tarif va Bot menyusi", callback_data=f"sb:menu:{shop_id}")])
+    await _safe_edit(callback, msg_text, InlineKeyboardMarkup(inline_keyboard=rows))
+    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("sb:connect:"))

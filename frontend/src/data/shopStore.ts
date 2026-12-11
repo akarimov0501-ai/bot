@@ -20,6 +20,7 @@ const ALL_SECTIONS: SectionKey[] = [
   'promos',
   'categories',
   'products',
+  'info',
   'footer',
 ];
 const VALID_MODES = new Set<ThemeMode>(['light', 'dark', 'auto']);
@@ -105,6 +106,7 @@ export function normalizeThemeConfig(raw?: Partial<ThemeConfig> | null): ThemeCo
       add_to_cart_label: rawTexts.add_to_cart_label ?? base.texts.add_to_cart_label,
       checkout_label: rawTexts.checkout_label ?? base.texts.checkout_label,
       footer_note: rawTexts.footer_note ?? base.texts.footer_note,
+      about_text: rawTexts.about_text ?? undefined,
       contact_phone: rawTexts.contact_phone ?? undefined,
       telegram_url: rawTexts.telegram_url ?? undefined,
       instagram_url: rawTexts.instagram_url ?? undefined,
@@ -120,7 +122,13 @@ export function normalizeThemeConfig(raw?: Partial<ThemeConfig> | null): ThemeCo
     }
   }
   for (const s of ALL_SECTIONS) {
-    if (!order.includes(s)) order.push(s);
+    if (!order.includes(s)) {
+      if (s === 'info' && order.includes('footer')) {
+        order.splice(order.indexOf('footer'), 0, s);
+      } else {
+        order.push(s);
+      }
+    }
   }
   base.sections_order = order;
 

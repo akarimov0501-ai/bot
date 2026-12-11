@@ -36,7 +36,7 @@ export const defaultTheme: ThemeConfig = {
     checkout_label: 'Buyurtma berish',
     footer_note: "Farg'ona sh., Al-Farg'oniy ko'chasi 12",
   },
-  sections_order: ['hero', 'announcement', 'promos', 'categories', 'products', 'footer'],
+  sections_order: ['hero', 'announcement', 'promos', 'categories', 'products', 'info', 'footer'],
 };
 
 export const demoShop: Shop = {

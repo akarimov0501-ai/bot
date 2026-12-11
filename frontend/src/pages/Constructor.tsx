@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ApiError,
   createCategoryApi,
+  createPaymentInvoiceApi,
   createProductApi,
   createShopApi,
   deleteCategoryApi,
@@ -78,6 +79,7 @@ const sectionLabels: Record<SectionKey, string> = {
   promos: 'Aksiyalar',
   categories: 'Kategoriyalar',
   products: 'Mahsulotlar',
+  info: "Ma'lumotnoma",
   footer: 'Footer',
 };
 
@@ -197,6 +199,11 @@ export default function Constructor() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [confirmDeleteShop, setConfirmDeleteShop] = useState(false);
   const [deletingShop, setDeletingShop] = useState(false);
+
+  const [topupProvider, setTopupProvider] = useState<'click' | 'payme'>('click');
+  const [topupAmount, setTopupAmount] = useState('49000');
+  const [topupLoading, setTopupLoading] = useState(false);
+  const [topupCheckoutUrl, setTopupCheckoutUrl] = useState<string | null>(null);
 
   const [newShopOpen, setNewShopOpen] = useState(() => searchParams.get('new') === '1');
   const [newShopName, setNewShopName] = useState('');
@@ -793,6 +800,36 @@ export default function Constructor() {
       setBotMsg(e instanceof Error ? e.message : 'Tarifni yangilashda xatolik');
     } finally {
       setUpgradingPlan(false);
+    }
+  };
+
+  const handleCreateTopup = async () => {
+    if (topupLoading) return;
+    const amt = Number(topupAmount.replace(/\s+/g, ''));
+    if (!Number.isFinite(amt) || amt < 1000) {
+      setBotMsg("Minimal to'ldirish summasi 1 000 so'm");
+      return;
+    }
+    setBotMsg('');
+    setTopupCheckoutUrl(null);
+    setTopupLoading(true);
+    try {
+      const inv = await createPaymentInvoiceApi({ provider: topupProvider, amount: amt });
+      if (inv.checkout_url) {
+        setTopupCheckoutUrl(inv.checkout_url);
+        window.open(inv.checkout_url, '_blank', 'noopener,noreferrer');
+        setBotMsg(
+          `🧾 Hisob-faktura #${inv.id} yaratildi (${inv.provider.toUpperCase()}). To'lov oynasida yakunlang.`,
+        );
+      } else {
+        setBotMsg(
+          `🧾 Hisob-faktura #${inv.id} yaratildi, lekin ${inv.provider.toUpperCase()} kalitlari serverda hali sozlanmagan.`,
+        );
+      }
+    } catch (e) {
+      setBotMsg(e instanceof Error ? e.message : "Hisob-faktura yaratishda xatolik");
+    } finally {
+      setTopupLoading(false);
     }
   };
 
@@ -1402,6 +1439,12 @@ export default function Constructor() {
                     onChange={(checkout_label) => patch.texts({ checkout_label })}
                   />
                 </div>
+                <TextAreaField
+                  label="Do'kon haqida (Ma'lumotnoma)"
+                  value={theme.texts.about_text ?? ''}
+                  onChange={(about_text) => patch.texts({ about_text })}
+                  placeholder="Do'koningiz, kafolat va yetkazib berish haqida qisqacha yozing"
+                />
                 <TextField
                   label="Footer manzili"
                   value={theme.texts.footer_note ?? ''}
@@ -2057,6 +2100,67 @@ export default function Constructor() {
                       ? "PRO tarifni 30 kunga uzaytirish (49 000 so'm)"
                       : "PRO tarifni hamyondan faollashtirish (49 000 so'm/oy)"}
                   </button>
+                </div>
+
+                <div className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/60 p-4">
+                  <p className="text-xs font-bold text-white">💳 Hisobni to'ldirish (Click / Payme)</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['click', 'payme'] as const).map((prov) => (
+                      <button
+                        key={prov}
+                        type="button"
+                        onClick={() => setTopupProvider(prov)}
+                        className={`rounded-lg border py-2 text-xs font-bold uppercase transition ${
+                          topupProvider === prov
+                            ? 'border-indigo-400 bg-indigo-500/20 text-white'
+                            : 'border-white/10 bg-zinc-900 text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {prov}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[49000, 98000, 147000].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setTopupAmount(String(preset))}
+                        className="rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:border-indigo-400"
+                      >
+                        {formatPrice(preset)}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="number"
+                      min={1000}
+                      step={1000}
+                      value={topupAmount}
+                      onChange={(e) => setTopupAmount(e.target.value)}
+                      placeholder="49000"
+                      className="flex-1 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
+                    />
+                    <button
+                      type="button"
+                      disabled={topupLoading}
+                      onClick={handleCreateTopup}
+                      className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-50"
+                    >
+                      {topupLoading ? 'Yaratilmoqda...' : "To'ldirish"}
+                    </button>
+                  </div>
+                  {topupCheckoutUrl && (
+                    <a
+                      href={topupCheckoutUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-center text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                    >
+                      🔗 To'lov sahifasini ochish ({topupProvider.toUpperCase()})
+                    </a>
+                  )}
                 </div>
 
                 <div className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/60 p-4">

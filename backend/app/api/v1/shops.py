@@ -1,7 +1,9 @@
 import re
 import uuid
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any, Optional
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import delete, func, or_, select, update
@@ -49,7 +51,7 @@ from app.services.subscription import (
 router = APIRouter(tags=["Modul A: Do'kon va Konstruktor"])
 
 
-_VALID_SECTIONS = ("hero", "announcement", "promos", "categories", "products", "footer")
+_VALID_SECTIONS = ("hero", "announcement", "promos", "categories", "products", "info", "footer")
 _VALID_MODES = {"light", "dark", "auto"}
 _VALID_LAYOUTS = {"grid_2", "list_1", "banner"}
 _VALID_RADII = {"none", "sm", "md", "lg", "xl"}
@@ -107,6 +109,7 @@ def _normalize_theme_config(raw: Optional[dict[str, Any]]) -> dict[str, Any]:
             "add_to_cart_label",
             "checkout_label",
             "footer_note",
+            "about_text",
             "contact_phone",
             "telegram_url",
             "instagram_url",
@@ -127,7 +130,10 @@ def _normalize_theme_config(raw: Optional[dict[str, Any]]) -> dict[str, Any]:
                 order.append(s)
         for s in _VALID_SECTIONS:
             if s not in order:
-                order.append(s)
+                if s == "info" and "footer" in order:
+                    order.insert(order.index("footer"), s)
+                else:
+                    order.append(s)
         base["sections_order"] = order
 
     raw_hidden = raw.get("sections_hidden")
@@ -509,6 +515,24 @@ async def create_order(
     ):
         raise HTTPException(status_code=400, detail="Yetkazib berish uchun manzil yoki lokatsiya kerak")
 
+    if shop.min_prep_hours and shop.min_prep_hours > 0 and payload.delivery_time:
+        raw_dt = payload.delivery_time.strip()
+        try:
+            tashkent_tz = ZoneInfo("Asia/Tashkent")
+            requested_dt = datetime.fromisoformat(raw_dt.replace("Z", "+00:00"))
+            if requested_dt.tzinfo is None:
+                requested_dt = requested_dt.replace(tzinfo=tashkent_tz)
+            else:
+                requested_dt = requested_dt.astimezone(tashkent_tz)
+            earliest_dt = datetime.now(tashkent_tz) + timedelta(hours=shop.min_prep_hours) - timedelta(minutes=2)
+            if requested_dt < earliest_dt:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Yetkazish/olib ketish vaqti kamida {shop.min_prep_hours} soat oldin bo'lishi kerak",
+                )
+        except ValueError:
+            pass
+
     product_ids = [item.product_id for item in payload.items]
     prod_res = await db.execute(
         select(ShopProduct).where(
@@ -624,12 +648,20 @@ async def list_my_orders(
 ):
     res = await db.execute(
         select(ShopOrder)
-        .options(selectinload(ShopOrder.items))
+        .options(selectinload(ShopOrder.items), selectinload(ShopOrder.shop))
         .where(ShopOrder.customer_id == user.id)
         .order_by(ShopOrder.created_at.desc())
         .limit(50)
     )
-    return list(res.scalars().all())
+    orders = list(res.scalars().all())
+    out: list[OrderOut] = []
+    for o in orders:
+        dto = OrderOut.model_validate(o)
+        if o.shop is not None:
+            dto.shop_name = o.shop.name
+            dto.shop_slug = o.shop.slug
+        out.append(dto)
+    return out
 
 
 @router.patch("/shops/{slug}/orders/{order_id}/status", response_model=OrderOut)

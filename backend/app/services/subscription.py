@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.base import utcnow
-from app.models.core import Subscription, User, WalletTransaction
+from app.models.core import CustomBot, Subscription, User, WalletTransaction
 from app.models.shop import ShopProduct
 
 
@@ -130,6 +130,17 @@ async def upgrade_subscription_from_wallet(
         start = base_dt if (base_dt and base_dt > now) else now
         sub.plan = "pro"
         sub.pro_ends_at = start + timedelta(days=30)
+
+    # Agar avval pauza qilingan shaxsiy sub-botlar bo'lsa, qayta faollashtiramiz
+    paused_bots_res = await db.execute(
+        select(CustomBot).where(
+            CustomBot.target_type == module,
+            CustomBot.target_id == target_id,
+            CustomBot.is_active.is_(False),
+        )
+    )
+    for cb in paused_bots_res.scalars().all():
+        cb.is_active = True
 
     await db.commit()
     await db.refresh(sub)

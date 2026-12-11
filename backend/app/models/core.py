@@ -40,6 +40,9 @@ class User(Base):
     subscriptions: Mapped[list["Subscription"]] = relationship(
         back_populates="owner", cascade="all, delete-orphan"
     )
+    payment_invoices: Mapped[list["PaymentInvoice"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class WalletTransaction(Base):
@@ -87,3 +90,20 @@ class Subscription(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     owner: Mapped["User"] = relationship(back_populates="subscriptions")
+
+
+class PaymentInvoice(Base):
+    __tablename__ = "payment_invoices"
+
+    id: Mapped[int] = mapped_column(PKBigInt, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(32), index=True)  # click | payme
+    amount: Mapped[Decimal] = mapped_column(Numeric(15, 2))
+    status: Mapped[str] = mapped_column(
+        String(32), default="pending", index=True
+    )  # pending | paid | cancelled | failed
+    external_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    paid_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    user: Mapped["User"] = relationship(back_populates="payment_invoices")

@@ -428,6 +428,7 @@ def test_shop_constructor_validation_and_category_cleanup():
                 "promos",
                 "categories",
                 "products",
+                "info",
                 "footer",
             ]
 
@@ -962,5 +963,347 @@ def test_order_status_callback_authorization():
         async with AsyncSessionLocal() as db:
             o = (await db.execute(select(ShopOrder).where(ShopOrder.id == order_id))).scalar_one()
             assert o.status == "completed"
+
+    anyio.run(scenario)
+
+
+def test_payments_click_and_payme_webhooks_idempotent(monkeypatch):
+    import base64
+    from app.models.core import PaymentInvoice, WalletTransaction
+    from app.services.payments import compute_click_complete_sign, compute_click_prepare_sign
+
+    async def scenario():
+        await _reset_db()
+        monkeypatch.setattr(settings, "CLICK_MERCHANT_ID", "12345")
+        monkeypatch.setattr(settings, "CLICK_SERVICE_ID", "67890")
+        monkeypatch.setattr(settings, "CLICK_SECRET_KEY", "test_click_secret")
+        monkeypatch.setattr(settings, "PAYME_MERCHANT_ID", "payme_m_1")
+        monkeypatch.setattr(settings, "PAYME_KEY", "test_payme_key")
+
+        transport = httpx.ASGITransport(app=app)
+        user_headers = {"Authorization": "tma dev:91001:PayUser"}
+
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            # 1. Click invoice yaratish
+            inv_resp = await client.post(
+                "/api/v1/payments/invoices",
+                headers=user_headers,
+                json={"provider": "click", "amount": 49000},
+            )
+            assert inv_resp.status_code == 201
+            inv = inv_resp.json()
+            assert inv["is_configured"] is True
+            assert "my.click.uz/services/pay" in inv["checkout_url"]
+            inv_id = str(inv["id"])
+
+            # Noto'g'ri sign -> error -1
+            bad_prep = await client.post(
+                "/api/v1/payments/click/prepare",
+                data={
+                    "click_trans_id": "9001",
+                    "service_id": "67890",
+                    "merchant_trans_id": inv_id,
+                    "amount": "49000",
+                    "action": "0",
+                    "sign_time": "2026-12-11 18:00:00",
+                    "sign_string": "bad_sign",
+                },
+            )
+            assert bad_prep.json()["error"] == -1
+
+            # To'g'ri prepare
+            prep_sign = compute_click_prepare_sign(
+                "9001", "67890", inv_id, "49000", "0", "2026-12-11 18:00:00"
+            )
+            ok_prep = await client.post(
+                "/api/v1/payments/click/prepare",
+                data={
+                    "click_trans_id": "9001",
+                    "service_id": "67890",
+                    "merchant_trans_id": inv_id,
+                    "amount": "49000",
+                    "action": "0",
+                    "sign_time": "2026-12-11 18:00:00",
+                    "sign_string": prep_sign,
+                },
+            )
+            assert ok_prep.json()["error"] == 0
+
+            # Complete ni 2 marta yuboramiz -> idempotent bo'lishi shart!
+            comp_sign = compute_click_complete_sign(
+                "9001", "67890", inv_id, inv_id, "49000", "1", "2026-12-11 18:01:00"
+            )
+            for _ in range(2):
+                comp = await client.post(
+                    "/api/v1/payments/click/complete",
+                    data={
+                        "click_trans_id": "9001",
+                        "service_id": "67890",
+                        "merchant_trans_id": inv_id,
+                        "merchant_prepare_id": inv_id,
+                        "amount": "49000",
+                        "action": "1",
+                        "error": "0",
+                        "sign_time": "2026-12-11 18:01:00",
+                        "sign_string": comp_sign,
+                    },
+                )
+                assert comp.json()["error"] == 0
+
+            wallet1 = (await client.get("/api/v1/wallet", headers=user_headers)).json()
+            assert float(wallet1["balance"]) == 49000.0
+            assert len(wallet1["transactions"]) == 1
+
+            # 2. Payme invoice yaratish va JSON-RPC webhook
+            p_inv = (
+                await client.post(
+                    "/api/v1/payments/invoices",
+                    headers=user_headers,
+                    json={"provider": "payme", "amount": 50000},
+                )
+            ).json()
+            assert "checkout.paycom.uz/" in p_inv["checkout_url"]
+            p_inv_id = p_inv["id"]
+
+            # Noto'g'ri Basic Auth -> -32504
+            bad_auth = await client.post(
+                "/api/v1/payments/payme",
+                headers={"Authorization": "Basic d3Jvbmc6d3Jvbmc="},
+                json={"id": 1, "method": "CheckPerformTransaction", "params": {}},
+            )
+            assert bad_auth.json()["error"]["code"] == -32504
+
+            payme_auth = "Basic " + base64.b64encode(b"Paycom:test_payme_key").decode("ascii")
+            chk = await client.post(
+                "/api/v1/payments/payme",
+                headers={"Authorization": payme_auth},
+                json={
+                    "id": 2,
+                    "method": "CheckPerformTransaction",
+                    "params": {"amount": 5000000, "account": {"invoice_id": p_inv_id}},
+                },
+            )
+            assert chk.json()["result"]["allow"] is True
+
+            crt = await client.post(
+                "/api/v1/payments/payme",
+                headers={"Authorization": payme_auth},
+                json={
+                    "id": 3,
+                    "method": "CreateTransaction",
+                    "params": {"id": "payme_tx_77", "amount": 5000000, "account": {"invoice_id": p_inv_id}},
+                },
+            )
+            assert crt.json()["result"]["state"] == 1
+
+            # PerformTransaction 2 marta -> idempotent!
+            for req_id in (4, 5):
+                perf = await client.post(
+                    "/api/v1/payments/payme",
+                    headers={"Authorization": payme_auth},
+                    json={"id": req_id, "method": "PerformTransaction", "params": {"id": "payme_tx_77"}},
+                )
+                assert perf.json()["result"]["state"] == 2
+
+            wallet2 = (await client.get("/api/v1/wallet", headers=user_headers)).json()
+            assert float(wallet2["balance"]) == 99000.0
+            assert len(wallet2["transactions"]) == 2
+
+    anyio.run(scenario)
+
+
+def test_subscription_worker_reminders_autorenew_and_grace_period():
+    from decimal import Decimal
+    from app.workers.scheduler import (
+        check_expiring_subscriptions,
+        enforce_custom_bot_grace_period,
+        process_expired_pro_subscriptions,
+        reset_memory_reminders,
+    )
+
+    async def scenario():
+        await _reset_db()
+        reset_memory_reminders()
+        transport = httpx.ASGITransport(app=app)
+        h_rich = {"Authorization": "tma dev:92001:RichOwner"}
+        h_poor = {"Authorization": "tma dev:92002:PoorOwner"}
+
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            sh_rich = (
+                await client.post(
+                    "/api/v1/shops",
+                    headers=h_rich,
+                    json={
+                        "name": "Rich Shop",
+                        "slug": "rich-shop",
+                        "is_public": True,
+                        "region": "Toshkent shahri",
+                        "district": "Yunusobod",
+                        "category_type": "Oziq-ovqat",
+                    },
+                )
+            ).json()
+            sh_poor = (
+                await client.post(
+                    "/api/v1/shops",
+                    headers=h_poor,
+                    json={
+                        "name": "Poor Shop",
+                        "slug": "poor-shop",
+                        "is_public": True,
+                        "region": "Toshkent shahri",
+                        "district": "Chilonzor",
+                        "category_type": "Kiyim-kechak",
+                    },
+                )
+            ).json()
+
+            # Rich owner hamyonida 100,000 so'm bor, Poor ownerda 10,000 so'm
+            await client.post("/api/v1/wallet/topup", headers=h_rich, json={"amount": 100000})
+            await client.post("/api/v1/wallet/topup", headers=h_poor, json={"amount": 10000})
+
+            now = utcnow()
+            async with AsyncSessionLocal() as db:
+                # 1. Reminder testi: sh_rich trial tugashiga 2 kun qolgan
+                sub_rich = (
+                    await db.execute(select(Subscription).where(Subscription.target_id == sh_rich["id"]))
+                ).scalar_one()
+                sub_rich.trial_ends_at = now + timedelta(days=2)
+
+                # sh_poor PRO muddati 4 kun oldin tugagan (grace period 3 kundan o'tgan)
+                sub_poor = (
+                    await db.execute(select(Subscription).where(Subscription.target_id == sh_poor["id"]))
+                ).scalar_one()
+                sub_poor.plan = "pro"
+                sub_poor.pro_ends_at = now - timedelta(days=4)
+                sub_poor.trial_ends_at = now - timedelta(days=34)
+
+                poor_user = (await db.execute(select(User).where(User.telegram_id == 92002))).scalar_one()
+                db.add(
+                    CustomBot(
+                        owner_id=poor_user.id,
+                        bot_id=9200299,
+                        bot_username="PoorShopBot",
+                        encrypted_token=encrypt_token("9200299:AAH_poor_shop_bot_token_12345"),
+                        target_type="shop",
+                        target_id=sh_poor["id"],
+                        is_active=True,
+                    )
+                )
+                await db.commit()
+
+            # Eslatma birinchi marta yuboriladi, ikkinchi marta takrorlanmaydi (dedup)
+            sent1 = await check_expiring_subscriptions()
+            sent2 = await check_expiring_subscriptions()
+            assert sent1 == 1
+            assert sent2 == 0
+
+            # Endi sh_rich ni ham muddati tugagan PRO qilamiz -> auto_renew bo'lishi kerak
+            async with AsyncSessionLocal() as db:
+                sub_rich = (
+                    await db.execute(select(Subscription).where(Subscription.target_id == sh_rich["id"]))
+                ).scalar_one()
+                sub_rich.plan = "pro"
+                sub_rich.pro_ends_at = now - timedelta(hours=1)
+                sub_rich.auto_renew = True
+                await db.commit()
+
+            res_pro = await process_expired_pro_subscriptions()
+            assert res_pro["renewed"] == 1
+            assert res_pro["downgraded"] == 1
+
+            # Rich balansidan 49,000 yechilgan bo'lishi kerak (51,000 qoladi)
+            w_rich = (await client.get("/api/v1/wallet", headers=h_rich)).json()
+            assert float(w_rich["balance"]) == 51000.0
+
+            # Grace period (3 kun) o'tgani uchun PoorShopBot pauza qilinadi
+            paused = await enforce_custom_bot_grace_period()
+            assert paused == 1
+            async with AsyncSessionLocal() as db:
+                cb = (await db.execute(select(CustomBot).where(CustomBot.bot_id == 9200299))).scalar_one()
+                assert cb.is_active is False
+
+            # Poor owner hisobini to'ldirib PRO yoqsa, pauza qilingan sub-bot avtomatik qaytadi
+            await client.post("/api/v1/wallet/topup", headers=h_poor, json={"amount": 50000})
+            upg = await client.post(f"/api/v1/subscriptions/shop/{sh_poor['id']}/upgrade", headers=h_poor)
+            assert upg.status_code == 200
+            async with AsyncSessionLocal() as db:
+                cb = (await db.execute(select(CustomBot).where(CustomBot.bot_id == 9200299))).scalar_one()
+                assert cb.is_active is True
+
+    anyio.run(scenario)
+
+
+def test_my_orders_and_min_prep_hours_validation():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    async def scenario():
+        await _reset_db()
+        transport = httpx.ASGITransport(app=app)
+        owner_h = {"Authorization": "tma dev:93001:CakeOwner"}
+        buyer_h = {"Authorization": "tma dev:93002:CakeBuyer"}
+
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            await client.post(
+                "/api/v1/shops",
+                headers=owner_h,
+                json={
+                    "name": "Cake Studio",
+                    "slug": "cake-studio",
+                    "is_public": True,
+                    "region": "Farg'ona viloyati",
+                    "district": "Farg'ona shahri",
+                    "category_type": "Tort va pishiriqlar",
+                },
+            )
+            await client.patch(
+                "/api/v1/shops/cake-studio",
+                headers=owner_h,
+                json={"min_prep_hours": 4},
+            )
+            pr = (
+                await client.post(
+                    "/api/v1/shops/cake-studio/products",
+                    headers=owner_h,
+                    json={"name": "Medovik", "price": 180000},
+                )
+            ).json()
+
+            tz = ZoneInfo("Asia/Tashkent")
+            too_soon = (datetime.now(tz) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M")
+            bad_ord = await client.post(
+                "/api/v1/shops/cake-studio/orders",
+                headers=buyer_h,
+                json={
+                    "items": [{"product_id": pr["id"], "quantity": 1}],
+                    "pickup_type": "pickup",
+                    "payment_method": "cash",
+                    "delivery_time": too_soon,
+                    "customer_name": "CakeBuyer",
+                    "customer_phone": "+998901234567",
+                },
+            )
+            assert bad_ord.status_code == 400
+
+            valid_time = (datetime.now(tz) + timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M")
+            ok_ord = await client.post(
+                "/api/v1/shops/cake-studio/orders",
+                headers=buyer_h,
+                json={
+                    "items": [{"product_id": pr["id"], "quantity": 1}],
+                    "pickup_type": "pickup",
+                    "payment_method": "cash",
+                    "delivery_time": valid_time,
+                    "customer_name": "CakeBuyer",
+                    "customer_phone": "+998901234567",
+                },
+            )
+            assert ok_ord.status_code == 201
+
+            my_orders = (await client.get("/api/v1/my-orders", headers=buyer_h)).json()
+            assert len(my_orders) == 1
+            assert my_orders[0]["shop_slug"] == "cake-studio"
+            assert my_orders[0]["shop_name"] == "Cake Studio"
 
     anyio.run(scenario)

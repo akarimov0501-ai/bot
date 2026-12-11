@@ -121,6 +121,8 @@ export function deleteShopApi(slug: string): Promise<void> {
 export interface ApiOrderOut {
   id: number;
   shop_id: number;
+  shop_name?: string | null;
+  shop_slug?: string | null;
   order_number: number;
   total_amount: string | number;
   pickup_type: 'pickup' | 'delivery';
@@ -205,6 +207,10 @@ export function fetchShopOrdersApi(slug: string): Promise<ApiOrderOut[]> {
   return request<ApiOrderOut[]>(`/shops/${encodeURIComponent(slug)}/orders`);
 }
 
+export function fetchMyOrdersApi(): Promise<ApiOrderOut[]> {
+  return request<ApiOrderOut[]>('/my-orders');
+}
+
 export function updateOrderStatusApi(
   slug: string,
   orderId: number,
@@ -259,6 +265,32 @@ export function saveContactApi(phone: string, fullName?: string): Promise<ApiUse
 
 export function fetchWalletApi(): Promise<{ balance: string | number; transactions: unknown[] }> {
   return request('/wallet');
+}
+
+export interface PaymentInvoiceOut {
+  id: number;
+  provider: 'click' | 'payme';
+  amount: string | number;
+  status: string;
+  external_id?: string | null;
+  checkout_url?: string | null;
+  is_configured: boolean;
+  created_at: string;
+  paid_at?: string | null;
+}
+
+export function createPaymentInvoiceApi(payload: {
+  provider: 'click' | 'payme';
+  amount: number;
+}): Promise<PaymentInvoiceOut> {
+  return request<PaymentInvoiceOut>('/payments/invoices', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function fetchMyInvoicesApi(): Promise<PaymentInvoiceOut[]> {
+  return request<PaymentInvoiceOut[]>('/payments/invoices');
 }
 
 export function upgradeShopToProApi(shopId: number): Promise<{ plan: string; pro_ends_at?: string }> {

@@ -45,6 +45,13 @@ class Settings(BaseSettings):
     ERP_TRIAL_DAYS: int = 30
     SHOP_FREE_PRODUCT_LIMIT: int = 10
     ERP_FREE_WORKER_LIMIT: int = 5
+    CUSTOM_BOT_GRACE_DAYS: int = 3
+
+    CLICK_MERCHANT_ID: str = ""
+    CLICK_SERVICE_ID: str = ""
+    CLICK_SECRET_KEY: str = ""
+    PAYME_MERCHANT_ID: str = ""
+    PAYME_KEY: str = ""
 
     CORS_ORIGINS: List[str] = [
         "http://localhost:5173",

@@ -86,6 +86,12 @@ export default function Catalog() {
             >
               Buyurtmalar
             </Link>
+            <Link
+              to="/my-orders"
+              className="border-b-2 border-transparent pb-0.5 text-[#465A73] transition hover:text-[#102542]"
+            >
+              Mening buyurtmalarim
+            </Link>
           </nav>
 
           <Link
@@ -109,6 +115,9 @@ export default function Catalog() {
           </Link>
           <Link to="/orders" className="inline-flex min-h-[44px] shrink-0 items-center text-platform-muted">
             Buyurtmalar
+          </Link>
+          <Link to="/my-orders" className="inline-flex min-h-[44px] shrink-0 items-center text-platform-muted">
+            Mening buyurtmalarim
           </Link>
         </nav>
       </header>

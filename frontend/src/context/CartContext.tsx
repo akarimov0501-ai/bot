@@ -91,12 +91,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
     persistCarts(carts);
   }, [carts]);
 
-  const setActiveShopId = useCallback((shopId: number) => {
-    setActiveShopIdState((prev) => {
-      if (prev !== shopId) setIsOpen(false);
-      return shopId;
-    });
-  }, []);
+  const setActiveShopId = useCallback(
+    (shopId: number) => {
+      if (activeShopId !== shopId) {
+        setIsOpen(false);
+        setActiveShopIdState(shopId);
+      }
+    },
+    [activeShopId],
+  );
 
   const items = useMemo(() => carts[activeShopId] ?? [], [carts, activeShopId]);
 

@@ -161,6 +161,8 @@ class OrderOut(BaseModel):
 
     id: int
     shop_id: int
+    shop_name: Optional[str] = None
+    shop_slug: Optional[str] = None
     order_number: int
     total_amount: Decimal
     pickup_type: str

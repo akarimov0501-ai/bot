@@ -8,6 +8,7 @@ export type SectionKey =
   | 'promos'
   | 'categories'
   | 'products'
+  | 'info'
   | 'footer';
 
 export interface PromoBanner {
@@ -39,6 +40,7 @@ export interface ThemeConfig {
     add_to_cart_label?: string;
     checkout_label?: string;
     footer_note?: string;
+    about_text?: string;
     contact_phone?: string;
     telegram_url?: string;
     instagram_url?: string;

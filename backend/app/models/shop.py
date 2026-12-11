@@ -41,8 +41,9 @@ def default_theme_config() -> dict[str, Any]:
             "add_to_cart_label": "Savatga",
             "checkout_label": "Buyurtma berish",
             "footer_note": None,
+            "about_text": None,
         },
-        "sections_order": ["hero", "announcement", "promos", "categories", "products", "footer"],
+        "sections_order": ["hero", "announcement", "promos", "categories", "products", "info", "footer"],
         "sections_hidden": [],
     }
 

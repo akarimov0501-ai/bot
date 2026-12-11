@@ -330,25 +330,25 @@ Loyihani barqaror ishga tushirish va tijoriy o'stirish uchun 4 bosqichli, har bi
 ### 2-bosqich: Real To'lovlar, Obuna Avtomatizatsiyasi va Xaridor Tajribasi
 
 #### 2.1. Hamyonni real to'lov tizimi orqali to'ldirish
-- [ ] **2.1.1.** To'lov provayderini tanlash va `payment_invoices` jadvali (model + Alembic migratsiya: `id`, `user_id`, `provider`, `amount`, `status`, `external_id`, `created_at`, `paid_at`) yaratish.
-- [ ] **2.1.2.** Click / Payme (yoki Uzum) invoice yaratish va webhook qabul qilish endpointlarini (`backend/app/api/v1/payments.py`) yozish (imzo tekshiruvi + idempotentlik bilan).
-- [ ] **2.1.3.** Muvaffaqiyatli to'lovda `User.balance` ni oshirish, `WalletTransaction(tx_type="topup")` yozish va foydalanuvchiga Telegram orqali chek yuborish.
-- [ ] **2.1.4.** Frontend `Constructor` (`Tarif & Bot` tabi) va Telegram bot `sb:menu` ga `💳 Hisobni to'ldirish` tugmasi va oqimini qo'shish.
+- [x] **2.1.1.** To'lov provayderini tanlash va `payment_invoices` jadvali (model + Alembic migratsiya: `id`, `user_id`, `provider`, `amount`, `status`, `external_id`, `created_at`, `paid_at`) yaratish.
+- [x] **2.1.2.** Click / Payme (yoki Uzum) invoice yaratish va webhook qabul qilish endpointlarini (`backend/app/api/v1/payments.py`) yozish (imzo tekshiruvi + idempotentlik bilan).
+- [x] **2.1.3.** Muvaffaqiyatli to'lovda `User.balance` ni oshirish, `WalletTransaction(tx_type="topup")` yozish va foydalanuvchiga Telegram orqali chek yuborish.
+- [x] **2.1.4.** Frontend `Constructor` (`Tarif & Bot` tabi) va Telegram bot `sb:menu` ga `💳 Hisobni to'ldirish` tugmasi va oqimini qo'shish.
 
 #### 2.2. Obuna Workerini to'liq ishga tushirish (`scheduler.py`)
-- [ ] **2.2.1.** `check_expiring_subscriptions`: trial yoki PRO tugashiga **3 kun** va **1 kun** qolganda sotuvchiga Telegram orqali eslatma yuborish (takroriy yubormaslik uchun Redis/DB belgisi bilan).
-- [ ] **2.2.2.** `process_expired_pro_subscriptions`: muddati tugagan PRO obunalarda `auto_renew=True` va balans yetarli bo'lsa avtomatik `49,000` so'm yechib +30 kun uzaytirish; mablag' yetmasa `free` ga o'tkazish va sotuvchiga xabar yuborish.
-- [ ] **2.2.3.** PRO tugaganda ulangan `CustomBot` siyosatini amalga oshirish (masalan: 3 kunlik grace period, keyin `is_active=False` va sotuvchiga ogohlantirish).
+- [x] **2.2.1.** `check_expiring_subscriptions`: trial yoki PRO tugashiga **3 kun** va **1 kun** qolganda sotuvchiga Telegram orqali eslatma yuborish (takroriy yubormaslik uchun Redis/DB belgisi bilan).
+- [x] **2.2.2.** `process_expired_pro_subscriptions`: muddati tugagan PRO obunalarda `auto_renew=True` va balans yetarli bo'lsa avtomatik `49,000` so'm yechib +30 kun uzaytirish; mablag' yetmasa `free` ga o'tkazish va sotuvchiga xabar yuborish.
+- [x] **2.2.3.** PRO tugaganda ulangan `CustomBot` siyosatini amalga oshirish (masalan: 3 kunlik grace period, keyin `is_active=False` va sotuvchiga ogohlantirish).
 
 #### 2.3. Xaridor kabineti (`/my-orders`)
-- [ ] **2.3.1.** `frontend/src/api/client.ts` ga `fetchMyOrdersApi()` (`GET /api/v1/my-orders`) qo'shish.
-- [ ] **2.3.2.** `frontend/src/pages/MyOrders.tsx` sahifasini yaratish (buyurtmalar ro'yxati, jonli status badge, do'kon havolasi, "Qayta buyurtma berish" tugmasi).
-- [ ] **2.3.3.** `App.tsx` ga `/my-orders` marshrutini va `Catalog` / `Storefront` navigatsiyasiga havolasini qo'shish.
+- [x] **2.3.1.** `frontend/src/api/client.ts` ga `fetchMyOrdersApi()` (`GET /api/v1/my-orders`) qo'shish.
+- [x] **2.3.2.** `frontend/src/pages/MyOrders.tsx` sahifasini yaratish (buyurtmalar ro'yxati, jonli status badge, do'kon havolasi, "Qayta buyurtma berish" tugmasi).
+- [x] **2.3.3.** `App.tsx` ga `/my-orders` marshrutini va `Catalog` / `Storefront` navigatsiyasiga havolasini qo'shish.
 
 #### 2.4. Ish vaqti va minimal tayyorlash vaqti qoidalari
-- [ ] **2.4.1.** Backend `create_order` da ixtiyoriy validatsiya: `min_prep_hours > 0` bo'lsa va `delivery_time` kiritilgan bo'lsa, minimal tayyorlash vaqtidan oldingi vaqtni rad etish.
-- [ ] **2.4.2.** Frontend `StorefrontView.tsx` da `work_hours_json.enabled === true` bo'lganda joriy Toshkent vaqtiga ko'ra ochiq/yopiq status bannerini ko'rsatish.
-- [ ] **2.4.3.** `CheckoutModal.tsx` da `datetime-local` inputiga `min` atributini `now + min_prep_hours` qilib avtomatik hisoblab berish.
+- [x] **2.4.1.** Backend `create_order` da ixtiyoriy validatsiya: `min_prep_hours > 0` bo'lsa va `delivery_time` kiritilgan bo'lsa, minimal tayyorlash vaqtidan oldingi vaqtni rad etish.
+- [x] **2.4.2.** Frontend `StorefrontView.tsx` da `work_hours_json.enabled === true` bo'lganda joriy Toshkent vaqtiga ko'ra ochiq/yopiq status bannerini ko'rsatish.
+- [x] **2.4.3.** `CheckoutModal.tsx` da `datetime-local` inputiga `min` atributini `now + min_prep_hours` qilib avtomatik hisoblab berish.
 
 ---
 
@@ -414,5 +414,9 @@ Loyihani barqaror ishga tushirish va tijoriy o'stirish uchun 4 bosqichli, har bi
 | 2026-12-11 | `1.3.1–1.3.3` | Buyurtma oqimi yangilandi: `completed` (`🏁 Yakunlandi / Yetkazildi`) holati backend/bot/frontendga qo'shildi, chek HTMLiga `To'lov chekini ko'rish` havolasi kiritildi, `shops.last_order_number` + Alembic migratsiyasi (`0002`) va `SELECT ... FOR UPDATE` atomik raqamlash qo'shildi. | `backend/app/models/shop.py`, `backend/app/schemas/shop.py`, `backend/app/services/receipt.py`, `backend/app/api/v1/shops.py`, `backend/alembic/versions/0002_shop_last_order_number.py`, `frontend/src/types/index.ts`, `frontend/src/pages/Orders.tsx` | ✅ `pytest` + `npm run build` |
 | 2026-12-11 | `1.1.1–1.1.4` | Eski ERP/Liga testlari tozalandi, do'kon, xavfsizlik (`wallet/topup`, custom webhook secret), `completed` status, chek havolasi va `order_status` callback ruxsat testlari qo'shildi. | `backend/tests/test_api.py` | ✅ `pytest`: 7 passed |
 | 2026-12-11 | `1.4.1–1.4.3` | O'zbekistonning 14 viloyati va 8 soha ro'yxati umumiy `constants.ts` ga chiqarildi, `Catalog.tsx` va `Constructor.tsx` unga ulandi. | `frontend/src/data/constants.ts`, `frontend/src/pages/Catalog.tsx`, `frontend/src/pages/Constructor.tsx` | ✅ `npm run build` OK |
-| _YYYY-MM-DD_ | _2.1.1_ | _(Keyingi bajarilgan ish shu yerga qo'shiladi)_ | _..._ | _⏳ Kutilmoqda_ |
+| 2026-12-11 | `2.1.1–2.1.4` | `payment_invoices` jadvali (Alembic `0003`), Click (Prepare/Complete) va Payme (JSON-RPC) imzoli idempotent webhooklari, Telegram chek xabarnomasi hamda Frontend (`Constructor`) va Bot (`sb:menu`) to'ldirish oqimi qo'shildi. | `backend/app/models/core.py`, `backend/alembic/versions/0003_payment_invoices.py`, `backend/app/services/payments.py`, `backend/app/api/v1/payments.py`, `backend/app/bot/main_bot.py`, `frontend/src/pages/Constructor.tsx` | ✅ `pytest` 10/10 |
+| 2026-12-11 | `2.2.1–2.2.3` | Obuna workeri kengaytirildi: 3 kun/1 kun qolganda Redis dedup bilan eslatmalar, muddati tugagan PRO uchun avtomatik uzaytirish (`auto_renew`), 3 kunlik grace perioddan so'ng `CustomBot` pauzasi va PRO yoqilganda avtomatik tiklash. | `backend/app/workers/scheduler.py`, `backend/app/services/subscription.py` | ✅ `pytest` 10/10 |
+| 2026-12-11 | `2.3.1–2.3.3` | Xaridor kabineti (`/my-orders`) yaratildi: `fetchMyOrdersApi()`, jonli statuslar, do'kon havolasi, "Qayta buyurtma berish", `Catalog` va `Storefront` navigatsiyasi. | `backend/app/schemas/shop.py`, `backend/app/api/v1/shops.py`, `frontend/src/api/client.ts`, `frontend/src/pages/MyOrders.tsx`, `frontend/src/App.tsx`, `frontend/src/pages/Catalog.tsx`, `frontend/src/pages/Storefront.tsx` | ✅ `npm run build` OK |
+| 2026-12-11 | `2.4.1–2.4.3` | Backend `create_order` da `min_prep_hours` validatsiyasi, `StorefrontView` da Toshkent vaqtiga ko'ra jonli Ochiq/Yopiq status banneri, `CheckoutModal` da avtomatik `min` vaqt atributi qo'shildi. | `backend/app/api/v1/shops.py`, `frontend/src/components/storefront/StorefrontView.tsx`, `frontend/src/components/cart/CheckoutModal.tsx`, `backend/tests/test_api.py` | ✅ `pytest` 10/10 + build OK |
+| _YYYY-MM-DD_ | _3.1.1_ | _(Keyingi bajarilgan ish shu yerga qo'shiladi)_ | _..._ | _⏳ Kutilmoqda_ |
 
