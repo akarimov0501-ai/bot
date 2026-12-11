@@ -40,7 +40,7 @@ export default function Catalog() {
     })
       .then((data) => {
         if (!active) return;
-        setShops(data.length > 0 ? data : [demoShop]);
+        setShops(data);
       })
       .catch(() => {
         if (!active) return;
@@ -80,7 +80,7 @@ export default function Catalog() {
             </div>
           </div>
           <Link
-            to="/constructor"
+            to="/constructor?new=1"
             className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3 py-2 text-xs font-bold text-white transition hover:bg-indigo-400"
           >
             <SlidersIcon className="text-sm" /> Do'kon ochish

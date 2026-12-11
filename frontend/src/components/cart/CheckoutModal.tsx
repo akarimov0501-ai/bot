@@ -5,6 +5,7 @@ import {
   fetchMeApi,
   mapApiOrderToUi,
   saveContactApi,
+  uploadMediaApi,
 } from '@/api/client';
 import { useTheme } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
@@ -32,18 +33,54 @@ interface CheckoutModalProps {
   shop: Shop;
 }
 
+async function compressReceiptLocally(file: File, maxDim = 900): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Faylni o'qib bo'lmadi"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => resolve(String(reader.result));
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(String(reader.result));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const webp = canvas.toDataURL('image/webp', 0.76);
+        resolve(webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', 0.76));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
   const { items, totalPrice, clear } = useCart();
-  const { cssVars, theme, isLight } = useTheme();
+  const { cssVars, theme } = useTheme();
+
+  const cardEnabled = Boolean(shop.payment_card_enabled && shop.payment_card_number);
 
   const [pickupType, setPickupType] = useState<PickupType>('pickup');
   const [address, setAddress] = useState('');
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [locLoading, setLocLoading] = useState(false);
   const [deliveryTime, setDeliveryTime] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(() =>
+    shop.payment_cash_enabled ? 'cash' : cardEnabled ? 'card' : 'cash',
+  );
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [note, setNote] = useState('');
   const [receiptUrl, setReceiptUrl] = useState('');
+  const [receiptUploading, setReceiptUploading] = useState(false);
   const [contactLoading, setContactLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -60,40 +97,27 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
   });
 
   useEffect(() => {
-    if (!open) return;
-    const user = getCurrentUser();
-    setName((prev) => prev || [user.first_name, user.last_name].filter(Boolean).join(' '));
-    setStep('form');
-    setPlacedOrder(null);
-    setError('');
-    setReceiptUrl('');
-    fetchMeApi()
-      .then((me) => {
-        if (me.phone) setPhone((prev) => prev || me.phone || '');
-        if (me.full_name) setName((prev) => prev || me.full_name);
-      })
-      .catch(() => {
-        /* offline demo rejimda o'tkazib yuboramiz */
-      });
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [open, onClose]);
+    if (open) {
+      const user = getCurrentUser();
+      setName((prev) => prev || [user.first_name, user.last_name].filter(Boolean).join(' '));
+      setStep('form');
+      setPlacedOrder(null);
+      setError('');
+      setReceiptUrl('');
+      setSubmitting(false);
+      setPaymentMethod(shop.payment_cash_enabled ? 'cash' : cardEnabled ? 'card' : 'cash');
+      fetchMeApi()
+        .then((me) => {
+          if (me.phone) setPhone((prev) => prev || me.phone || '');
+          if (me.full_name) setName((prev) => prev || me.full_name);
+        })
+        .catch(() => {
+          /* offline demo rejimda o'tkazib yuboramiz */
+        });
+    }
+  }, [open, shop.payment_cash_enabled, cardEnabled]);
 
   if (!open) return null;
-
-  const cardEnabled = Boolean(shop.payment_card_enabled && shop.payment_card_number);
 
   const handleShareContact = async () => {
     setContactLoading(true);
@@ -110,35 +134,79 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
     }
   };
 
+  const handleGetLocation = () => {
+    if (!navigator.geolocation) {
+      setError("Brauzerda geolokatsiya qo'llab-quvvatlanmaydi");
+      return;
+    }
+    setLocLoading(true);
+    setError('');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setCoords({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        });
+        setLocLoading(false);
+        haptic('success');
+      },
+      () => {
+        setLocLoading(false);
+        setError("Lokatsiyani olib bo'lmadi, manzilni qo'lda kiriting.");
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
+
   const handleCopyCard = async () => {
     if (!shop.payment_card_number) return;
     try {
       await navigator.clipboard.writeText(shop.payment_card_number.replace(/\s/g, ''));
       setCopied(true);
       haptic('success');
-      setTimeout(() => setCopied(false), 1800);
+      setTimeout(() => setCopied(false), 1500);
     } catch {
       /* clipboard mavjud bo'lmasa jim o'tkazib yuboramiz */
     }
   };
 
-  const handleReceiptFile = (e: ChangeEvent<HTMLInputElement>) => {
+  const handleReceiptFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setReceiptUrl(String(reader.result));
-    reader.readAsDataURL(file);
     e.target.value = '';
+    if (!file) return;
+    setReceiptUploading(true);
+    setError('');
+    try {
+      const res = await uploadMediaApi(file, 'receipts');
+      setReceiptUrl(res.url);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        try {
+          const dataUrl = await compressReceiptLocally(file);
+          setReceiptUrl(dataUrl);
+        } catch {
+          setError("Chek rasmini yuklab bo'lmadi");
+        }
+      }
+    } finally {
+      setReceiptUploading(false);
+    }
   };
 
   const handleSubmit = async () => {
-    if (submitting) return;
-    if (!phone.trim()) {
-      setError("Iltimos, telefon raqamingizni kiriting yoki ulashing.");
+    if (submitting || items.length === 0) return;
+    if (!phone.trim() || phone.replace(/\D/g, '').length < 7) {
+      setError("Iltimos, to'g'ri telefon raqamingizni kiriting yoki ulashing.");
       return;
     }
-    if (pickupType === 'delivery' && !address.trim()) {
-      setError('Yetkazib berish uchun manzilni kiriting.');
+    if (pickupType === 'delivery' && !address.trim() && !coords) {
+      setError('Yetkazib berish uchun manzilni kiriting yoki lokatsiya yuboring.');
+      return;
+    }
+    if (!shop.payment_cash_enabled && !cardEnabled) {
+      setError("Bu do'konda to'lov usuli sozlanmagan.");
       return;
     }
     if (pickupType === 'delivery' && address.trim()) {
@@ -157,16 +225,18 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
       const apiOrder = await createOrderApi(shop.slug, {
         items: items.map((it) => ({ product_id: it.product.id, quantity: it.quantity })),
         pickup_type: pickupType,
-        address: pickupType === 'delivery' ? address : undefined,
+        address: pickupType === 'delivery' ? address.trim() || undefined : undefined,
+        latitude: pickupType === 'delivery' ? coords?.lat : undefined,
+        longitude: pickupType === 'delivery' ? coords?.lng : undefined,
         delivery_time: deliveryTime || undefined,
         payment_method: paymentMethod,
-        customer_name: name || 'Mijoz',
-        customer_phone: phone,
-        note: note || undefined,
+        customer_name: name.trim() || 'Mijoz',
+        customer_phone: phone.trim(),
+        note: note.trim() || undefined,
         payment_receipt_url: paymentMethod === 'card' && receiptUrl ? receiptUrl : undefined,
       });
       const mapped = mapApiOrderToUi(apiOrder);
-      saveOrder(mapped);
+      saveOrder(mapped, shop.slug);
       setPlacedOrder(mapped);
       setStep('success');
       clear();
@@ -189,17 +259,19 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
       items,
       total: totalPrice,
       pickup_type: pickupType,
-      address: pickupType === 'delivery' ? address : undefined,
+      address: pickupType === 'delivery' ? address.trim() || undefined : undefined,
+      latitude: pickupType === 'delivery' ? coords?.lat : undefined,
+      longitude: pickupType === 'delivery' ? coords?.lng : undefined,
       delivery_time: deliveryTime || undefined,
       payment_method: paymentMethod,
-      customer_name: name || 'Mijoz',
-      customer_phone: phone,
-      note: note || undefined,
+      customer_name: name.trim() || 'Mijoz',
+      customer_phone: phone.trim(),
+      note: note.trim() || undefined,
       payment_receipt_url: paymentMethod === 'card' && receiptUrl ? receiptUrl : undefined,
       status: 'new',
       created_at: new Date().toISOString(),
     };
-    saveOrder(order);
+    saveOrder(order, shop.slug);
     setPlacedOrder(order);
     setStep('success');
     clear();
@@ -207,32 +279,27 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
   };
 
   const inputClass =
-    'w-full min-w-0 rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] px-3.5 py-2.5 text-[15px] sm:text-sm outline-none transition placeholder:text-xs placeholder:text-[var(--shop-muted)] focus:border-[var(--shop-primary)] focus:ring-2 focus:ring-[var(--shop-primary-soft)]';
+    'w-full rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] px-3.5 py-2.5 text-sm outline-none placeholder:text-[var(--shop-muted)] focus:border-[var(--shop-primary)]';
 
   return (
-    <div
-      className="fixed inset-0 z-[60] flex items-end justify-center sm:items-center sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={step === 'success' ? 'Buyurtma qabul qilindi' : 'Buyurtmani rasmiylashtirish'}
-    >
-      <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} />
+    <div className="fixed inset-0 z-[60] flex items-end justify-center">
+      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
       <div
         style={cssVars}
-        className="animate-sheet-up relative flex max-h-[92dvh] w-full max-w-[460px] flex-col overflow-hidden rounded-t-3xl border-t border-[var(--shop-border)] bg-[var(--shop-bg)] text-[var(--shop-text)] shadow-2xl pb-[env(safe-area-inset-bottom)] sm:max-h-[88dvh] sm:rounded-3xl sm:border sm:pb-0"
+        className="animate-sheet-up relative flex max-h-[92vh] w-full max-w-[440px] flex-col rounded-t-3xl border-t border-[var(--shop-border)] bg-[var(--shop-bg)] text-[var(--shop-text)] shadow-2xl pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="flex justify-center pt-2.5 sm:hidden">
+        <div className="flex justify-center pt-2.5">
           <span className="h-1 w-10 rounded-full bg-[var(--shop-border)]" />
         </div>
 
-        <div className="flex items-center justify-between px-5 pb-3 pt-3 sm:pt-4">
-          <h2 className="text-lg font-extrabold tracking-tight">
+        <div className="flex items-center justify-between px-5 pb-3 pt-2.5">
+          <h2 className="text-lg font-extrabold">
             {step === 'success' ? 'Buyurtma qabul qilindi' : 'Buyurtmani rasmiylashtirish'}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="grid h-9 w-9 place-items-center rounded-full border border-[var(--shop-border)] bg-[var(--shop-card)] transition hover:border-[var(--shop-primary)] active:scale-95"
+            className="grid h-8 w-8 place-items-center rounded-full border border-[var(--shop-border)] bg-[var(--shop-card)]"
             aria-label="Yopish"
           >
             <XIcon className="text-sm" />
@@ -241,13 +308,13 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
 
         {step === 'success' && placedOrder ? (
           <div className="overflow-y-auto px-5 pb-6">
-            <div className="flex flex-col items-center py-5 text-center">
-              <div className="grid h-16 w-16 place-items-center rounded-full bg-[var(--shop-primary)] text-[var(--shop-on-primary)] shadow-[0_14px_32px_-6px_var(--shop-primary-glow)]">
+            <div className="flex flex-col items-center py-6 text-center">
+              <div className="grid h-16 w-16 place-items-center rounded-full bg-[var(--shop-primary)] text-[var(--shop-on-primary)] shadow-[0_12px_28px_-6px_var(--shop-primary-glow)]">
                 <CheckIcon className="text-3xl" />
               </div>
               <p className="mt-4 font-mono text-xl font-extrabold">#{placedOrder.number}</p>
               <p className="mt-1 text-sm text-[var(--shop-muted)]">
-                Buyurtmangiz sotuvchiga yuborildi. Tez orada bog&apos;lanishadi.
+                Buyurtmangiz sotuvchiga yuborildi. Tez orada bog'lanishadi.
               </p>
               <div className="mt-5 w-full divide-y divide-[var(--shop-border)] rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] px-4 py-1 text-left text-sm">
                 <Row label="Jami summa" value={formatPrice(placedOrder.total)} highlight />
@@ -269,22 +336,6 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
         ) : (
           <div className="flex-1 overflow-y-auto px-5">
             <div className="space-y-4 pb-4">
-              {items.length > 0 && (
-                <div className="rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] px-3.5 py-2.5">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-[var(--shop-muted)]">
-                      Tanlangan mahsulotlar
-                    </span>
-                    <span className="font-extrabold tabular-nums text-[var(--shop-primary)]">
-                      {items.reduce((acc, i) => acc + i.quantity, 0)} ta
-                    </span>
-                  </div>
-                  <p className="mt-1 line-clamp-2 text-xs font-medium text-[var(--shop-text)]">
-                    {items.map((i) => `${i.quantity}× ${i.product.name}`).join(', ')}
-                  </p>
-                </div>
-              )}
-
               <Section title="Qabul turi">
                 <div className="grid grid-cols-2 gap-2.5">
                   <OptionCard
@@ -319,36 +370,58 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                               : 'border-[var(--shop-border)] bg-[var(--shop-card)] text-[var(--shop-muted)]'
                           }`}
                         >
-                          {addr}
+                          📍 {addr}
                         </button>
                       ))}
                     </div>
                   )}
-                  <input
-                    className={inputClass}
-                    placeholder="Manzil (ko'cha, uy, mo'ljal)"
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                  />
-                  <div className="mt-2.5">
-                    <label className="mb-1.5 flex items-center gap-1.5 text-xs text-[var(--shop-muted)]">
-                      <ClockIcon /> Yetkazish vaqti (ixtiyoriy)
-                    </label>
+                  <div className="flex gap-2">
                     <input
-                      type="datetime-local"
-                      style={{ colorScheme: isLight ? 'light' : 'dark' }}
-                      className={`${inputClass} ${isLight ? 'light-picker' : 'dark-picker'}`}
-                      value={deliveryTime}
-                      onChange={(e) => setDeliveryTime(e.target.value)}
+                      className={inputClass}
+                      placeholder="Manzil (ko'cha, uy, mo'ljal)"
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
                     />
-                    {shop.min_prep_hours != null && shop.min_prep_hours > 0 && (
-                      <p className="mt-1 text-[11px] text-[var(--shop-muted)]">
-                        Eng kam tayyorlanish vaqti: {shop.min_prep_hours} soat
-                      </p>
-                    )}
+                    <button
+                      type="button"
+                      onClick={handleGetLocation}
+                      disabled={locLoading}
+                      className={`flex shrink-0 items-center gap-1 rounded-[var(--shop-radius)] border px-3 text-xs font-bold transition ${
+                        coords
+                          ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-400'
+                          : 'border-[var(--shop-border)] bg-[var(--shop-card)] text-[var(--shop-muted)] hover:border-[var(--shop-primary)] hover:text-[var(--shop-text)]'
+                      }`}
+                      title="GPS lokatsiyani biriktirish"
+                    >
+                      <MapPinIcon />
+                      {locLoading ? '...' : coords ? 'GPS ✓' : 'GPS'}
+                    </button>
                   </div>
                 </Section>
               )}
+
+              <Section
+                title={
+                  pickupType === 'delivery'
+                    ? 'Yetkazish vaqti (ixtiyoriy)'
+                    : 'Olib ketish vaqti (ixtiyoriy)'
+                }
+              >
+                <div className="relative flex items-center">
+                  <ClockIcon className="pointer-events-none absolute left-3.5 text-sm text-[var(--shop-muted)]" />
+                  <input
+                    type="datetime-local"
+                    className={`${inputClass} pl-10`}
+                    value={deliveryTime}
+                    onChange={(e) => setDeliveryTime(e.target.value)}
+                  />
+                </div>
+                {shop.min_prep_hours != null && shop.min_prep_hours > 0 && (
+                  <p className="mt-1.5 text-[11px] text-[var(--shop-muted)]">
+                    Eng kam tayyorlanish vaqti: {shop.min_prep_hours} soat oldin
+                  </p>
+                )}
+              </Section>
 
               <Section title="To'lov usuli">
                 <div className="grid grid-cols-2 gap-2.5">
@@ -374,18 +447,18 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                 {paymentMethod === 'card' && cardEnabled && (
                   <div className="mt-3 rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] p-3.5">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="truncate font-mono text-sm font-bold tracking-wide">
+                      <div>
+                        <div className="font-mono text-sm font-bold tracking-wide">
                           {shop.payment_card_number}
                         </div>
-                        <div className="mt-0.5 truncate text-[11px] font-medium text-[var(--shop-muted)]">
+                        <div className="mt-0.5 text-[11px] font-medium text-[var(--shop-muted)]">
                           {shop.payment_card_holder}
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={handleCopyCard}
-                        className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--shop-primary)] text-[var(--shop-on-primary)] transition active:scale-95"
+                        className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--shop-primary)] text-[var(--shop-on-primary)]"
                         aria-label="Nusxalash"
                       >
                         {copied ? <CheckIcon className="text-sm" /> : <CopyIcon className="text-sm" />}
@@ -398,7 +471,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                     )}
                     <div className="mt-3 border-t border-[var(--shop-border)] pt-3">
                       <p className="mb-2 text-[11px] text-[var(--shop-muted)]">
-                        To&apos;lov chekini ilova qilish (ixtiyoriy)
+                        To'lov chekini ilova qilish (ixtiyoriy)
                       </p>
                       {receiptUrl ? (
                         <div className="flex items-center gap-3">
@@ -412,15 +485,17 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                             onClick={() => setReceiptUrl('')}
                             className="text-xs font-semibold text-[var(--shop-primary)]"
                           >
-                            O&apos;chirish
+                            O'chirish
                           </button>
                         </div>
                       ) : (
-                        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-[var(--shop-radius)] border border-dashed border-[var(--shop-border)] px-4 py-2.5 text-xs font-semibold text-[var(--shop-muted)] transition hover:border-[var(--shop-primary)] hover:text-[var(--shop-text)]">
-                          <ImageIcon className="text-sm" /> Chek rasmini yuklash
+                        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-[var(--shop-radius)] border border-dashed border-[var(--shop-border)] px-4 py-2.5 text-xs font-semibold text-[var(--shop-muted)] hover:border-[var(--shop-primary)] hover:text-[var(--shop-text)]">
+                          <ImageIcon className="text-sm" />
+                          {receiptUploading ? 'Yuklanmoqda...' : 'Chek rasmini yuklash'}
                           <input
                             type="file"
                             accept="image/*"
+                            disabled={receiptUploading}
                             className="hidden"
                             onChange={handleReceiptFile}
                           />
@@ -440,7 +515,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                 />
                 <div className="mt-2 flex gap-2">
                   <input
-                    className={`${inputClass} flex-1`}
+                    className={inputClass}
                     placeholder="+998 90 123-45-67"
                     inputMode="tel"
                     value={phone}
@@ -450,7 +525,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                     type="button"
                     onClick={handleShareContact}
                     disabled={contactLoading}
-                    className="flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-[var(--shop-radius)] border border-[var(--shop-primary)] bg-[var(--shop-primary-soft)] px-3 text-xs font-bold text-[var(--shop-primary)] transition hover:brightness-110 active:scale-95 disabled:opacity-50"
+                    className="flex shrink-0 items-center gap-1.5 rounded-[var(--shop-radius)] border border-[var(--shop-primary)] bg-[var(--shop-primary-soft)] px-3 text-xs font-bold text-[var(--shop-primary)] disabled:opacity-50"
                   >
                     <PhoneIcon />
                     {contactLoading ? '...' : 'Ulashish'}
@@ -486,8 +561,15 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                 {formatPrice(totalPrice)}
               </span>
             </div>
-            <Button block size="lg" disabled={submitting} onClick={handleSubmit}>
-              {submitting ? 'Yuborilmoqda...' : (theme.texts.checkout_label ?? 'Buyurtma berish')}
+            <Button
+              block
+              size="lg"
+              disabled={submitting || receiptUploading || items.length === 0}
+              onClick={handleSubmit}
+            >
+              {submitting
+                ? 'Yuborilmoqda...'
+                : theme.texts.checkout_label ?? 'Buyurtma berish'}
             </Button>
           </div>
         )}
@@ -499,7 +581,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div>
-      <h3 className="mb-2 text-[11px] font-bold uppercase tracking-wider text-[var(--shop-muted)]">
+      <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--shop-muted)]">
         {title}
       </h3>
       {children}
@@ -524,10 +606,10 @@ function OptionCard({
     <button
       type="button"
       onClick={onClick}
-      className={`flex flex-col items-start gap-1 rounded-[var(--shop-radius)] border p-3 text-left transition active:scale-[0.98] ${
+      className={`flex flex-col items-start gap-1 rounded-[var(--shop-radius)] border p-3 text-left transition ${
         active
-          ? 'border-[var(--shop-primary)] bg-[var(--shop-primary-soft)] shadow-sm'
-          : 'border-[var(--shop-border)] bg-[var(--shop-card)] hover:border-[var(--shop-primary)]/40'
+          ? 'border-[var(--shop-primary)] bg-[var(--shop-primary-soft)]'
+          : 'border-[var(--shop-border)] bg-[var(--shop-card)]'
       }`}
     >
       <span className={`text-lg ${active ? 'text-[var(--shop-primary)]' : 'text-[var(--shop-muted)]'}`}>
@@ -549,10 +631,10 @@ function Row({
   highlight?: boolean;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 py-2.5">
+    <div className="flex items-center justify-between py-2.5">
       <span className="text-xs text-[var(--shop-muted)]">{label}</span>
       <span
-        className={`text-right font-bold tabular-nums ${
+        className={`font-bold tabular-nums ${
           highlight ? 'text-[var(--shop-primary)]' : ''
         }`}
       >

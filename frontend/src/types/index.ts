@@ -39,6 +39,9 @@ export interface ThemeConfig {
     add_to_cart_label?: string;
     checkout_label?: string;
     footer_note?: string;
+    contact_phone?: string;
+    telegram_url?: string;
+    instagram_url?: string;
   };
   sections_order: SectionKey[];
   /** Ko'rsatilmaydigan bloklar (reja 4.1.4 — blokni yoqib/o'chirish). */
@@ -112,6 +115,8 @@ export interface Order {
   total: number;
   pickup_type: PickupType;
   address?: string;
+  latitude?: number;
+  longitude?: number;
   delivery_time?: string;
   payment_method: PaymentMethod;
   customer_name: string;

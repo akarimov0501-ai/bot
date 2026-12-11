@@ -4,14 +4,14 @@ from decimal import Decimal
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.redis import check_rate_limit
 from app.core.security import get_current_user, get_optional_user
 from app.db.session import get_db
-from app.models.core import User
+from app.models.core import CustomBot, Subscription, User
 from app.models.shop import (
     Shop,
     ShopCategory,
@@ -107,6 +107,9 @@ def _normalize_theme_config(raw: Optional[dict[str, Any]]) -> dict[str, Any]:
             "add_to_cart_label",
             "checkout_label",
             "footer_note",
+            "contact_phone",
+            "telegram_url",
+            "instagram_url",
         ):
             if key in raw_texts:
                 val = raw_texts.get(key)
@@ -139,7 +142,8 @@ def _normalize_theme_config(raw: Optional[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _slugify(value: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+    cleaned = re.sub(r"['‘’`ʻ]+", "", value.lower())
+    slug = re.sub(r"[^a-z0-9]+", "-", cleaned).strip("-")
     return slug or f"shop-{uuid.uuid4().hex[:6]}"
 
 
@@ -250,7 +254,25 @@ async def get_storefront(
         products=[ProductOut.model_validate(p) for p in prods_res.scalars().all()],
         effective_plan=plan,
         trial_ends_at=sub.trial_ends_at if sub else None,
+        pro_ends_at=sub.pro_ends_at if sub else None,
     )
+
+
+@router.delete("/shops/{slug}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_shop(
+    slug: str,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    shop = await _get_owned_shop(db, slug, user)
+    await db.execute(
+        delete(Subscription).where(Subscription.module == "shop", Subscription.target_id == shop.id)
+    )
+    await db.execute(
+        delete(CustomBot).where(CustomBot.target_type == "shop", CustomBot.target_id == shop.id)
+    )
+    await db.delete(shop)
+    await db.commit()
 
 
 @router.patch("/shops/{slug}", response_model=ShopOut)

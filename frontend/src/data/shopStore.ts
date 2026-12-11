@@ -105,6 +105,9 @@ export function normalizeThemeConfig(raw?: Partial<ThemeConfig> | null): ThemeCo
       add_to_cart_label: rawTexts.add_to_cart_label ?? base.texts.add_to_cart_label,
       checkout_label: rawTexts.checkout_label ?? base.texts.checkout_label,
       footer_note: rawTexts.footer_note ?? base.texts.footer_note,
+      contact_phone: rawTexts.contact_phone ?? undefined,
+      telegram_url: rawTexts.telegram_url ?? undefined,
+      instagram_url: rawTexts.instagram_url ?? undefined,
     };
   }
 

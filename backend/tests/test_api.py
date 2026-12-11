@@ -527,5 +527,37 @@ def test_shop_constructor_validation_and_category_cleanup():
             sf = (await client.get("/api/v1/shops/test-konstruktor")).json()
             assert sf["products"][0]["category_id"] is None
             assert "link_category_id" not in sf["shop"]["theme_config"]["branding"]["promo_banners"][0]
+            assert "pro_ends_at" in sf
+
+            # O'zbekcha tutuq belgisi bilan slug yaratish + footer kontaktlarini saqlash + o'chirish
+            uz_shop = await client.post(
+                "/api/v1/shops",
+                headers=owner_headers,
+                json={
+                    "name": "Farg'ona Shirinliklari",
+                    "is_public": False,
+                    "region": "Farg'ona viloyati",
+                    "district": "Farg'ona shahri",
+                    "category_type": "Tort va pishiriqlar",
+                },
+            )
+            assert uz_shop.status_code == 201
+            assert uz_shop.json()["slug"] == "fargona-shirinliklari"
+
+            # Begona foydalanuvchi o'chira olmasligi kerak (403)
+            other_del = await client.delete(
+                "/api/v1/shops/fargona-shirinliklari",
+                headers={"Authorization": "tma dev:99999:Begona"},
+            )
+            assert other_del.status_code == 403
+
+            # Egasi o'chira olishi kerak (204)
+            own_del = await client.delete(
+                "/api/v1/shops/fargona-shirinliklari",
+                headers=owner_headers,
+            )
+            assert own_del.status_code == 204
+            missing_get = await client.get("/api/v1/shops/fargona-shirinliklari")
+            assert missing_get.status_code == 404
 
     anyio.run(scenario)

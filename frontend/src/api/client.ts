@@ -53,6 +53,7 @@ export interface StorefrontApiResponse {
   products: Product[];
   effective_plan: string;
   trial_ends_at?: string | null;
+  pro_ends_at?: string | null;
 }
 
 export function fetchPublicCatalog(params?: {
@@ -107,6 +108,12 @@ export function updateShopApi(slug: string, patch: Partial<Shop>): Promise<Shop>
   });
 }
 
+export function deleteShopApi(slug: string): Promise<void> {
+  return request<void>(`/shops/${encodeURIComponent(slug)}`, {
+    method: 'DELETE',
+  });
+}
+
 export interface ApiOrderOut {
   id: number;
   shop_id: number;
@@ -114,6 +121,8 @@ export interface ApiOrderOut {
   total_amount: string | number;
   pickup_type: 'pickup' | 'delivery';
   address?: string;
+  latitude?: number;
+  longitude?: number;
   delivery_time?: string;
   payment_method: 'cash' | 'card';
   customer_name: string;
@@ -153,6 +162,8 @@ export function mapApiOrderToUi(o: ApiOrderOut): Order {
     total: Number(o.total_amount),
     pickup_type: o.pickup_type,
     address: o.address,
+    latitude: o.latitude,
+    longitude: o.longitude,
     delivery_time: o.delivery_time,
     payment_method: o.payment_method,
     customer_name: o.customer_name,
@@ -170,6 +181,8 @@ export function createOrderApi(
     items: { product_id: number; quantity: number }[];
     pickup_type: 'pickup' | 'delivery';
     address?: string;
+    latitude?: number;
+    longitude?: number;
     delivery_time?: string;
     payment_method: 'cash' | 'card';
     customer_name: string;

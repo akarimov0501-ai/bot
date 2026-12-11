@@ -12,6 +12,7 @@ import {
   MapPinIcon,
   MegaphoneIcon,
   MinusIcon,
+  PhoneIcon,
   PlusIcon,
   SearchIcon,
   SlidersIcon,
@@ -1072,6 +1073,15 @@ function ProductDetailSheet({
   );
 }
 
+function normalizeExternalLink(raw: string | undefined, kind: 'telegram' | 'instagram'): string | null {
+  const val = raw?.trim();
+  if (!val) return null;
+  if (/^https?:\/\//i.test(val)) return val;
+  const handle = val.replace(/^@/, '').replace(/\/+$/, '');
+  if (!handle) return null;
+  return kind === 'telegram' ? `https://t.me/${handle}` : `https://instagram.com/${handle}`;
+}
+
 function FooterSection({
   shop,
   note,
@@ -1086,6 +1096,9 @@ function FooterSection({
     shop.region === shop.district
       ? shop.region
       : `${shop.region} · ${shop.district}`;
+  const phone = theme.texts.contact_phone?.trim();
+  const tgLink = normalizeExternalLink(theme.texts.telegram_url, 'telegram');
+  const igLink = normalizeExternalLink(theme.texts.instagram_url, 'instagram');
 
   return (
     <footer className="px-4 pt-8 pb-2">
@@ -1111,9 +1124,42 @@ function FooterSection({
         <p className="mt-1 text-[11px] text-[var(--shop-muted)] opacity-80">
           {locationText}
         </p>
+        {(phone || tgLink || igLink) && (
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+            {phone && (
+              <a
+                href={`tel:${phone.replace(/[^+\d]/g, '')}`}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--shop-border)] bg-[var(--shop-surface-2)] px-3 py-1.5 text-[11px] font-semibold text-[var(--shop-text)] transition hover:border-[var(--shop-primary)]"
+              >
+                <PhoneIcon className="text-xs text-[var(--shop-primary)]" />
+                {phone}
+              </a>
+            )}
+            {tgLink && (
+              <a
+                href={tgLink}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--shop-border)] bg-[var(--shop-surface-2)] px-3 py-1.5 text-[11px] font-semibold text-[var(--shop-text)] transition hover:border-[var(--shop-primary)]"
+              >
+                Telegram
+              </a>
+            )}
+            {igLink && (
+              <a
+                href={igLink}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--shop-border)] bg-[var(--shop-surface-2)] px-3 py-1.5 text-[11px] font-semibold text-[var(--shop-text)] transition hover:border-[var(--shop-primary)]"
+              >
+                Instagram
+              </a>
+            )}
+          </div>
+        )}
         {interactive && (
           <Link
-            to="/constructor"
+            to={`/constructor/${shop.slug}`}
             className="mt-4 inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--shop-border)] bg-[var(--shop-surface-2)] px-3.5 py-1.5 text-[11px] font-semibold text-[var(--shop-muted)] transition hover:border-[var(--shop-primary)] hover:text-[var(--shop-text)]"
           >
             <SlidersIcon className="text-xs text-[var(--shop-primary)]" />

@@ -7,8 +7,10 @@ import {
   createShopApi,
   deleteCategoryApi,
   deleteProductApi,
+  deleteShopApi,
   fetchCustomBotsApi,
   fetchMyShopsApi,
+  fetchShopOrdersApi,
   fetchStorefront,
   fetchWalletApi,
   registerCustomBotApi,
@@ -53,7 +55,9 @@ import {
   PackageIcon,
   PlusIcon,
   RotateCcwIcon,
+  SearchIcon,
   StoreIcon,
+  TrashIcon,
   XIcon,
 } from '@/components/ui/icons';
 import type {
@@ -176,8 +180,12 @@ export default function Constructor() {
   const [products, setProducts] = useState<Product[]>(initialCatalog.products);
   const [effectivePlan, setEffectivePlan] = useState<string>('trial');
   const [trialEndsAt, setTrialEndsAt] = useState<string | null>(null);
+  const [proEndsAt, setProEndsAt] = useState<string | null>(null);
   const [walletBalance, setWalletBalance] = useState<number>(0);
   const [customBots, setCustomBots] = useState<CustomBotInfo[]>([]);
+  const [newOrdersCount, setNewOrdersCount] = useState<number>(() =>
+    loadOrders(initialShop.slug).filter((o) => o.status === 'new').length,
+  );
 
   const [botToken, setBotToken] = useState('');
   const [botMsg, setBotMsg] = useState('');
@@ -199,14 +207,18 @@ export default function Constructor() {
   );
   const [prodMsg, setProdMsg] = useState('');
   const [prodSaving, setProdSaving] = useState(false);
+  const [prodSearch, setProdSearch] = useState('');
+  const [prodFilterCat, setProdFilterCat] = useState<'all' | 'none' | number>('all');
 
   const [tab, setTab] = useState<TabKey>('theme');
   const [saving, setSaving] = useState(false);
   const [savedFlag, setSavedFlag] = useState<'idle' | 'saved' | 'offline'>('idle');
   const [saveError, setSaveError] = useState('');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [confirmDeleteShop, setConfirmDeleteShop] = useState(false);
+  const [deletingShop, setDeletingShop] = useState(false);
 
-  const [newShopOpen, setNewShopOpen] = useState(false);
+  const [newShopOpen, setNewShopOpen] = useState(() => searchParams.get('new') === '1');
   const [newShopName, setNewShopName] = useState('');
   const [newShopRegion, setNewShopRegion] = useState(REGION_OPTIONS[0]);
   const [newShopDistrict, setNewShopDistrict] = useState('');
@@ -249,9 +261,23 @@ export default function Constructor() {
         setProdCatId(res.categories[0]?.id ?? null);
         setEffectivePlan(res.effective_plan);
         setTrialEndsAt(res.trial_ends_at ?? null);
+        setProEndsAt(res.pro_ends_at ?? null);
         setOnlineLoaded(true);
-        setIsOwner(ownedList.some((s) => s.slug === norm.slug));
+        const owned = ownedList.some((s) => s.slug === norm.slug);
+        setIsOwner(owned);
         setSaveError('');
+        setConfirmDeleteShop(false);
+        if (owned) {
+          fetchShopOrdersApi(norm.slug)
+            .then((ordersList) => {
+              if (active) setNewOrdersCount(ordersList.filter((o) => o.status === 'new').length);
+            })
+            .catch(() => {
+              if (active) setNewOrdersCount(loadOrders(norm.slug).filter((o) => o.status === 'new').length);
+            });
+        } else {
+          setNewOrdersCount(loadOrders(norm.slug).filter((o) => o.status === 'new').length);
+        }
       } catch {
         if (!active) return;
         const local = loadShop(targetSlug) ?? loadShop(demoShop.slug) ?? structuredClone(demoShop);
@@ -264,6 +290,7 @@ export default function Constructor() {
         setProdCatId(cat.categories[0]?.id ?? null);
         setOnlineLoaded(apiReachable);
         setIsOwner(!apiReachable || ownedList.some((s) => s.slug === norm.slug));
+        setNewOrdersCount(loadOrders(norm.slug).filter((o) => o.status === 'new').length);
       }
 
       fetchWalletApi()
@@ -290,6 +317,28 @@ export default function Constructor() {
     () => customBots.filter((b) => b.target_type === 'shop' && b.target_id === shop.id),
     [customBots, shop.id],
   );
+  const filteredProducts = useMemo(() => {
+    const q = prodSearch.trim().toLowerCase();
+    return products.filter((p) => {
+      if (prodFilterCat === 'none' && p.category_id != null) return false;
+      if (typeof prodFilterCat === 'number' && p.category_id !== prodFilterCat) return false;
+      if (q) {
+        const hay = `${p.name} ${p.description ?? ''} ${p.unit ?? ''}`.toLowerCase();
+        return hay.includes(q);
+      }
+      return true;
+    });
+  }, [products, prodSearch, prodFilterCat]);
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isDirty]);
 
   const patch = {
     theme: (p: Partial<ThemeConfig['theme']>) =>
@@ -374,12 +423,18 @@ export default function Constructor() {
     });
   };
 
-  const newOrdersCount = loadOrders(shop.slug).filter((o) => o.status === 'new').length;
-
   const patchPromo = (id: number, p: Partial<PromoBanner>) =>
     patch.branding({
       promo_banners: theme.branding.promo_banners.map((b) => (b.id === id ? { ...b, ...p } : b)),
     });
+
+  const movePromo = (index: number, dir: -1 | 1) => {
+    const list = [...theme.branding.promo_banners];
+    const target = index + dir;
+    if (target < 0 || target >= list.length) return;
+    [list[index], list[target]] = [list[target], list[index]];
+    patch.branding({ promo_banners: list });
+  };
 
   const addPromo = () => {
     if (theme.branding.promo_banners.length >= MAX_PROMOS) return;
@@ -734,6 +789,7 @@ export default function Constructor() {
     try {
       const sub = await upgradeShopToProApi(shop.id);
       setEffectivePlan(sub.plan);
+      if (sub.pro_ends_at) setProEndsAt(sub.pro_ends_at);
       const w = await fetchWalletApi();
       setWalletBalance(Number(w.balance));
       setBotMsg('✅ PRO tarif 30 kunga faollashtirildi!');
@@ -741,6 +797,30 @@ export default function Constructor() {
       setBotMsg(e instanceof Error ? e.message : 'Tarifni yangilashda xatolik');
     } finally {
       setUpgradingPlan(false);
+    }
+  };
+
+  const handleDeleteShop = async () => {
+    if (deletingShop) return;
+    setDeletingShop(true);
+    setSaveError('');
+    try {
+      await deleteShopApi(shop.slug);
+      clearShopConfig(shop.slug);
+      const remaining = myShops.filter((s) => s.slug !== shop.slug);
+      setMyShops(remaining);
+      setConfirmDeleteShop(false);
+      if (remaining.length > 0) {
+        setActiveShopSlug(remaining[0].slug);
+        navigate(`/constructor/${remaining[0].slug}`);
+      } else {
+        setActiveShopSlug(demoShop.slug);
+        navigate('/constructor');
+      }
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : "Do'konni o'chirishda xatolik");
+    } finally {
+      setDeletingShop(false);
     }
   };
 
@@ -1162,7 +1242,7 @@ export default function Constructor() {
                   {theme.branding.promo_banners.length === 0 && (
                     <p className="text-xs text-zinc-500">Hozircha aksiya bannerlari yo'q.</p>
                   )}
-                  {theme.branding.promo_banners.map((b) => (
+                  {theme.branding.promo_banners.map((b, idx) => (
                     <div
                       key={b.id}
                       className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/60 p-3.5"
@@ -1195,14 +1275,34 @@ export default function Constructor() {
                             </select>
                           </Field>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => removePromo(b.id)}
-                          className="mt-6 grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-white/10 text-zinc-400 transition hover:border-rose-500/50 hover:text-rose-400"
-                          aria-label="O'chirish"
-                        >
-                          <XIcon className="text-xs" />
-                        </button>
+                        <div className="mt-6 flex flex-col gap-1">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => movePromo(idx, -1)}
+                            className="grid h-7 w-7 place-items-center rounded-lg border border-white/10 text-zinc-400 transition hover:text-white disabled:opacity-25"
+                            aria-label="Yuqoriga"
+                          >
+                            <ChevronUpIcon className="text-xs" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === theme.branding.promo_banners.length - 1}
+                            onClick={() => movePromo(idx, 1)}
+                            className="grid h-7 w-7 place-items-center rounded-lg border border-white/10 text-zinc-400 transition hover:text-white disabled:opacity-25"
+                            aria-label="Pastga"
+                          >
+                            <ChevronDownIcon className="text-xs" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removePromo(b.id)}
+                            className="grid h-7 w-7 place-items-center rounded-lg border border-white/10 text-zinc-400 transition hover:border-rose-500/50 hover:text-rose-400"
+                            aria-label="O'chirish"
+                          >
+                            <XIcon className="text-xs" />
+                          </button>
+                        </div>
                       </div>
                       <ImageUpload
                         label="Banner rasmi (ixtiyoriy)"
@@ -1254,6 +1354,26 @@ export default function Constructor() {
                   value={theme.texts.footer_note ?? ''}
                   onChange={(footer_note) => patch.texts({ footer_note })}
                 />
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <TextField
+                    label="Aloqa telefoni"
+                    value={theme.texts.contact_phone ?? ''}
+                    onChange={(contact_phone) => patch.texts({ contact_phone })}
+                    placeholder="+998 90 123-45-67"
+                  />
+                  <TextField
+                    label="Telegram"
+                    value={theme.texts.telegram_url ?? ''}
+                    onChange={(telegram_url) => patch.texts({ telegram_url })}
+                    placeholder="@username"
+                  />
+                  <TextField
+                    label="Instagram"
+                    value={theme.texts.instagram_url ?? ''}
+                    onChange={(instagram_url) => patch.texts({ instagram_url })}
+                    placeholder="@instagram"
+                  />
+                </div>
               </>
             )}
 
@@ -1496,6 +1616,46 @@ export default function Constructor() {
                     </>
                   )}
                 </div>
+
+                {onlineLoaded && isOwner && (
+                  <div className="rounded-xl border border-rose-500/25 bg-rose-500/5 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-bold text-rose-300">Do'konni o'chirish</p>
+                        <p className="mt-0.5 text-[11px] text-zinc-400">
+                          Barcha mahsulotlar, kategoriyalar va buyurtmalar tarixi o'chiriladi.
+                        </p>
+                      </div>
+                      {!confirmDeleteShop ? (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteShop(true)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
+                        >
+                          <TrashIcon className="text-xs" /> O'chirish
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteShop(false)}
+                            className="rounded-xl border border-white/10 px-3 py-1.5 text-xs font-semibold text-zinc-300 hover:text-white"
+                          >
+                            Bekor
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingShop}
+                            onClick={handleDeleteShop}
+                            className="rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-500 disabled:opacity-50"
+                          >
+                            {deletingShop ? "O'chirilmoqda..." : "Ha, o'chirish"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </>
             )}
 
@@ -1662,16 +1822,64 @@ export default function Constructor() {
                   </button>
                 </div>
 
-                <div className="space-y-2">
-                  {products.map((p) => {
+                <div className="space-y-2.5">
+                  {products.length > 0 && (
+                    <div className="flex flex-col gap-2 sm:flex-row">
+                      <div className="relative flex-1">
+                        <SearchIcon className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-zinc-500" />
+                        <input
+                          type="search"
+                          value={prodSearch}
+                          onChange={(e) => setProdSearch(e.target.value)}
+                          placeholder="Mahsulotlardan qidirish..."
+                          className="w-full rounded-xl border border-white/10 bg-zinc-950/70 py-2 pl-8 pr-3 text-xs text-white placeholder:text-zinc-500 outline-none focus:border-indigo-400"
+                        />
+                      </div>
+                      <select
+                        value={String(prodFilterCat)}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          if (v === 'all' || v === 'none') setProdFilterCat(v);
+                          else setProdFilterCat(Number(v));
+                        }}
+                        className="rounded-xl border border-white/10 bg-zinc-950/70 px-3 py-2 text-xs text-zinc-200 outline-none focus:border-indigo-400"
+                      >
+                        <option value="all">Barcha kategoriyalar ({products.length})</option>
+                        <option value="none">Kategoriyasiz</option>
+                        {categories.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.emoji ? `${c.emoji} ` : ''}
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {filteredProducts.length === 0 && (
+                    <p className="rounded-xl border border-dashed border-white/10 py-6 text-center text-xs text-zinc-500">
+                      {products.length === 0
+                        ? "Hozircha mahsulot qo'shilmagan."
+                        : "Qidiruv bo'yicha mahsulot topilmadi."}
+                    </p>
+                  )}
+
+                  {filteredProducts.map((p) => {
                     const cat = categories.find((c) => c.id === p.category_id);
                     return (
                       <div
                         key={p.id}
-                        className={`flex items-center justify-between gap-2 rounded-xl border bg-zinc-950/60 px-3.5 py-2.5 ${
+                        className={`flex items-center justify-between gap-2.5 rounded-xl border bg-zinc-950/60 px-3 py-2.5 ${
                           editingProductId === p.id ? 'border-indigo-500' : 'border-white/10'
                         }`}
                       >
+                        <div className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-lg border border-white/10 bg-zinc-900">
+                          {p.image_url ? (
+                            <img src={p.image_url} alt={p.name} className="h-full w-full object-cover" />
+                          ) : (
+                            <span className="text-sm">{p.emoji || '🛍️'}</span>
+                          )}
+                        </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
                             <p className="truncate text-xs font-bold text-white">{p.name}</p>
@@ -1773,6 +1981,14 @@ export default function Constructor() {
                       <span className="text-zinc-400">Trial tugash sanasi:</span>
                       <span className="text-zinc-200 tabular-nums">
                         {new Date(trialEndsAt).toLocaleDateString('uz-UZ')}
+                      </span>
+                    </div>
+                  )}
+                  {effectivePlan === 'pro' && proEndsAt && (
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-zinc-400">PRO tugash sanasi:</span>
+                      <span className="text-emerald-300 tabular-nums">
+                        {new Date(proEndsAt).toLocaleDateString('uz-UZ')}
                       </span>
                     </div>
                   )}

@@ -15,7 +15,7 @@ import type { Category, Product, Shop } from '@/types';
 
 export default function Storefront() {
   const { slug } = useParams<{ slug: string }>();
-  const { setOpen } = useCart();
+  const { setOpen, setActiveShopId } = useCart();
   const [checkoutOpen, setCheckoutOpen] = useState(false);
 
   const initialCatalog = slug ? loadLocalCatalog(slug) : { categories: demoCategories, products: demoProducts };
@@ -56,6 +56,7 @@ export default function Storefront() {
 
   useEffect(() => {
     if (!shop) return;
+    setActiveShopId(shop.id);
     syncShopThemeColors(
       shop.theme_config.theme.primary_color,
       shop.theme_config.theme.background_color,
@@ -63,7 +64,7 @@ export default function Storefront() {
     return () => {
       syncShopThemeColors('secondary_bg_color', '#09090b');
     };
-  }, [shop]);
+  }, [shop, setActiveShopId]);
 
   if (!shop && loaded) {
     return (

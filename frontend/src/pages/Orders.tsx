@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { fetchShopOrdersApi, mapApiOrderToUi, updateOrderStatusApi } from '@/api/client';
+import { ApiError, fetchShopOrdersApi, mapApiOrderToUi, updateOrderStatusApi } from '@/api/client';
 import { getActiveShopSlug, loadOrders, updateOrderStatus } from '@/data/shopStore';
 import { demoShop, formatPrice } from '@/data/mock';
 import { haptic } from '@/sdk/telegram';
@@ -14,6 +14,8 @@ import {
   MapPinIcon,
   PackageIcon,
   PhoneIcon,
+  RotateCcwIcon,
+  SearchIcon,
   SlidersIcon,
   StoreIcon,
   XIcon,
@@ -61,22 +63,37 @@ export default function Orders() {
   const activeSlug = slug || getActiveShopSlug() || demoShop.slug;
   const [orders, setOrders] = useState<Order[]>(() => loadOrders(activeSlug));
   const [filter, setFilter] = useState<OrderStatus | 'all'>('all');
+  const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const reloadOrders = useCallback(
+    async (silent = false) => {
+      if (!silent) setRefreshing(true);
+      try {
+        const list = await fetchShopOrdersApi(activeSlug);
+        setOrders(list.map(mapApiOrderToUi));
+        setErrorMsg('');
+      } catch (e) {
+        if (e instanceof ApiError && !silent) {
+          setErrorMsg(e.message);
+        }
+      } finally {
+        if (!silent) setRefreshing(false);
+      }
+    },
+    [activeSlug],
+  );
 
   useEffect(() => {
-    let active = true;
     setOrders(loadOrders(activeSlug));
-    fetchShopOrdersApi(activeSlug)
-      .then((list) => {
-        if (active && list.length > 0) setOrders(list.map(mapApiOrderToUi));
-      })
-      .catch(() => {
-        /* offline demo fallback */
-      });
-    return () => {
-      active = false;
-    };
-  }, [activeSlug]);
+    reloadOrders(true);
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') reloadOrders(true);
+    }, 20000);
+    return () => window.clearInterval(id);
+  }, [activeSlug, reloadOrders]);
 
   const newCount = useMemo(() => orders.filter((o) => o.status === 'new').length, [orders]);
   const totalRevenue = useMemo(
@@ -84,18 +101,30 @@ export default function Orders() {
     [orders],
   );
 
-  const visible = useMemo(
-    () => (filter === 'all' ? orders : orders.filter((o) => o.status === filter)),
-    [orders, filter],
-  );
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (filter !== 'all' && o.status !== filter) return false;
+      if (q) {
+        const hay = `${o.number} ${o.customer_name} ${o.customer_phone}`.toLowerCase();
+        return hay.includes(q);
+      }
+      return true;
+    });
+  }, [orders, filter, query]);
 
   const changeStatus = async (id: number, status: OrderStatus) => {
+    setErrorMsg('');
+    const prevOrders = orders;
     setOrders(updateOrderStatus(id, status, activeSlug));
     haptic(status === 'cancelled' ? 'warning' : 'success');
     try {
       await updateOrderStatusApi(activeSlug, id, status);
-    } catch {
-      /* offline demo fallback */
+    } catch (e) {
+      if (e instanceof ApiError) {
+        setOrders(prevOrders);
+        setErrorMsg(e.message);
+      }
     }
   };
 
@@ -118,12 +147,24 @@ export default function Orders() {
               </p>
             </div>
           </div>
-          <Link
-            to={`/constructor/${activeSlug}`}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-white/20 hover:text-white"
-          >
-            <SlidersIcon className="text-sm text-indigo-400" /> Konstruktor
-          </Link>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => reloadOrders(false)}
+              disabled={refreshing}
+              className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 bg-zinc-900 text-zinc-300 transition hover:border-white/20 hover:text-white disabled:opacity-50"
+              aria-label="Yangilash"
+              title="Buyurtmalarni yangilash"
+            >
+              <RotateCcwIcon className={`text-sm ${refreshing ? 'animate-spin' : ''}`} />
+            </button>
+            <Link
+              to={`/constructor/${activeSlug}`}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-white/20 hover:text-white"
+            >
+              <SlidersIcon className="text-sm text-indigo-400" /> Konstruktor
+            </Link>
+          </div>
         </div>
 
         <div className="no-scrollbar mx-auto flex max-w-3xl gap-1.5 overflow-x-auto px-4 pb-3">
@@ -149,8 +190,28 @@ export default function Orders() {
       </header>
 
       <main className="mx-auto max-w-3xl space-y-4 px-4 py-5">
+        {errorMsg && (
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+            <span>{errorMsg}</span>
+            <button type="button" onClick={() => setErrorMsg('')} aria-label="Yopish">
+              <XIcon className="text-xs" />
+            </button>
+          </div>
+        )}
+
         {orders.length > 0 && (
-          <div className="grid grid-cols-3 gap-2.5">
+          <>
+            <div className="relative">
+              <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs text-zinc-500" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Buyurtma raqami, mijoz ismi yoki telefon bo'yicha qidirish..."
+                className="w-full rounded-xl border border-white/10 bg-zinc-900/70 py-2.5 pl-9 pr-3.5 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div className="grid grid-cols-3 gap-2.5">
             <div className="rounded-2xl border border-white/10 bg-zinc-900/70 p-3.5">
               <div className="text-[11px] font-semibold text-zinc-500">Jami</div>
               <div className="mt-1 text-lg font-extrabold tabular-nums">{orders.length}</div>
@@ -166,6 +227,7 @@ export default function Orders() {
               </div>
             </div>
           </div>
+          </>
         )}
 
         {visible.length === 0 ? (
@@ -259,20 +321,32 @@ export default function Orders() {
                           </p>
                           {order.pickup_type === 'delivery' ? (
                             <>
-                              <p className="flex items-start gap-1.5 text-zinc-300">
-                                <MapPinIcon className="mt-0.5 shrink-0 text-zinc-400" />
-                                <span>{order.address}</span>
-                              </p>
-                              {order.delivery_time && (
-                                <p className="flex items-center gap-1.5 text-zinc-300">
-                                  <ClockIcon className="text-zinc-400" />
-                                  <span>{formatWhen(order.delivery_time)}</span>
+                              {order.address && (
+                                <p className="flex items-start gap-1.5 text-zinc-300">
+                                  <MapPinIcon className="mt-0.5 shrink-0 text-zinc-400" />
+                                  <span>{order.address}</span>
                                 </p>
+                              )}
+                              {order.latitude != null && order.longitude != null && (
+                                <a
+                                  href={`https://maps.google.com/?q=${order.latitude},${order.longitude}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 font-semibold text-sky-400 hover:underline"
+                                >
+                                  <MapPinIcon /> Xaritada ko'rish
+                                </a>
                               )}
                             </>
                           ) : (
                             <p className="flex items-center gap-1.5 text-zinc-400">
                               <StoreIcon /> Do'kondan olib ketadi
+                            </p>
+                          )}
+                          {order.delivery_time && (
+                            <p className="flex items-center gap-1.5 text-zinc-300">
+                              <ClockIcon className="text-zinc-400" />
+                              <span>{formatWhen(order.delivery_time)}</span>
                             </p>
                           )}
                           <p className="flex items-center gap-1.5 text-zinc-300">
