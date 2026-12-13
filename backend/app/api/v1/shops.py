@@ -14,6 +14,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.redis import check_rate_limit
 from app.core.security import get_current_user, get_optional_user
+from app.core.uz_geo import normalize_district, normalize_region
 from app.db.base import utcnow
 from app.db.session import get_db
 from app.models.core import CustomBot, Subscription, User
@@ -323,13 +324,16 @@ async def create_shop(
     theme = default_theme_config()
     theme["texts"]["hero_title"] = payload.name
 
+    normalized_region = normalize_region(payload.region)
+    normalized_district = normalize_district(normalized_region, payload.district)
+
     shop = Shop(
         owner_id=user.id,
         slug=slug,
         name=payload.name.strip(),
         is_public=payload.is_public,
-        region=payload.region.strip(),
-        district=payload.district.strip(),
+        region=normalized_region,
+        district=normalized_district,
         category_type=payload.category_type.strip(),
         channel_id=payload.channel_id,
         theme_config=theme,
@@ -410,6 +414,11 @@ async def update_shop(
                     detail="Do'kon nomi, viloyat, tuman va soha kamida 2 ta belgidan iborat bo'lishi kerak",
                 )
             updates[str_field] = cleaned
+    if "region" in updates and updates["region"] is not None:
+        updates["region"] = normalize_region(updates["region"])
+    if "district" in updates and updates["district"] is not None:
+        target_region = updates.get("region") or shop.region
+        updates["district"] = normalize_district(target_region, updates["district"])
     if "channel_id" in updates:
         ch = updates["channel_id"]
         updates["channel_id"] = ch.strip() if isinstance(ch, str) and ch.strip() else None

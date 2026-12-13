@@ -1,5 +1,5 @@
 import { Field, TextField, Toggle } from '@/components/constructor/controls';
-import { SHOP_CATEGORY_TYPES, UZ_REGIONS } from '@/data/constants';
+import { SHOP_CATEGORY_TYPES, UZ_REGIONS, getDistrictsForRegion } from '@/data/constants';
 import { TrashIcon } from '@/components/ui/icons';
 import type { Shop } from '@/types';
 
@@ -42,6 +42,7 @@ export function ShopSettingsTab({
   handleDeleteShop,
 }: ShopSettingsTabProps) {
   const patch = { shop: patchShop };
+  const districtOptions = getDistrictsForRegion(shop.region);
   return (
     <>
                 <div className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/40 p-4">
@@ -58,7 +59,16 @@ export function ShopSettingsTab({
                     <Field label="Viloyat">
                       <select
                         value={shop.region}
-                        onChange={(e) => patch.shop({ region: e.target.value })}
+                        onChange={(e) => {
+                          const nextRegion = e.target.value;
+                          const nextDistricts = getDistrictsForRegion(nextRegion);
+                          patch.shop({
+                            region: nextRegion,
+                            district: nextDistricts.includes(shop.district)
+                              ? shop.district
+                              : (nextDistricts[0] ?? ''),
+                          });
+                        }}
                         className="w-full rounded-xl border border-white/10 bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-100 outline-none focus:border-indigo-400"
                       >
                         {!REGION_OPTIONS.includes(shop.region) && (
@@ -71,12 +81,22 @@ export function ShopSettingsTab({
                         ))}
                       </select>
                     </Field>
-                    <TextField
-                      label="Shahar / Tuman"
-                      value={shop.district}
-                      onChange={(district) => patch.shop({ district })}
-                      placeholder="Masalan: Farg'ona shahri"
-                    />
+                    <Field label="Shahar / Tuman">
+                      <select
+                        value={shop.district}
+                        onChange={(e) => patch.shop({ district: e.target.value })}
+                        className="w-full rounded-xl border border-white/10 bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-100 outline-none focus:border-indigo-400"
+                      >
+                        {shop.district && !districtOptions.includes(shop.district) && (
+                          <option value={shop.district}>{shop.district}</option>
+                        )}
+                        {districtOptions.map((d) => (
+                          <option key={d} value={d}>
+                            {d}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
                   </div>
                   <Field label="Soha">
                     <select

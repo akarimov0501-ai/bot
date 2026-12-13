@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { fetchPublicCatalog } from '@/api/client';
-import { SHOP_CATEGORY_TYPES, UZ_REGIONS } from '@/data/constants';
+import { SHOP_CATEGORY_TYPES, UZ_REGIONS, getDistrictsForRegion } from '@/data/constants';
 import { demoShop } from '@/data/mock';
 import { MapPinIcon, SearchIcon, SlidersIcon, StoreIcon, TagIcon } from '@/components/ui/icons';
 import { resolveAppRole } from '@/utils/role';
@@ -20,6 +20,10 @@ export default function Catalog() {
   const [categoryType, setCategoryType] = useState('Barchasi');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
+  const districtOptions = useMemo(
+    () => (region === 'Barchasi' ? [] : getDistrictsForRegion(region)),
+    [region]
+  );
 
   useEffect(() => {
     let active = true;
@@ -175,7 +179,10 @@ export default function Catalog() {
             <div className="sm:col-span-3">
               <select
                 value={region}
-                onChange={(e) => setRegion(e.target.value)}
+                onChange={(e) => {
+                  setRegion(e.target.value);
+                  setDistrict('');
+                }}
                 aria-label="Viloyat"
                 className="min-h-[44px] w-full rounded-md border border-platform-border bg-platform-surface px-3 py-2.5 text-base font-medium text-platform-ink focus:border-platform-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-platform-brand/25 sm:text-sm"
               >
@@ -188,14 +195,30 @@ export default function Catalog() {
             </div>
 
             <div className="sm:col-span-2">
-              <input
-                type="text"
-                value={district}
-                onChange={(e) => setDistrict(e.target.value)}
-                placeholder="Tuman"
-                aria-label="Shahar yoki tuman"
-                className="min-h-[44px] w-full rounded-md border border-platform-border bg-platform-surface px-3 py-2.5 text-base text-platform-ink placeholder:text-platform-muted/75 focus:border-platform-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-platform-brand/25 sm:text-sm"
-              />
+              {districtOptions.length > 0 ? (
+                <select
+                  value={district}
+                  onChange={(e) => setDistrict(e.target.value)}
+                  aria-label="Shahar yoki tuman"
+                  className="min-h-[44px] w-full rounded-md border border-platform-border bg-platform-surface px-3 py-2.5 text-base font-medium text-platform-ink focus:border-platform-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-platform-brand/25 sm:text-sm"
+                >
+                  <option value="">Barcha tumanlar</option>
+                  {districtOptions.map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  value={district}
+                  onChange={(e) => setDistrict(e.target.value)}
+                  placeholder="Tuman"
+                  aria-label="Shahar yoki tuman"
+                  className="min-h-[44px] w-full rounded-md border border-platform-border bg-platform-surface px-3 py-2.5 text-base text-platform-ink placeholder:text-platform-muted/75 focus:border-platform-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-platform-brand/25 sm:text-sm"
+                />
+              )}
             </div>
 
             <div className="sm:col-span-2">

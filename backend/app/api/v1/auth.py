@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.security import get_current_user
+from app.core.uz_geo import normalize_district, normalize_region
 from app.db.session import get_db
 from app.models.core import CustomBot, User, WalletTransaction
 from app.models.shop import Shop
@@ -39,9 +40,9 @@ async def save_contact(
     if payload.full_name:
         user.full_name = payload.full_name.strip()
     if payload.region is not None:
-        user.region = payload.region.strip()
+        user.region = normalize_region(payload.region)
     if payload.district is not None:
-        user.district = payload.district.strip()
+        user.district = normalize_district(user.region or "", payload.district)
     await db.commit()
     await db.refresh(user)
     return user

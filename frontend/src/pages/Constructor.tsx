@@ -36,7 +36,7 @@ import { SectionsTab } from '@/components/constructor/tabs/SectionsTab';
 import { ShopSettingsTab } from '@/components/constructor/tabs/ShopSettingsTab';
 import { ProductsTab } from '@/components/constructor/tabs/ProductsTab';
 import { PlanBotTab } from '@/components/constructor/tabs/PlanBotTab';
-import { SHOP_CATEGORY_TYPES, UZ_REGIONS } from '@/data/constants';
+import { SHOP_CATEGORY_TYPES, UZ_REGIONS, getDistrictsForRegion } from '@/data/constants';
 import { defaultTheme, demoShop, formatPrice } from '@/data/mock';
 import {
   clearShopConfig,
@@ -235,7 +235,9 @@ function ConstructorContent() {
   const [newShopOpen, setNewShopOpen] = useState(() => searchParams.get('new') === '1');
   const [newShopName, setNewShopName] = useState('');
   const [newShopRegion, setNewShopRegion] = useState(REGION_OPTIONS[0]);
-  const [newShopDistrict, setNewShopDistrict] = useState('');
+  const [newShopDistrict, setNewShopDistrict] = useState(
+    () => getDistrictsForRegion(REGION_OPTIONS[0])[0] ?? ''
+  );
   const [newShopCatType, setNewShopCatType] = useState(CATEGORY_TYPE_OPTIONS[0]);
   const [newShopPublic, setNewShopPublic] = useState(true);
   const [newShopErr, setNewShopErr] = useState('');
@@ -1094,7 +1096,7 @@ function ConstructorContent() {
       });
       setNewShopOpen(false);
       setNewShopName('');
-      setNewShopDistrict('');
+      setNewShopDistrict(getDistrictsForRegion(newShopRegion)[0] ?? '');
       setActiveShopSlug(created.slug);
       navigate(`/constructor/${created.slug}`);
     } catch (e) {
@@ -1560,7 +1562,12 @@ function ConstructorContent() {
             <Field label="Viloyat">
               <select
                 value={newShopRegion}
-                onChange={(e) => setNewShopRegion(e.target.value)}
+                onChange={(e) => {
+                  const nextRegion = e.target.value;
+                  setNewShopRegion(nextRegion);
+                  const nextDistricts = getDistrictsForRegion(nextRegion);
+                  setNewShopDistrict(nextDistricts[0] ?? '');
+                }}
                 className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 outline-none focus:border-indigo-400"
               >
                 {REGION_OPTIONS.map((r) => (
@@ -1570,12 +1577,19 @@ function ConstructorContent() {
                 ))}
               </select>
             </Field>
-            <TextField
-              label="Shahar / Tuman"
-              value={newShopDistrict}
-              onChange={setNewShopDistrict}
-              placeholder="Masalan: Marg'ilon shahri"
-            />
+            <Field label="Shahar / Tuman">
+              <select
+                value={newShopDistrict}
+                onChange={(e) => setNewShopDistrict(e.target.value)}
+                className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100 outline-none focus:border-indigo-400"
+              >
+                {getDistrictsForRegion(newShopRegion).map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </Field>
             <Field label="Soha">
               <select
                 value={newShopCatType}
