@@ -94,8 +94,8 @@ async def check_expired_trials() -> int:
                 notices.append(
                     (
                         owner.telegram_id,
-                        f"ℹ️ <b>{shop_name}</b> do'konining 14 kunlik sinov (Trial) muddati tugadi va bepul (FREE) tarifga o'tdi.\n"
-                        f"Cheksiz mahsulot va shaxsiy bot uchun PRO tarifni ({settings.PRO_SHOP_MONTHLY_PRICE:,} so'm/oy) yoqishingiz mumkin.",
+                        f"ℹ️ <b>{shop_name}</b> do'konining {settings.SHOP_TRIAL_DAYS} kunlik sinov (Trial) muddati tugadi va bepul qo'shilishga (FREE) o'tdi.\n"
+                        f"Cheksiz mahsulot va qo'shimcha imkoniyatlar uchun Do'kon ochish to'lovini ({settings.PRO_SHOP_MONTHLY_PRICE:,} so'm/oy) yoqishingiz mumkin.",
                     )
                 )
         if expired:
@@ -217,7 +217,7 @@ async def process_expired_pro_subscriptions() -> dict[str, int]:
                 notices.append(
                     (
                         owner.telegram_id,
-                        f"✅ <b>{shop_name}</b> do'konining PRO tarifi hamyondan avtomatik 30 kunga uzaytirildi "
+                        f"✅ <b>{shop_name}</b> do'konining Do'kon ochish to'lovi (PRO) hamyondan avtomatik 30 kunga uzaytirildi "
                         f"(-{int(price):,} so'm).\n💰 Qolgan balans: <b>{int(owner.balance):,} so'm</b>.",
                     )
                 )
@@ -228,9 +228,9 @@ async def process_expired_pro_subscriptions() -> dict[str, int]:
                     notices.append(
                         (
                             owner.telegram_id,
-                            f"⚠️ <b>{shop_name}</b> do'konining PRO muddati tugadi va FREE tarifga o'tkazildi.\n"
+                            f"⚠️ <b>{shop_name}</b> do'konining PRO muddati tugadi va bepul qo'shilishga (FREE) o'tkazildi.\n"
                             f"Hamyonda mablag' yetarli emas (kerak: {int(price):,} so'm, balans: {int(owner.balance):,} so'm).\n"
-                            f"Agar shaxsiy sub-bot ulangan bo'lsa, u {settings.CUSTOM_BOT_GRACE_DAYS} kunlik imtiyozli davrdan so'ng vaqtincha to'xtatiladi.",
+                            f"Bepul qo'shilishda {settings.SHOP_FREE_PRODUCT_LIMIT} tagacha mahsulot va {settings.FREE_CUSTOM_BOT_LIMIT} ta shaxsiy sub-bot abadiy bepul ishlashda davom etadi.",
                         )
                     )
 
@@ -253,13 +253,20 @@ async def enforce_custom_bot_grace_period() -> int:
 
     async with AsyncSessionLocal() as db:
         bots_res = await db.execute(
-            select(CustomBot).where(
+            select(CustomBot)
+            .where(
                 CustomBot.is_active.is_(True),
                 CustomBot.target_type == "shop",
             )
+            .order_by(CustomBot.id.asc())
         )
         active_bots = list(bots_res.scalars().all())
+        seen_per_shop: dict[int, int] = {}
         for cb in active_bots:
+            seen_per_shop[cb.target_id] = seen_per_shop.get(cb.target_id, 0) + 1
+            # Free tarifdagi dastlabki FREE_CUSTOM_BOT_LIMIT ta sub-bot abadiy bepul ishlaydi
+            if seen_per_shop[cb.target_id] <= settings.FREE_CUSTOM_BOT_LIMIT:
+                continue
             sub_res = await db.execute(
                 select(Subscription).where(
                     Subscription.module == "shop",

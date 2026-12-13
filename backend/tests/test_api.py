@@ -1212,24 +1212,22 @@ def test_subscription_worker_reminders_autorenew_and_grace_period():
             assert res_pro["renewed"] == 1
             assert res_pro["downgraded"] == 1
 
-            # Rich balansidan 49,000 yechilgan bo'lishi kerak (51,000 qoladi)
+            # Rich balansidan 15,000 yechilgan bo'lishi kerak (85,000 qoladi)
             w_rich = (await client.get("/api/v1/wallet", headers=h_rich)).json()
-            assert float(w_rich["balance"]) == 51000.0
+            assert float(w_rich["balance"]) == float(100000 - settings.PRO_SHOP_MONTHLY_PRICE)
 
-            # Grace period (3 kun) o'tgani uchun PoorShopBot pauza qilinadi
+            # 1-sub-bot Free tarifda ham abadiy bepul — grace period o'tganda ham pauza qilinmaydi
             paused = await enforce_custom_bot_grace_period()
-            assert paused == 1
-            async with AsyncSessionLocal() as db:
-                cb = (await db.execute(select(CustomBot).where(CustomBot.bot_id == 9200299))).scalar_one()
-                assert cb.is_active is False
-
-            # Poor owner hisobini to'ldirib PRO yoqsa, pauza qilingan sub-bot avtomatik qaytadi
-            await client.post("/api/v1/wallet/topup", headers=h_poor, json={"amount": 50000})
-            upg = await client.post(f"/api/v1/subscriptions/shop/{sh_poor['id']}/upgrade", headers=h_poor)
-            assert upg.status_code == 200
+            assert paused == 0
             async with AsyncSessionLocal() as db:
                 cb = (await db.execute(select(CustomBot).where(CustomBot.bot_id == 9200299))).scalar_one()
                 assert cb.is_active is True
+
+            # Poor owner hisobini to'ldirib PRO yoqsa, obuna muvaffaqiyatli faollashadi
+            await client.post("/api/v1/wallet/topup", headers=h_poor, json={"amount": 20000})
+            upg = await client.post(f"/api/v1/subscriptions/shop/{sh_poor['id']}/upgrade", headers=h_poor)
+            assert upg.status_code == 200
+            assert upg.json()["plan"] == "pro"
 
     anyio.run(scenario)
 
@@ -1718,5 +1716,41 @@ def test_stage4_super_admin_and_cloudfront_cdn():
                 assert "Bank kvitansiya #7" in logs[0]["description"]
         finally:
             settings.ADMIN_TELEGRAM_IDS = prev_admins
+
+    anyio.run(scenario)
+
+
+def test_qr_topup_providers_and_notify():
+    async def scenario():
+        await _reset_db()
+        transport = httpx.ASGITransport(app=app)
+        prev_click_qr = settings.TOPUP_CLICK_QR_URL
+        prev_paynet_qr = settings.TOPUP_PAYNET_QR_URL
+        prev_card = settings.TOPUP_CARD_NUMBER
+        try:
+            settings.TOPUP_CLICK_QR_URL = "https://example.com/click-qr.png"
+            settings.TOPUP_PAYNET_QR_URL = "https://example.com/paynet-qr.png"
+            settings.TOPUP_CARD_NUMBER = "8600 0000 0000 0000"
+            user_h = {"Authorization": "tma dev:888001:QrSeller"}
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                prov = await client.get("/api/v1/payments/providers")
+                assert prov.status_code == 200
+                data = prov.json()
+                assert data["qr_topup"]["enabled"] is True
+                assert data["qr_topup"]["click_qr_url"] == "https://example.com/click-qr.png"
+                assert data["qr_topup"]["paynet_qr_url"] == "https://example.com/paynet-qr.png"
+                assert data["qr_topup"]["card_number"] == "8600 0000 0000 0000"
+
+                notify = await client.post(
+                    "/api/v1/payments/qr-notify",
+                    headers=user_h,
+                    json={"provider": "paynet_qr", "amount": 49000},
+                )
+                assert notify.status_code == 200
+                assert notify.json()["ok"] is True
+        finally:
+            settings.TOPUP_CLICK_QR_URL = prev_click_qr
+            settings.TOPUP_PAYNET_QR_URL = prev_paynet_qr
+            settings.TOPUP_CARD_NUMBER = prev_card
 
     anyio.run(scenario)

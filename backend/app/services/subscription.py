@@ -77,8 +77,8 @@ async def enforce_shop_product_limit(db: AsyncSession, shop_id: int) -> None:
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
             detail=(
-                f"Bepul tarifda maksimal {settings.SHOP_FREE_PRODUCT_LIMIT} ta mahsulot qo'shish mumkin. "
-                f"11-mahsulot va cheksiz katalog uchun hamyondan PRO tarifni ({settings.PRO_SHOP_MONTHLY_PRICE:,} so'm/oy) yoqing."
+                f"Bepul qo'shilishda maksimal {settings.SHOP_FREE_PRODUCT_LIMIT} ta mahsulot qo'shish mumkin. "
+                f"11-mahsulot va cheksiz katalog uchun hamyondan Do'kon ochish to'lovini ({settings.PRO_SHOP_MONTHLY_PRICE:,} so'm/oy) yoqing."
             ),
         )
 
@@ -103,7 +103,7 @@ async def upgrade_subscription_from_wallet(
         user_id=user.id,
         amount=-price,
         tx_type="subscription",
-        description=f"{module.upper()} #{target_id} uchun 30 kunlik PRO tarif",
+        description=f"{module.upper()} #{target_id} uchun 30 kunlik Do'kon ochish to'lovi (PRO)",
         reference_id=f"{module}:{target_id}",
     )
     db.add(tx)

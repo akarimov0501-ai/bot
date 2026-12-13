@@ -298,6 +298,38 @@ export function createPaymentInvoiceApi(payload: {
   });
 }
 
+export interface QrTopupConfig {
+  enabled: boolean;
+  click_qr_url?: string | null;
+  click_pay_url?: string | null;
+  paynet_qr_url?: string | null;
+  paynet_pay_url?: string | null;
+  card_number?: string | null;
+  card_holder?: string | null;
+  admin_contact?: string | null;
+}
+
+export interface PaymentProvidersInfo {
+  click: boolean;
+  payme: boolean;
+  pro_shop_monthly_price: number;
+  qr_topup: QrTopupConfig;
+}
+
+export function fetchPaymentProvidersApi(): Promise<PaymentProvidersInfo> {
+  return request<PaymentProvidersInfo>('/payments/providers');
+}
+
+export function notifyQrTopupApi(payload: {
+  provider: 'click_qr' | 'paynet_qr' | 'card';
+  amount: number;
+}): Promise<{ ok: boolean; notified_admins: number; message: string }> {
+  return request('/payments/qr-notify', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function fetchMyInvoicesApi(): Promise<PaymentInvoiceOut[]> {
   return request<PaymentInvoiceOut[]>('/payments/invoices');
 }

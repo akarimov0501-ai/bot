@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.redis import check_rate_limit
 from app.core.security import get_current_user
 from app.db.session import get_db
 from app.models.core import PaymentInvoice, User
@@ -18,7 +19,9 @@ from app.services.payments import (
     compute_click_complete_sign,
     compute_click_prepare_sign,
     create_payment_invoice,
+    get_qr_topup_config,
     is_provider_configured,
+    notify_admins_qr_topup,
     verify_payme_basic_auth,
 )
 
@@ -64,6 +67,26 @@ async def get_payment_providers() -> dict[str, Any]:
         "click": is_provider_configured("click"),
         "payme": is_provider_configured("payme"),
         "pro_shop_monthly_price": settings.PRO_SHOP_MONTHLY_PRICE,
+        "qr_topup": get_qr_topup_config(),
+    }
+
+
+class QrTopupNotifyIn(BaseModel):
+    provider: Literal["click_qr", "paynet_qr", "card"] = "click_qr"
+    amount: Decimal = Field(ge=Decimal("1000"), le=Decimal("50000000"))
+
+
+@router.post("/qr-notify")
+async def notify_qr_topup(
+    payload: QrTopupNotifyIn,
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    await check_rate_limit(f"qr_notify:{user.id}", limit=3, window_seconds=120)
+    sent = await notify_admins_qr_topup(user, payload.provider, payload.amount)
+    return {
+        "ok": True,
+        "notified_admins": sent,
+        "message": "To'lov xabari adminga yuborildi. Tasdiqlangach balansingiz yangilanadi.",
     }
 
 

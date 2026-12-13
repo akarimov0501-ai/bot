@@ -1,7 +1,8 @@
+import { useState } from 'react';
 import { TextField, Toggle } from '@/components/constructor/controls';
 import { formatPrice } from '@/data/mock';
 import { CheckIcon, CopyIcon } from '@/components/ui/icons';
-import type { CustomBotInfo } from '@/api/client';
+import type { CustomBotInfo, PaymentProvidersInfo } from '@/api/client';
 import type { Shop } from '@/types';
 
 export interface PlanBotTabProps {
@@ -22,6 +23,9 @@ export interface PlanBotTabProps {
   setTopupProvider: (v: 'click' | 'payme') => void;
   setTopupAmount: (v: string) => void;
   handleCreateTopup: () => void;
+  paymentProviders: PaymentProvidersInfo | null;
+  qrNotifying: boolean;
+  handleNotifyQrTopup: (provider: 'click_qr' | 'paynet_qr' | 'card') => void;
   shopBots: CustomBotInfo[];
   botToken: string;
   connectingBot: boolean;
@@ -50,6 +54,9 @@ export function PlanBotTab(props: PlanBotTabProps) {
     setTopupProvider,
     setTopupAmount,
     handleCreateTopup,
+    paymentProviders,
+    qrNotifying,
+    handleNotifyQrTopup,
     shopBots,
     botToken,
     connectingBot,
@@ -59,6 +66,32 @@ export function PlanBotTab(props: PlanBotTabProps) {
     handleDisconnectBot,
   } = props;
   const patch = { shop: patchShop };
+  const monthlyPrice = paymentProviders?.pro_shop_monthly_price ?? 15000;
+  const qr = paymentProviders?.qr_topup;
+  const hasClickQr = Boolean(qr?.click_qr_url || qr?.click_pay_url);
+  const hasPaynetQr = Boolean(qr?.paynet_qr_url || qr?.paynet_pay_url);
+  const hasCard = Boolean(qr?.card_number);
+  const defaultQrTab: 'click_qr' | 'paynet_qr' | 'card' = hasClickQr
+    ? 'click_qr'
+    : hasPaynetQr
+    ? 'paynet_qr'
+    : 'card';
+  const [qrTab, setQrTab] = useState<'click_qr' | 'paynet_qr' | 'card'>(defaultQrTab);
+  const [copiedCard, setCopiedCard] = useState(false);
+
+  const activeQrTab =
+    (qrTab === 'click_qr' && !hasClickQr) ||
+    (qrTab === 'paynet_qr' && !hasPaynetQr) ||
+    (qrTab === 'card' && !hasCard)
+      ? defaultQrTab
+      : qrTab;
+
+  const handleCopyCard = () => {
+    if (!qr?.card_number) return;
+    navigator.clipboard?.writeText(qr.card_number).catch(() => {});
+    setCopiedCard(true);
+    setTimeout(() => setCopiedCard(false), 1800);
+  };
   return (
     <>
                 <Toggle
@@ -106,7 +139,7 @@ export function PlanBotTab(props: PlanBotTabProps) {
                     <strong className="text-emerald-400 tabular-nums">{formatPrice(walletBalance)}</strong>
                   </div>
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-zinc-400">Joriy tarif:</span>
+                    <span className="text-zinc-400">Do'kon ochish holati:</span>
                     <strong className="uppercase text-indigo-400">{effectivePlan}</strong>
                   </div>
                   {effectivePlan === 'trial' && trialEndsAt && (
@@ -125,6 +158,14 @@ export function PlanBotTab(props: PlanBotTabProps) {
                       </span>
                     </div>
                   )}
+                  <div className="rounded-lg border border-white/10 bg-zinc-900/70 p-2.5 text-[11px] leading-relaxed text-zinc-300">
+                    <p>
+                      <strong className="text-zinc-100">🆓 Bepul qo'shilish (Abadiy):</strong> 10 tagacha mahsulot, 1 ta shaxsiy sub-bot, katalog va buyurtmalar.
+                    </p>
+                    <p className="mt-1">
+                      <strong className="text-indigo-300">⚡ Do'kon ochish to'lovi ({formatPrice(monthlyPrice)}/oy):</strong> Cheksiz mahsulotlar, promo-kodlar, mijozlarga broadcast, analitika va ko‘p sub-botlar.
+                    </p>
+                  </div>
                   <button
                     type="button"
                     disabled={upgradingPlan}
@@ -134,76 +175,208 @@ export function PlanBotTab(props: PlanBotTabProps) {
                     {upgradingPlan
                       ? 'Faollashtirilmoqda...'
                       : effectivePlan === 'pro'
-                      ? "PRO tarifni 30 kunga uzaytirish (49 000 so'm)"
-                      : "PRO tarifni hamyondan faollashtirish (49 000 so'm/oy)"}
+                      ? `Do'kon ochish to'lovini uzaytirish (30 kun · ${formatPrice(monthlyPrice)})`
+                      : `Do'kon ochish to'lovini faollashtirish (${formatPrice(monthlyPrice)}/oy)`}
                   </button>
                 </div>
 
                 <div className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/60 p-4">
-                  <p className="text-xs font-bold text-white">💳 Hisobni to'ldirish (Click / Payme)</p>
-                  <div className="grid grid-cols-2 gap-2">
-                    {(['click', 'payme'] as const).map((prov) => (
-                      <button
-                        key={prov}
-                        type="button"
-                        onClick={() => setTopupProvider(prov)}
-                        className={`rounded-lg border py-2 text-xs font-bold uppercase transition ${
-                          topupProvider === prov
-                            ? 'border-indigo-400 bg-indigo-500/20 text-white'
-                            : 'border-white/10 bg-zinc-900 text-zinc-400 hover:text-white'
-                        }`}
-                      >
-                        {prov}
-                      </button>
-                    ))}
-                  </div>
+                  <p className="text-xs font-bold text-white">💳 Hisobni to'ldirish</p>
                   <div className="flex flex-wrap gap-1.5">
-                    {[49000, 98000, 147000].map((preset) => (
+                    {[monthlyPrice, monthlyPrice * 3, monthlyPrice * 6].map((preset, idx) => (
                       <button
                         key={preset}
                         type="button"
                         onClick={() => setTopupAmount(String(preset))}
                         className="rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:border-indigo-400"
                       >
-                        {formatPrice(preset)}
+                        {formatPrice(preset)} ({idx === 0 ? '1 oy' : idx === 1 ? '3 oy' : '6 oy'})
                       </button>
                     ))}
                   </div>
-                  <div className="flex gap-2">
-                    <input
-                      type="number"
-                      min={1000}
-                      step={1000}
-                      value={topupAmount}
-                      onChange={(e) => setTopupAmount(e.target.value)}
-                      placeholder="49000"
-                      className="flex-1 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
-                    />
-                    <button
-                      type="button"
-                      disabled={topupLoading}
-                      onClick={handleCreateTopup}
-                      className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-50"
-                    >
-                      {topupLoading ? 'Yaratilmoqda...' : "To'ldirish"}
-                    </button>
-                  </div>
-                  {topupCheckoutUrl && (
-                    <a
-                      href={topupCheckoutUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="block rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-center text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
-                    >
-                      🔗 To'lov sahifasini ochish ({topupProvider.toUpperCase()})
-                    </a>
+                  <input
+                    type="number"
+                    min={1000}
+                    step={1000}
+                    value={topupAmount}
+                    onChange={(e) => setTopupAmount(e.target.value)}
+                    placeholder={String(monthlyPrice)}
+                    className="w-full rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
+                  />
+
+                  {qr?.enabled && (
+                    <div className="space-y-2.5 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3">
+                      <p className="text-[11px] font-bold text-emerald-300">
+                        📱 QR kod / O'tkazma orqali to'lash
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {hasClickQr && (
+                          <button
+                            type="button"
+                            onClick={() => setQrTab('click_qr')}
+                            className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                              activeQrTab === 'click_qr'
+                                ? 'border-sky-400 bg-sky-500/20 text-white'
+                                : 'border-white/10 bg-zinc-900 text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            Click QR
+                          </button>
+                        )}
+                        {hasPaynetQr && (
+                          <button
+                            type="button"
+                            onClick={() => setQrTab('paynet_qr')}
+                            className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                              activeQrTab === 'paynet_qr'
+                                ? 'border-emerald-400 bg-emerald-500/20 text-white'
+                                : 'border-white/10 bg-zinc-900 text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            Paynet QR
+                          </button>
+                        )}
+                        {hasCard && (
+                          <button
+                            type="button"
+                            onClick={() => setQrTab('card')}
+                            className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                              activeQrTab === 'card'
+                                ? 'border-indigo-400 bg-indigo-500/20 text-white'
+                                : 'border-white/10 bg-zinc-900 text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            Karta (P2P)
+                          </button>
+                        )}
+                      </div>
+
+                      {activeQrTab === 'click_qr' && (
+                        <div className="space-y-2 text-center">
+                          {qr.click_qr_url && (
+                            <img
+                              src={qr.click_qr_url}
+                              alt="Click QR"
+                              className="mx-auto h-44 w-44 rounded-xl bg-white p-2 object-contain"
+                            />
+                          )}
+                          {qr.click_pay_url && (
+                            <a
+                              href={qr.click_pay_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="block rounded-lg border border-sky-400/35 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+                            >
+                              🔗 Click ilovasida ochish
+                            </a>
+                          )}
+                        </div>
+                      )}
+
+                      {activeQrTab === 'paynet_qr' && (
+                        <div className="space-y-2 text-center">
+                          {qr.paynet_qr_url && (
+                            <img
+                              src={qr.paynet_qr_url}
+                              alt="Paynet QR"
+                              className="mx-auto h-44 w-44 rounded-xl bg-white p-2 object-contain"
+                            />
+                          )}
+                          {qr.paynet_pay_url && (
+                            <a
+                              href={qr.paynet_pay_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="block rounded-lg border border-emerald-400/35 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                            >
+                              🔗 Paynet ilovasida ochish
+                            </a>
+                          )}
+                        </div>
+                      )}
+
+                      {activeQrTab === 'card' && qr.card_number && (
+                        <div className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-zinc-900 px-3 py-2">
+                          <div className="min-w-0">
+                            <p className="font-mono text-xs font-bold text-white">{qr.card_number}</p>
+                            {qr.card_holder && (
+                              <p className="text-[11px] text-zinc-400">{qr.card_holder}</p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleCopyCard}
+                            className="shrink-0 rounded-lg border border-white/10 bg-zinc-800 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-200 hover:border-indigo-400"
+                          >
+                            {copiedCard ? 'Nusxalandi' : 'Nusxalash'}
+                          </button>
+                        </div>
+                      )}
+
+                      {qr.admin_contact && (
+                        <p className="text-[11px] text-zinc-400">
+                          Chekni yuborish uchun admin: <span className="font-semibold text-zinc-200">{qr.admin_contact}</span>
+                        </p>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={qrNotifying}
+                        onClick={() => handleNotifyQrTopup(activeQrTab)}
+                        className="w-full rounded-xl bg-emerald-500 py-2 text-xs font-bold text-white hover:bg-emerald-400 disabled:opacity-50"
+                      >
+                        {qrNotifying ? 'Yuborilmoqda...' : "✅ To'lov qildim (Adminga xabar yuborish)"}
+                      </button>
+                    </div>
+                  )}
+
+                  {(paymentProviders?.click || paymentProviders?.payme || !qr?.enabled) && (
+                    <div className="space-y-2 pt-1">
+                      <p className="text-[11px] font-semibold text-zinc-400">
+                        Avtomatik to'lov shlyuzi (Merchant API):
+                      </p>
+                      <div className="grid grid-cols-2 gap-2">
+                        {(['click', 'payme'] as const).map((prov) => (
+                          <button
+                            key={prov}
+                            type="button"
+                            onClick={() => setTopupProvider(prov)}
+                            className={`rounded-lg border py-2 text-xs font-bold uppercase transition ${
+                              topupProvider === prov
+                                ? 'border-indigo-400 bg-indigo-500/20 text-white'
+                                : 'border-white/10 bg-zinc-900 text-zinc-400 hover:text-white'
+                            }`}
+                          >
+                            {prov}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={topupLoading}
+                        onClick={handleCreateTopup}
+                        className="w-full rounded-xl border border-indigo-400/40 bg-indigo-500/20 py-2 text-xs font-bold text-indigo-200 hover:bg-indigo-500/30 disabled:opacity-50"
+                      >
+                        {topupLoading ? 'Yaratilmoqda...' : `${topupProvider.toUpperCase()} orqali hisob-faktura yaratish`}
+                      </button>
+                      {topupCheckoutUrl && (
+                        <a
+                          href={topupCheckoutUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-center text-xs font-semibold text-emerald-300 hover:bg-emerald-500/20"
+                        >
+                          🔗 To'lov sahifasini ochish ({topupProvider.toUpperCase()})
+                        </a>
+                      )}
+                    </div>
                   )}
                 </div>
 
                 <div className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/60 p-4">
-                  <p className="text-xs font-bold text-white">Shaxsiy Sub-Bot ulash (PRO)</p>
+                  <p className="text-xs font-bold text-white">Shaxsiy Sub-Bot ulash (1 tasi bepul)</p>
                   <p className="text-[11px] text-zinc-400">
-                    @BotFather dan olingan tokenni kiriting — tizim avtomatik webhook ulab, mijozlarga faqat sizning do'koningizni ochadi.
+                    @BotFather dan olingan tokenni kiriting — tizim avtomatik webhook ulab, mijozlarga faqat sizning do'koningizni ochadi. Bepul qo'shilishda 1 ta sub-bot abadiy bepul.
                   </p>
                   <div className="flex gap-2">
                     <input

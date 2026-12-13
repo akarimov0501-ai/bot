@@ -3,12 +3,14 @@ import hashlib
 import hmac
 import logging
 from decimal import Decimal
-from typing import Optional
+from html import escape
+from typing import Any, Optional
 from urllib.parse import urlencode
 
 from aiogram import Bot
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -191,3 +193,76 @@ async def complete_payment_invoice(
 
     await notify_wallet_topup(user, invoice)
     return invoice, True
+
+
+def get_qr_topup_config() -> dict[str, Any]:
+    click_qr = settings.TOPUP_CLICK_QR_URL.strip()
+    click_pay = settings.TOPUP_CLICK_PAY_URL.strip()
+    paynet_qr = settings.TOPUP_PAYNET_QR_URL.strip()
+    paynet_pay = settings.TOPUP_PAYNET_PAY_URL.strip()
+    card_num = settings.TOPUP_CARD_NUMBER.strip()
+    card_holder = settings.TOPUP_CARD_HOLDER.strip()
+    admin_contact = settings.TOPUP_ADMIN_CONTACT.strip()
+    enabled = bool(click_qr or click_pay or paynet_qr or paynet_pay or card_num)
+    return {
+        "enabled": enabled,
+        "click_qr_url": click_qr or None,
+        "click_pay_url": click_pay or None,
+        "paynet_qr_url": paynet_qr or None,
+        "paynet_pay_url": paynet_pay or None,
+        "card_number": card_num or None,
+        "card_holder": card_holder or None,
+        "admin_contact": admin_contact or None,
+    }
+
+
+async def notify_admins_qr_topup(user: User, provider: str, amount: Decimal) -> int:
+    admin_ids = settings.admin_telegram_ids
+    token = settings.BOT_TOKEN
+    if not admin_ids or not token or "DEV_BOT_TOKEN" in token or "REPLACE_WITH_REAL" in token:
+        return 0
+
+    amt_int = int(Decimal(amount))
+    provider_label = {
+        "click_qr": "Click QR",
+        "paynet_qr": "Paynet QR",
+        "card": "Karta (P2P)",
+    }.get(provider, provider.upper())
+    username_line = f"@{escape(user.username)}" if user.username else "yo'q"
+    phone_line = escape(user.phone) if user.phone else "yo'q"
+    text = (
+        f"💸 <b>Yangi QR/P2P to'lov xabari!</b>\n\n"
+        f"👤 Foydalanuvchi: <b>{escape(user.full_name)}</b>\n"
+        f"🆔 Telegram ID: <code>{user.telegram_id}</code> (username: {username_line})\n"
+        f"📞 Telefon: {phone_line}\n"
+        f"🏦 Usul: <b>{provider_label}</b>\n"
+        f"💵 Summa: <b>{amt_int:,} so'm</b>\n\n"
+        "Pul tushganini tekshirib, quyidagi tugma orqali tasdiqlang:"
+    )
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=f"✅ +{amt_int:,} so'm tasdiqlash",
+                    callback_data=f"adm_topup:{user.id}:{amt_int}",
+                ),
+                InlineKeyboardButton(
+                    text="❌ Rad etish",
+                    callback_data=f"adm_topup_reject:{user.id}:{amt_int}",
+                ),
+            ]
+        ]
+    )
+
+    sent = 0
+    bot = Bot(token=token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    try:
+        for admin_tg_id in admin_ids:
+            try:
+                await bot.send_message(chat_id=admin_tg_id, text=text, reply_markup=kb)
+                sent += 1
+            except Exception as exc:
+                logger.warning("Admin QR topup xabarini yuborishda xatolik (admin=%s): %s", admin_tg_id, exc)
+    finally:
+        await bot.session.close()
+    return sent

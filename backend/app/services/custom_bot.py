@@ -2,7 +2,7 @@ from typing import Optional
 
 import httpx
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -30,10 +30,29 @@ async def _ensure_target_access(
     plan, _ = await get_effective_plan(db, "shop", target_id)
     slug = shop.slug
 
-    if plan == "free":
+    active_count = (
+        await db.execute(
+            select(func.count(CustomBot.id)).where(
+                CustomBot.target_type == target_type,
+                CustomBot.target_id == target_id,
+                CustomBot.is_active.is_(True),
+            )
+        )
+    ).scalar_one()
+
+    limit = settings.FREE_CUSTOM_BOT_LIMIT if plan == "free" else settings.PRO_CUSTOM_BOT_LIMIT
+    if active_count >= limit:
+        if plan == "free":
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail=(
+                    f"Bepul qo'shilishda {settings.FREE_CUSTOM_BOT_LIMIT} ta shaxsiy sub-bot abadiy bepul. "
+                    f"Qo'shimcha botlar uchun Do'kon ochish to'lovini ({settings.PRO_SHOP_MONTHLY_PRICE:,} so'm/oy) yoqing."
+                ),
+            )
         raise HTTPException(
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail="Shaxsiy sub-bot ulash uchun Trial yoki PRO tarif faol bo'lishi kerak",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Bir do'kon uchun maksimal {settings.PRO_CUSTOM_BOT_LIMIT} ta sub-bot ulash mumkin",
         )
     return slug
 

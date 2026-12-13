@@ -43,11 +43,13 @@ class Settings(BaseSettings):
     SENTRY_DSN: str = ""
     SENTRY_TRACES_SAMPLE_RATE: float = 0.1
 
-    PRO_SHOP_MONTHLY_PRICE: int = 49000
+    PRO_SHOP_MONTHLY_PRICE: int = 15000
     PRO_ERP_MONTHLY_PRICE: int = 99000
-    SHOP_TRIAL_DAYS: int = 14
+    SHOP_TRIAL_DAYS: int = 5
     ERP_TRIAL_DAYS: int = 30
     SHOP_FREE_PRODUCT_LIMIT: int = 10
+    FREE_CUSTOM_BOT_LIMIT: int = 1
+    PRO_CUSTOM_BOT_LIMIT: int = 5
     ERP_FREE_WORKER_LIMIT: int = 5
     CUSTOM_BOT_GRACE_DAYS: int = 3
 
@@ -56,6 +58,15 @@ class Settings(BaseSettings):
     CLICK_SECRET_KEY: str = ""
     PAYME_MERCHANT_ID: str = ""
     PAYME_KEY: str = ""
+
+    # Platform egasi QR / P2P orqali balans to'ldirish (Click QR, Paynet QR, Karta)
+    TOPUP_CLICK_QR_URL: str = ""
+    TOPUP_CLICK_PAY_URL: str = ""
+    TOPUP_PAYNET_QR_URL: str = ""
+    TOPUP_PAYNET_PAY_URL: str = ""
+    TOPUP_CARD_NUMBER: str = ""
+    TOPUP_CARD_HOLDER: str = ""
+    TOPUP_ADMIN_CONTACT: str = ""
 
     CORS_ORIGINS: List[str] = [
         "http://localhost:5173",

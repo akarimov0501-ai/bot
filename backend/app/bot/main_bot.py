@@ -31,11 +31,16 @@ from starlette.concurrency import run_in_threadpool
 from app.bot.state import clear_bot_state, get_bot_state, patch_bot_state
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
-from app.models.core import CustomBot, User
+from app.models.core import CustomBot, User, WalletTransaction
 from app.models.shop import Shop, ShopCategory, ShopOrder, ShopOrderItem, ShopProduct, ShopStaff, default_theme_config
 from app.services.custom_bot import disconnect_custom_bot_service, register_custom_bot_service
 from app.services.media import process_and_store_image
-from app.services.payments import build_checkout_url, create_payment_invoice
+from app.services.payments import (
+    build_checkout_url,
+    create_payment_invoice,
+    get_qr_topup_config,
+    notify_admins_qr_topup,
+)
 from app.services.receipt import (
     STATUS_LABELS,
     build_order_keyboard,
@@ -287,7 +292,7 @@ async def _seller_dashboard_payload(
         f"🏪 <b>{html.escape(shop.name)}</b>\n"
         f"📍 {html.escape(shop.region)}, {html.escape(shop.district)} · {html.escape(shop.category_type)}\n"
         f"🌐 Ko'rinish: <b>{vis_label}</b>\n"
-        f"📦 Mahsulotlar: <b>{prod_count}</b> ta · Tarif: <b>{plan_label}</b>\n"
+        f"📦 Mahsulotlar: <b>{prod_count}</b> ta · Holat: <b>{plan_label}</b>\n"
         f"{bot_line}"
     )
 
@@ -397,7 +402,7 @@ async def _subbot_menu_payload(
     plan_label = {"trial": "Trial (14 kun)", "pro": "PRO (Faol)", "free": "Bepul (Free)"}.get(plan, plan)
     lines = [
         f"🤖 <b>Shaxsiy Sub-Bot — {html.escape(shop.name)}</b>",
-        f"💎 Joriy tarif: <b>{plan_label}</b>",
+        f"💎 Do'kon ochish holati: <b>{plan_label}</b>",
         f"💰 Hamyon balansi: <b>{int(user.balance):,} so'm</b>",
         "",
     ]
@@ -424,7 +429,7 @@ async def _subbot_menu_payload(
         rows.append(
             [
                 InlineKeyboardButton(
-                    text=f"⚡ PRO tarifni yoqish ({settings.PRO_SHOP_MONTHLY_PRICE:,} so'm)",
+                    text=f"⚡ Do'kon ochish to'lovini yoqish ({settings.PRO_SHOP_MONTHLY_PRICE:,} so'm)",
                     callback_data=f"sb:upgrade:{shop.id}",
                 )
             ]
@@ -476,7 +481,7 @@ async def _finish_add_product(
         await clear_bot_state(user.telegram_id, ["fsm", "draft"])
         kb = InlineKeyboardMarkup(
             inline_keyboard=[
-                [InlineKeyboardButton(text="⚡ PRO tarifga o'tish", callback_data=f"sb:menu:{shop.id}")],
+                [InlineKeyboardButton(text="⚡ Do'kon ochish to'lovi", callback_data=f"sb:menu:{shop.id}")],
                 [InlineKeyboardButton(text="⬅️ Menyuga qaytish", callback_data=f"sm:menu:{shop.id}")],
             ]
         )
@@ -1261,7 +1266,7 @@ async def handle_sm_add_start(callback: CallbackQuery) -> None:
         except HTTPException as exc:
             kb = InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [InlineKeyboardButton(text="⚡ PRO tarifga o'tish", callback_data=f"sb:menu:{shop.id}")],
+                    [InlineKeyboardButton(text="⚡ Do'kon ochish to'lovi", callback_data=f"sb:menu:{shop.id}")],
                     [InlineKeyboardButton(text="⬅️ Menyuga qaytish", callback_data=f"sm:menu:{shop.id}")],
                 ]
             )
@@ -1554,7 +1559,7 @@ async def handle_sb_upgrade(callback: CallbackQuery) -> None:
             await callback.answer(str(exc.detail), show_alert=True)
             return
         text, kb = await _subbot_menu_payload(db, user, shop)
-    await _safe_edit(callback, f"✅ <b>PRO tarif 30 kunga yoqildi!</b>\n\n{text}", kb)
+    await _safe_edit(callback, f"✅ <b>Do'kon ochish to'lovi (PRO) 30 kunga yoqildi!</b>\n\n{text}", kb)
     await callback.answer("PRO yoqildi!")
 
 
@@ -1589,27 +1594,194 @@ async def handle_sb_topup_amount(callback: CallbackQuery) -> None:
         return
     parts = callback.data.split(":")
     shop_id, amount = int(parts[2]), int(parts[3])
-    kb = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text="🔵 Click orqali",
-                    callback_data=f"sb:pay:{shop_id}:click:{amount}",
-                ),
-                InlineKeyboardButton(
-                    text="🟢 Payme orqali",
-                    callback_data=f"sb:pay:{shop_id}:payme:{amount}",
-                ),
-            ],
-            [InlineKeyboardButton(text="⬅️ Orqaga", callback_data=f"sb:topup:{shop_id}")],
+    qr_cfg = get_qr_topup_config()
+    inline_rows: list[list[InlineKeyboardButton]] = []
+    qr_row: list[InlineKeyboardButton] = []
+    if qr_cfg["click_qr_url"] or qr_cfg["click_pay_url"]:
+        qr_row.append(
+            InlineKeyboardButton(
+                text="📱 Click QR",
+                callback_data=f"sb:qr:{shop_id}:click_qr:{amount}",
+            )
+        )
+    if qr_cfg["paynet_qr_url"] or qr_cfg["paynet_pay_url"]:
+        qr_row.append(
+            InlineKeyboardButton(
+                text="🟩 Paynet QR",
+                callback_data=f"sb:qr:{shop_id}:paynet_qr:{amount}",
+            )
+        )
+    if qr_row:
+        inline_rows.append(qr_row)
+    inline_rows.append(
+        [
+            InlineKeyboardButton(
+                text="🔵 Click orqali",
+                callback_data=f"sb:pay:{shop_id}:click:{amount}",
+            ),
+            InlineKeyboardButton(
+                text="🟢 Payme orqali",
+                callback_data=f"sb:pay:{shop_id}:payme:{amount}",
+            ),
         ]
     )
+    inline_rows.append([InlineKeyboardButton(text="⬅️ Orqaga", callback_data=f"sb:topup:{shop_id}")])
+    kb = InlineKeyboardMarkup(inline_keyboard=inline_rows)
     await _safe_edit(
         callback,
-        f"💳 <b>Summa: {amount:,} so'm</b>\n\nTo'lov tizimini tanlang:",
+        f"💳 <b>Summa: {amount:,} so'm</b>\n\nTo'lov usulini tanlang:",
         kb,
     )
     await callback.answer()
+
+
+@router.callback_query(F.data.startswith("sb:qr:"))
+async def handle_sb_qr_show(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data or not callback.message:
+        return
+    parts = callback.data.split(":")
+    shop_id, provider, amount = int(parts[2]), parts[3], int(parts[4])
+    qr_cfg = get_qr_topup_config()
+    if provider == "click_qr":
+        title = "📱 Click QR orqali to'lov"
+        qr_url = qr_cfg["click_qr_url"]
+        pay_url = qr_cfg["click_pay_url"]
+    else:
+        title = "🟩 Paynet QR orqali to'lov"
+        qr_url = qr_cfg["paynet_qr_url"]
+        pay_url = qr_cfg["paynet_pay_url"]
+
+    extra_lines: list[str] = []
+    if qr_cfg["card_number"]:
+        holder = f" ({escape(qr_cfg['card_holder'])})" if qr_cfg["card_holder"] else ""
+        extra_lines.append(f"💳 Karta: <code>{escape(qr_cfg['card_number'])}</code>{holder}")
+    if qr_cfg["admin_contact"]:
+        extra_lines.append(f"📩 Admin: {escape(qr_cfg['admin_contact'])}")
+
+    caption = (
+        f"<b>{title}</b>\n"
+        f"💵 Summa: <b>{amount:,} so'm</b>\n"
+        f"🆔 Sizning ID: <code>{callback.from_user.id}</code>\n\n"
+        + ("\n".join(extra_lines) + "\n\n" if extra_lines else "")
+        + "QR kodni skanerlab to'lov qiling va <b>«✅ To'lov qildim»</b> tugmasini bosing."
+    )
+    rows: list[list[InlineKeyboardButton]] = []
+    if pay_url:
+        rows.append([InlineKeyboardButton(text="🔗 Ilovada ochish", url=pay_url)])
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="✅ To'lov qildim (Adminga xabar)",
+                callback_data=f"sb:qr_paid:{shop_id}:{provider}:{amount}",
+            )
+        ]
+    )
+    rows.append([InlineKeyboardButton(text="⬅️ Orqaga", callback_data=f"sb:topup_amt:{shop_id}:{amount}")])
+    kb = InlineKeyboardMarkup(inline_keyboard=rows)
+
+    if qr_url and qr_url.startswith(("http://", "https://")):
+        try:
+            await callback.message.answer_photo(photo=qr_url, caption=caption, reply_markup=kb)
+            await callback.answer()
+            return
+        except Exception:
+            pass
+
+    await _safe_edit(callback, caption, kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("sb:qr_paid:"))
+async def handle_sb_qr_paid(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    parts = callback.data.split(":")
+    shop_id, provider, amount = int(parts[2]), parts[3], int(parts[4])
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        await notify_admins_qr_topup(user, provider, Decimal(amount))
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="⬅️ To'lov va Bot menyusi", callback_data=f"sb:menu:{shop_id}")]
+        ]
+    )
+    await callback.answer("✅ Adminga xabar yuborildi!", show_alert=True)
+    await _safe_edit(
+        callback,
+        f"✅ <b>To'lov xabari adminga yuborildi!</b>\n\n"
+        f"Summa: <b>{amount:,} so'm</b>\n"
+        "Admin to'lovni tasdiqlashi bilan balansingiz yangilanadi va sizga xabar keladi.",
+        kb,
+    )
+
+
+@router.callback_query(F.data.startswith("adm_topup:"))
+async def handle_admin_topup_approve(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    if callback.from_user.id not in settings.admin_telegram_ids:
+        await callback.answer("⛔ Ruxsat yo'q", show_alert=True)
+        return
+    parts = callback.data.split(":")
+    target_user_id, amount = int(parts[1]), int(parts[2])
+    async with AsyncSessionLocal() as db:
+        res = await db.execute(
+            select(User).where(User.id == target_user_id).with_for_update()
+        )
+        target_user = res.scalar_one_or_none()
+        if target_user is None:
+            await callback.answer("Foydalanuvchi topilmadi", show_alert=True)
+            return
+        target_user.balance = Decimal(target_user.balance) + Decimal(amount)
+        db.add(
+            WalletTransaction(
+                user_id=target_user.id,
+                amount=Decimal(amount),
+                tx_type="admin_topup",
+                description=f"QR to'lov tasdiqlandi (admin: {callback.from_user.id})",
+            )
+        )
+        await db.commit()
+        await db.refresh(target_user)
+        new_balance = int(target_user.balance)
+        target_tg_id = target_user.telegram_id
+
+    if callback.bot:
+        try:
+            await callback.bot.send_message(
+                chat_id=target_tg_id,
+                text=(
+                    f"✅ <b>Hamyoningiz to'ldirildi!</b>\n\n"
+                    f"➕ Summa: <b>+{amount:,} so'm</b>\n"
+                    f"💰 Joriy balans: <b>{new_balance:,} so'm</b>"
+                ),
+            )
+        except Exception:
+            pass
+    await _safe_edit(
+        callback,
+        f"✅ <b>Tasdiqlandi!</b> Foydalanuvchi #{target_user_id} balansiga <b>+{amount:,} so'm</b> qo'shildi.\n"
+        f"Yangi balans: <b>{new_balance:,} so'm</b>",
+        None,
+    )
+    await callback.answer("✅ Balans to'ldirildi!")
+
+
+@router.callback_query(F.data.startswith("adm_topup_reject:"))
+async def handle_admin_topup_reject(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    if callback.from_user.id not in settings.admin_telegram_ids:
+        await callback.answer("⛔ Ruxsat yo'q", show_alert=True)
+        return
+    parts = callback.data.split(":")
+    target_user_id, amount = int(parts[1]), int(parts[2])
+    await _safe_edit(
+        callback,
+        f"❌ <b>Rad etildi.</b> (Foydalanuvchi #{target_user_id}, {amount:,} so'm)",
+        None,
+    )
+    await callback.answer("Rad etildi")
 
 
 @router.callback_query(F.data.startswith("sb:pay:"))
@@ -1641,7 +1813,7 @@ async def handle_sb_topup_pay(callback: CallbackQuery) -> None:
             "⚠️ Hozircha serverda ushbu to'lov shlyuzi kalitlari sozlanmagan. "
             "Administrator bilan bog'laning yoki keyinroq urinib ko'ring."
         )
-    rows.append([InlineKeyboardButton(text="⬅️ Tarif va Bot menyusi", callback_data=f"sb:menu:{shop_id}")])
+    rows.append([InlineKeyboardButton(text="⬅️ To'lov va Bot menyusi", callback_data=f"sb:menu:{shop_id}")])
     await _safe_edit(callback, msg_text, InlineKeyboardMarkup(inline_keyboard=rows))
     await callback.answer()
 

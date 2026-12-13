@@ -12,18 +12,22 @@ import {
   deleteShopApi,
   fetchCustomBotsApi,
   fetchMyShopsApi,
+  fetchPaymentProvidersApi,
   fetchShopOrdersApi,
   fetchStorefront,
   fetchWalletApi,
+  notifyQrTopupApi,
   registerCustomBotApi,
   saveShopThemeApi,
   updateProductApi,
   updateShopApi,
   upgradeShopToProApi,
   type CustomBotInfo,
+  type PaymentProvidersInfo,
 } from '@/api/client';
 import { isLightHex, ThemeProvider } from '@/context/ThemeContext';
 import { StorefrontView } from '@/components/storefront/StorefrontView';
+import { AiSetupModal, applyThemeFromAi, type AiSetupPayload } from '@/components/constructor/AiSetupModal';
 import { MarketingPanel } from '@/components/constructor/MarketingPanel';
 import { ThemeTab } from '@/components/constructor/tabs/ThemeTab';
 import { BrandingTab } from '@/components/constructor/tabs/BrandingTab';
@@ -135,7 +139,7 @@ const tabs: { key: TabKey; label: string }[] = [
   { key: 'shop', label: "Do'kon" },
   { key: 'products', label: 'Mahsulotlar' },
   { key: 'marketing', label: 'Marketing' },
-  { key: 'bot', label: 'Tarif & Bot' },
+  { key: 'bot', label: "To'lov & Bot" },
 ];
 
 const dayOptions = [
@@ -211,9 +215,12 @@ export default function Constructor() {
   const [deletingShop, setDeletingShop] = useState(false);
 
   const [topupProvider, setTopupProvider] = useState<'click' | 'payme'>('click');
-  const [topupAmount, setTopupAmount] = useState('49000');
+  const [topupAmount, setTopupAmount] = useState('15000');
   const [topupLoading, setTopupLoading] = useState(false);
   const [topupCheckoutUrl, setTopupCheckoutUrl] = useState<string | null>(null);
+  const [paymentProviders, setPaymentProviders] = useState<PaymentProvidersInfo | null>(null);
+  const [qrNotifying, setQrNotifying] = useState(false);
+  const [showAiSetup, setShowAiSetup] = useState(false);
 
   const [newShopOpen, setNewShopOpen] = useState(() => searchParams.get('new') === '1');
   const [newShopName, setNewShopName] = useState('');
@@ -310,6 +317,11 @@ export default function Constructor() {
       fetchWalletApi()
         .then((w) => {
           if (active) setWalletBalance(Number(w.balance));
+        })
+        .catch(() => {});
+      fetchPaymentProvidersApi()
+        .then((p) => {
+          if (active) setPaymentProviders(p);
         })
         .catch(() => {});
       fetchCustomBotsApi()
@@ -844,9 +856,9 @@ export default function Constructor() {
       if (sub.pro_ends_at) setProEndsAt(sub.pro_ends_at);
       const w = await fetchWalletApi();
       setWalletBalance(Number(w.balance));
-      setBotMsg('✅ PRO tarif 30 kunga faollashtirildi!');
+      setBotMsg("✅ Do'kon ochish to'lovi (PRO) 30 kunga faollashtirildi!");
     } catch (e) {
-      setBotMsg(e instanceof Error ? e.message : 'Tarifni yangilashda xatolik');
+      setBotMsg(e instanceof Error ? e.message : "To'lov holatini yangilashda xatolik");
     } finally {
       setUpgradingPlan(false);
     }
@@ -880,6 +892,120 @@ export default function Constructor() {
     } finally {
       setTopupLoading(false);
     }
+  };
+
+  const handleNotifyQrTopup = async (provider: 'click_qr' | 'paynet_qr' | 'card') => {
+    if (qrNotifying) return;
+    const amt = Number(topupAmount.replace(/\s+/g, ''));
+    if (!Number.isFinite(amt) || amt < 1000) {
+      setBotMsg("Minimal to'ldirish summasi 1 000 so'm");
+      return;
+    }
+    setBotMsg('');
+    setQrNotifying(true);
+    try {
+      const res = await notifyQrTopupApi({ provider, amount: amt });
+      setBotMsg(`✅ ${res.message}`);
+    } catch (e) {
+      setBotMsg(e instanceof Error ? e.message : "Adminga xabar yuborishda xatolik");
+    } finally {
+      setQrNotifying(false);
+    }
+  };
+
+  const handleApplyAiSetup = async (ai: AiSetupPayload): Promise<string> => {
+    setShop((s) => {
+      const nextTheme = applyThemeFromAi(s.theme_config, ai);
+      if (ai.shop?.phone && !nextTheme.texts.contact_phone) {
+        nextTheme.texts.contact_phone = ai.shop.phone;
+      }
+      if (ai.shop?.description && !nextTheme.texts.about_text) {
+        nextTheme.texts.about_text = ai.shop.description;
+      }
+      if (ai.shop?.address && !nextTheme.texts.footer_note) {
+        nextTheme.texts.footer_note = ai.shop.address;
+      }
+      return {
+        ...s,
+        ...(ai.shop?.name ? { name: ai.shop.name.trim() } : {}),
+        ...(typeof ai.shop?.delivery_fee === 'number' && ai.shop.delivery_fee >= 0
+          ? { delivery_fee: ai.shop.delivery_fee }
+          : {}),
+        ...(ai.shop?.free_delivery_threshold !== undefined
+          ? { free_delivery_threshold: ai.shop.free_delivery_threshold }
+          : {}),
+        ...(ai.shop?.work_hours
+          ? {
+              work_hours_json: {
+                enabled: Boolean(ai.shop.work_hours.enabled ?? true),
+                open: ai.shop.work_hours.open || '09:00',
+                close: ai.shop.work_hours.close || '22:00',
+                days: s.work_hours_json?.days?.length
+                  ? s.work_hours_json.days
+                  : [1, 2, 3, 4, 5, 6, 7],
+              },
+            }
+          : {}),
+        theme_config: nextTheme,
+      };
+    });
+    setSavedFlag('idle');
+
+    let addedProducts = 0;
+    if (Array.isArray(ai.products) && ai.products.length > 0 && shop.id > 0) {
+      const catMap = new Map<string, number>();
+      for (const c of categories) {
+        catMap.set(c.name.trim().toLowerCase(), c.id);
+      }
+      const nextCats = [...categories];
+      const nextProds = [...products];
+
+      for (const item of ai.products.slice(0, 15)) {
+        if (!item?.name || typeof item.price !== 'number' || item.price <= 0) continue;
+        let catId: number | undefined;
+        const catName = item.category?.trim();
+        if (catName) {
+          const existingCatId = catMap.get(catName.toLowerCase());
+          if (existingCatId) {
+            catId = existingCatId;
+          } else {
+            try {
+              const createdCat = await createCategoryApi(shop.slug, {
+                name: catName,
+                emoji: '📦',
+                sort_order: nextCats.length + 1,
+              });
+              nextCats.push(createdCat);
+              catMap.set(catName.toLowerCase(), createdCat.id);
+              catId = createdCat.id;
+            } catch {
+              // Kategoriya yaratilmasa ham mahsulotni kategoriyasiz qo'shamiz
+            }
+          }
+        }
+        try {
+          const createdProd = await createProductApi(shop.slug, {
+            category_id: catId ?? null,
+            name: item.name.trim(),
+            price: item.price,
+            unit: item.unit?.trim() || '1 dona',
+            description: item.description?.trim() || '',
+            emoji: '🛍',
+            is_available: true,
+          });
+          nextProds.push(createdProd);
+          addedProducts += 1;
+        } catch {
+          break;
+        }
+      }
+      setCategories(nextCats);
+      setProducts(nextProds);
+    }
+
+    return addedProducts > 0
+      ? `Matnlar, dizayn va ${addedProducts} ta mahsulot qo'shildi! Endi «Saqlash» tugmasini bosing.`
+      : `Do'kon matnlari va dizayni yangilandi! Endi «Saqlash» tugmasini bosing.`;
   };
 
   const handleDeleteShop = async () => {
@@ -1057,6 +1183,14 @@ export default function Constructor() {
             >
               <EyeIcon className="text-sm" /> Vitrin
             </Link>
+            <button
+              type="button"
+              onClick={() => setShowAiSetup(true)}
+              className="inline-flex items-center gap-1 rounded-xl border border-indigo-400/35 bg-indigo-500/15 px-3 py-2 text-xs font-bold text-indigo-200 transition hover:bg-indigo-500/25"
+              title="ChatGPT / AI orqali do'konni avtomatik to'ldirish"
+            >
+              ✨ <span className="hidden sm:inline">AI to&apos;ldirish</span>
+            </button>
             <button
               type="button"
               onClick={handleReset}
@@ -1339,6 +1473,9 @@ export default function Constructor() {
                 setTopupProvider={setTopupProvider}
                 setTopupAmount={setTopupAmount}
                 handleCreateTopup={handleCreateTopup}
+                paymentProviders={paymentProviders}
+                qrNotifying={qrNotifying}
+                handleNotifyQrTopup={handleNotifyQrTopup}
                 shopBots={shopBots}
                 botToken={botToken}
                 connectingBot={connectingBot}
@@ -1446,7 +1583,7 @@ export default function Constructor() {
               label="Umumiy katalogda ko'rinsin"
               checked={newShopPublic}
               onChange={setNewShopPublic}
-              hint="14 kunlik PRO trial avtomatik yoqiladi"
+              hint="5 kunlik PRO trial avtomatik yoqiladi"
             />
             {newShopErr && (
               <p className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
@@ -1473,6 +1610,12 @@ export default function Constructor() {
           </div>
         </div>
       )}
+
+      <AiSetupModal
+        open={showAiSetup}
+        onClose={() => setShowAiSetup(false)}
+        onApply={handleApplyAiSetup}
+      />
     </div>
   );
 }

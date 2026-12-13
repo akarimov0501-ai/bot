@@ -95,7 +95,7 @@ export function ProductsTab(props: ProductsTabProps) {
     <>
                 <div className="flex items-center justify-between rounded-xl border border-white/10 bg-zinc-950/60 px-3.5 py-2.5 text-xs">
                   <span>
-                    Tarif: <strong className="uppercase text-indigo-400">{effectivePlan}</strong>
+                    Holat: <strong className="uppercase text-indigo-400">{effectivePlan}</strong>
                   </span>
                   <span className="text-zinc-400 tabular-nums">
                     Mahsulotlar: <strong className="text-white">{products.length}</strong>
