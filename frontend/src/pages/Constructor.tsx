@@ -1607,7 +1607,7 @@ function ConstructorContent() {
               label="Umumiy katalogda ko'rinsin"
               checked={newShopPublic}
               onChange={setNewShopPublic}
-              hint="5 kunlik PRO trial avtomatik yoqiladi"
+              hint="7 kunlik PRO trial avtomatik yoqiladi"
             />
             {newShopErr && (
               <p className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">

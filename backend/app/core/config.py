@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     SHOP_JOIN_FEE: int = 15000
     PRO_SHOP_MONTHLY_PRICE: int = 40000
     PRO_ERP_MONTHLY_PRICE: int = 99000
-    SHOP_TRIAL_DAYS: int = 5
+    SHOP_TRIAL_DAYS: int = 7
     ERP_TRIAL_DAYS: int = 30
     SHOP_FREE_PRODUCT_LIMIT: int = 10
     FREE_CUSTOM_BOT_LIMIT: int = 1
