@@ -83,31 +83,26 @@ async def enforce_shop_product_limit(db: AsyncSession, shop_id: int) -> None:
         )
 
 
+async def get_shop_upgrade_price(db: AsyncSession, shop_id: int) -> tuple[int, bool]:
+    """(summa, is_join_fee) qaytaradi: birinchi marta Qo'shilish to'lovi (15 000), keyin oylik (40 000)."""
+    res = await db.execute(
+        select(Subscription.pro_ends_at).where(
+            Subscription.module == "shop",
+            Subscription.target_id == shop_id,
+        )
+    )
+    pro_ends_at = res.scalar_one_or_none()
+    if pro_ends_at is None:
+        return settings.SHOP_JOIN_FEE, True
+    return settings.PRO_SHOP_MONTHLY_PRICE, False
+
+
 async def upgrade_subscription_from_wallet(
     db: AsyncSession,
     user: User,
     module: str,
     target_id: int,
 ) -> Subscription:
-    price = Decimal(
-        settings.PRO_SHOP_MONTHLY_PRICE if module == "shop" else settings.PRO_ERP_MONTHLY_PRICE
-    )
-    if Decimal(user.balance) < price:
-        raise HTTPException(
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail=f"Hamyonda mablag' yetarli emas. Kerakli summa: {int(price):,} so'm, joriy balans: {int(user.balance):,} so'm.",
-        )
-
-    user.balance = Decimal(user.balance) - price
-    tx = WalletTransaction(
-        user_id=user.id,
-        amount=-price,
-        tx_type="subscription",
-        description=f"{module.upper()} #{target_id} uchun 30 kunlik Do'kon ochish to'lovi (PRO)",
-        reference_id=f"{module}:{target_id}",
-    )
-    db.add(tx)
-
     res = await db.execute(
         select(Subscription).where(
             Subscription.module == module,
@@ -115,6 +110,33 @@ async def upgrade_subscription_from_wallet(
         )
     )
     sub = res.scalar_one_or_none()
+    is_join_fee = module == "shop" and (sub is None or sub.pro_ends_at is None)
+    if module == "shop":
+        price = Decimal(settings.SHOP_JOIN_FEE if is_join_fee else settings.PRO_SHOP_MONTHLY_PRICE)
+    else:
+        price = Decimal(settings.PRO_ERP_MONTHLY_PRICE)
+
+    if Decimal(user.balance) < price:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail=f"Hamyonda mablag' yetarli emas. Kerakli summa: {int(price):,} so'm, joriy balans: {int(user.balance):,} so'm.",
+        )
+
+    user.balance = Decimal(user.balance) - price
+    tx_desc = (
+        f"SHOP #{target_id} uchun bir martalik Qo'shilish to'lovi (30 kun)"
+        if is_join_fee
+        else f"{module.upper()} #{target_id} uchun 30 kunlik oylik to'lov"
+    )
+    tx = WalletTransaction(
+        user_id=user.id,
+        amount=-price,
+        tx_type="subscription",
+        description=tx_desc,
+        reference_id=f"{module}:{target_id}",
+    )
+    db.add(tx)
+
     now = utcnow()
     if sub is None:
         sub = Subscription(

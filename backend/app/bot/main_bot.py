@@ -30,6 +30,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.bot.state import clear_bot_state, get_bot_state, patch_bot_state
 from app.core.config import settings
+from app.core.uz_geo import UZ_REGIONS, UZ_REGIONS_DISTRICTS, normalize_district
 from app.db.session import AsyncSessionLocal
 from app.models.core import CustomBot, User, WalletTransaction
 from app.models.shop import Shop, ShopCategory, ShopOrder, ShopOrderItem, ShopProduct, ShopStaff, default_theme_config
@@ -57,23 +58,6 @@ from app.services.subscription import (
 logger = logging.getLogger(__name__)
 
 router = Router()
-
-UZ_REGIONS = [
-    "Farg'ona viloyati",
-    "Namangan viloyati",
-    "Andijon viloyati",
-    "Toshkent shahri",
-    "Toshkent viloyati",
-    "Samarqand viloyati",
-    "Buxoro viloyati",
-    "Qashqadaryo viloyati",
-    "Surxondaryo viloyati",
-    "Xorazm viloyati",
-    "Navoiy viloyati",
-    "Jizzax viloyati",
-    "Sirdaryo viloyati",
-    "Qoraqalpog'iston Respublikasi",
-]
 
 SHOP_CATEGORIES = [
     "Tort va pishiriqlar",
@@ -1034,14 +1018,59 @@ async def handle_newshop_region(callback: CallbackQuery) -> None:
     draft = dict(state.get("draft") or {})
     draft["region"] = region
     await patch_bot_state(callback.from_user.id, fsm="new_shop_district", draft=draft)
-    kb = InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text="❌ Bekor qilish", callback_data="seller:menu")]]
-    )
+    districts = UZ_REGIONS_DISTRICTS.get(region, [])
+    if districts:
+        dist_btns = [
+            InlineKeyboardButton(text=d, callback_data=f"seller:nsd:{idx}")
+            for idx, d in enumerate(districts)
+        ]
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                *_chunk_buttons(dist_btns, 2),
+                [InlineKeyboardButton(text="❌ Bekor qilish", callback_data="seller:menu")],
+            ]
+        )
+        prompt = f"📍 Viloyat: <b>{html.escape(region)}</b>\n\n🏙 <b>3/5. Shahar yoki tumanni tanlang:</b>"
+    else:
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[[InlineKeyboardButton(text="❌ Bekor qilish", callback_data="seller:menu")]]
+        )
+        prompt = (
+            f"📍 Viloyat: <b>{html.escape(region)}</b>\n\n"
+            "<b>3/5. Shahar yoki tuman nomini yozing</b> (masalan: <i>Farg'ona shahri</i>):"
+        )
+    await _safe_edit(callback, prompt, kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("seller:nsd:"))
+async def handle_newshop_district(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    state = await get_bot_state(callback.from_user.id)
+    draft = dict(state.get("draft") or {})
+    region = str(draft.get("region") or "")
+    districts = UZ_REGIONS_DISTRICTS.get(region, [])
+    try:
+        idx = int(callback.data.split(":", 2)[2])
+        district = districts[idx]
+    except (ValueError, IndexError):
+        await callback.answer("Shahar yoki tuman topilmadi")
+        return
+    draft["district"] = district
+    await patch_bot_state(callback.from_user.id, fsm="new_shop_cat", draft=draft)
+    cat_btns = [
+        InlineKeyboardButton(text=c, callback_data=f"seller:nsc:{idx}")
+        for idx, c in enumerate(SHOP_CATEGORIES)
+    ]
+    rows = [
+        *_chunk_buttons(cat_btns, 2),
+        [InlineKeyboardButton(text="❌ Bekor qilish", callback_data="seller:menu")],
+    ]
     await _safe_edit(
         callback,
-        f"📍 Viloyat: <b>{html.escape(region)}</b>\n\n"
-        "<b>3/5. Shahar yoki tuman nomini yozing</b> (masalan: <i>Farg'ona shahri</i>):",
-        kb,
+        f"🏙 Shahar/Tuman: <b>{html.escape(district)}</b>\n\n🏷 <b>4/5. Sohani tanlang:</b>",
+        InlineKeyboardMarkup(inline_keyboard=rows),
     )
     await callback.answer()
 
@@ -1568,8 +1597,11 @@ async def handle_sb_topup_menu(callback: CallbackQuery) -> None:
     if not callback.from_user or not callback.data:
         return
     shop_id = int(callback.data.split(":", 2)[2])
-    base = settings.PRO_SHOP_MONTHLY_PRICE
-    amounts = [base, base * 2, base * 3]
+    amounts = [
+        settings.SHOP_JOIN_FEE,
+        settings.PRO_SHOP_MONTHLY_PRICE,
+        settings.PRO_SHOP_MONTHLY_PRICE * 3,
+    ]
     rows = [
         [
             InlineKeyboardButton(
@@ -1942,10 +1974,19 @@ async def handle_fsm_text(message: Message) -> None:
         return
 
     if fsm == "new_shop_district":
-        if len(raw_text) < 2:
-            await message.answer("Shahar yoki tuman nomini to'g'ri kiriting:")
-            return
-        draft["district"] = raw_text[:128]
+        region_name = str(draft.get("region") or "")
+        known_districts = UZ_REGIONS_DISTRICTS.get(region_name, [])
+        if known_districts:
+            normalized = normalize_district(region_name, raw_text)
+            if normalized not in known_districts:
+                await message.answer("Iltimos, yuqoridagi tugmalardan shahar yoki tumanni tanlang.")
+                return
+            draft["district"] = normalized
+        else:
+            if len(raw_text) < 2:
+                await message.answer("Shahar yoki tuman nomini to'g'ri kiriting:")
+                return
+            draft["district"] = raw_text[:128]
         await patch_bot_state(message.from_user.id, fsm="new_shop_cat", draft=draft)
         cat_btns = [
             InlineKeyboardButton(text=c, callback_data=f"seller:nsc:{idx}")

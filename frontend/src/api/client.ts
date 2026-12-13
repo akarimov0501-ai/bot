@@ -312,6 +312,7 @@ export interface QrTopupConfig {
 export interface PaymentProvidersInfo {
   click: boolean;
   payme: boolean;
+  shop_join_fee: number;
   pro_shop_monthly_price: number;
   qr_topup: QrTopupConfig;
 }

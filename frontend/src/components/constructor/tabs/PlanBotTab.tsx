@@ -66,7 +66,10 @@ export function PlanBotTab(props: PlanBotTabProps) {
     handleDisconnectBot,
   } = props;
   const patch = { shop: patchShop };
-  const monthlyPrice = paymentProviders?.pro_shop_monthly_price ?? 15000;
+  const joinFee = paymentProviders?.shop_join_fee ?? 15000;
+  const monthlyPrice = paymentProviders?.pro_shop_monthly_price ?? 40000;
+  const isFirstJoin = !proEndsAt;
+  const nextPayAmount = isFirstJoin ? joinFee : monthlyPrice;
   const qr = paymentProviders?.qr_topup;
   const hasClickQr = Boolean(qr?.click_qr_url || qr?.click_pay_url);
   const hasPaynetQr = Boolean(qr?.paynet_qr_url || qr?.paynet_pay_url);
@@ -163,7 +166,7 @@ export function PlanBotTab(props: PlanBotTabProps) {
                       <strong className="text-zinc-100">🆓 Bepul qo'shilish (Abadiy):</strong> 10 tagacha mahsulot, 1 ta shaxsiy sub-bot, katalog va buyurtmalar.
                     </p>
                     <p className="mt-1">
-                      <strong className="text-indigo-300">⚡ Do'kon ochish to'lovi ({formatPrice(monthlyPrice)}/oy):</strong> Cheksiz mahsulotlar, promo-kodlar, mijozlarga broadcast, analitika va ko‘p sub-botlar.
+                      <strong className="text-indigo-300">🚀 Qo'shilish to'lovi (1-marta):</strong> {formatPrice(joinFee)} (30 kun), keyin oyiga <strong className="text-indigo-200">{formatPrice(monthlyPrice)}/oy</strong> — cheksiz mahsulotlar, promo-kodlar, broadcast va ko‘p sub-botlar.
                     </p>
                   </div>
                   <button
@@ -174,23 +177,29 @@ export function PlanBotTab(props: PlanBotTabProps) {
                   >
                     {upgradingPlan
                       ? 'Faollashtirilmoqda...'
+                      : isFirstJoin
+                      ? `Qo'shilish to'lovini faollashtirish (${formatPrice(joinFee)})`
                       : effectivePlan === 'pro'
-                      ? `Do'kon ochish to'lovini uzaytirish (30 kun · ${formatPrice(monthlyPrice)})`
-                      : `Do'kon ochish to'lovini faollashtirish (${formatPrice(monthlyPrice)}/oy)`}
+                      ? `Oylik to'lovni uzaytirish (30 kun · ${formatPrice(monthlyPrice)})`
+                      : `Oylik to'lovni faollashtirish (${formatPrice(monthlyPrice)}/oy)`}
                   </button>
                 </div>
 
                 <div className="space-y-3 rounded-xl border border-white/10 bg-zinc-950/60 p-4">
                   <p className="text-xs font-bold text-white">💳 Hisobni to'ldirish</p>
                   <div className="flex flex-wrap gap-1.5">
-                    {[monthlyPrice, monthlyPrice * 3, monthlyPrice * 6].map((preset, idx) => (
+                    {[
+                      { amount: joinFee, label: "Qo'shilish" },
+                      { amount: monthlyPrice, label: '1 oy' },
+                      { amount: monthlyPrice * 3, label: '3 oy' },
+                    ].map((preset) => (
                       <button
-                        key={preset}
+                        key={preset.label}
                         type="button"
-                        onClick={() => setTopupAmount(String(preset))}
+                        onClick={() => setTopupAmount(String(preset.amount))}
                         className="rounded-lg border border-white/10 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 hover:border-indigo-400"
                       >
-                        {formatPrice(preset)} ({idx === 0 ? '1 oy' : idx === 1 ? '3 oy' : '6 oy'})
+                        {formatPrice(preset.amount)} ({preset.label})
                       </button>
                     ))}
                   </div>
@@ -200,7 +209,7 @@ export function PlanBotTab(props: PlanBotTabProps) {
                     step={1000}
                     value={topupAmount}
                     onChange={(e) => setTopupAmount(e.target.value)}
-                    placeholder={String(monthlyPrice)}
+                    placeholder={String(nextPayAmount)}
                     className="w-full rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
                   />
 

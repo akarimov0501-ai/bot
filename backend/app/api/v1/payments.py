@@ -66,6 +66,7 @@ async def get_payment_providers() -> dict[str, Any]:
     return {
         "click": is_provider_configured("click"),
         "payme": is_provider_configured("payme"),
+        "shop_join_fee": settings.SHOP_JOIN_FEE,
         "pro_shop_monthly_price": settings.PRO_SHOP_MONTHLY_PRICE,
         "qr_topup": get_qr_topup_config(),
     }

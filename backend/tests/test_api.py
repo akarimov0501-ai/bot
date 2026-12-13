@@ -1223,11 +1223,13 @@ def test_subscription_worker_reminders_autorenew_and_grace_period():
                 cb = (await db.execute(select(CustomBot).where(CustomBot.bot_id == 9200299))).scalar_one()
                 assert cb.is_active is True
 
-            # Poor owner hisobini to'ldirib PRO yoqsa, obuna muvaffaqiyatli faollashadi
-            await client.post("/api/v1/wallet/topup", headers=h_poor, json={"amount": 20000})
+            # Poor owner hisobini to'ldirib PRO yoqsa (pro_ends_at avval bo'lgani uchun 40,000 oylik to'lov yechiladi)
+            await client.post("/api/v1/wallet/topup", headers=h_poor, json={"amount": 35000})
             upg = await client.post(f"/api/v1/subscriptions/shop/{sh_poor['id']}/upgrade", headers=h_poor)
             assert upg.status_code == 200
             assert upg.json()["plan"] == "pro"
+            w_poor = (await client.get("/api/v1/wallet", headers=h_poor)).json()
+            assert float(w_poor["balance"]) == float(10000 + 35000 - settings.PRO_SHOP_MONTHLY_PRICE)
 
     anyio.run(scenario)
 
@@ -1752,5 +1754,45 @@ def test_qr_topup_providers_and_notify():
             settings.TOPUP_CLICK_QR_URL = prev_click_qr
             settings.TOPUP_PAYNET_QR_URL = prev_paynet_qr
             settings.TOPUP_CARD_NUMBER = prev_card
+
+    anyio.run(scenario)
+
+
+def test_geo_regions_and_district_normalization() -> None:
+    async def scenario() -> None:
+        await _reset_db()
+        transport = httpx.ASGITransport(app=app)
+        headers = {"Authorization": "tma dev:888002:GeoSeller"}
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            geo_resp = await client.get("/api/v1/geo/regions")
+            assert geo_resp.status_code == 200
+            geo = geo_resp.json()
+            assert len(geo["regions"]) == 14
+            assert "Farg'ona shahri" in geo["districts_by_region"]["Farg'ona viloyati"]
+
+            shop_resp = await client.post(
+                "/api/v1/shops",
+                headers=headers,
+                json={
+                    "name": "Geo Test Shop",
+                    "slug": "geo-test-shop",
+                    "is_public": True,
+                    "region": "farg‘ona viloyati",
+                    "district": "farg‘ona shahri",
+                    "category_type": "Oziq-ovqat",
+                },
+            )
+            assert shop_resp.status_code == 201
+            shop = shop_resp.json()
+            assert shop["region"] == "Farg'ona viloyati"
+            assert shop["district"] == "Farg'ona shahri"
+
+            patch_resp = await client.patch(
+                "/api/v1/shops/geo-test-shop",
+                headers=headers,
+                json={"region": "Toshkent shahri", "district": "Chilonzor"},
+            )
+            assert patch_resp.status_code == 200
+            assert patch_resp.json()["district"] == "Chilonzor tumani"
 
     anyio.run(scenario)

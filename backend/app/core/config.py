@@ -43,7 +43,8 @@ class Settings(BaseSettings):
     SENTRY_DSN: str = ""
     SENTRY_TRACES_SAMPLE_RATE: float = 0.1
 
-    PRO_SHOP_MONTHLY_PRICE: int = 15000
+    SHOP_JOIN_FEE: int = 15000
+    PRO_SHOP_MONTHLY_PRICE: int = 40000
     PRO_ERP_MONTHLY_PRICE: int = 99000
     SHOP_TRIAL_DAYS: int = 5
     ERP_TRIAL_DAYS: int = 30
