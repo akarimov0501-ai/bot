@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { fetchStorefront } from '@/api/client';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
@@ -17,11 +17,17 @@ import {
 } from '@/data/shopStore';
 import { PackageIcon, SearchIcon, StoreIcon } from '@/components/ui/icons';
 import { syncShopThemeColors } from '@/sdk/telegram';
+import { resolveAppRole } from '@/utils/role';
 import type { Category, Product, Shop } from '@/types';
 
 export default function Storefront() {
   const { slug } = useParams<{ slug: string }>();
+  const location = useLocation();
   const { setOpen, setActiveShopId } = useCart();
+
+  useEffect(() => {
+    resolveAppRole(location.search);
+  }, [location.search]);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
 
   const initialCatalog = slug ? loadLocalCatalog(slug) : { categories: demoCategories, products: demoProducts };

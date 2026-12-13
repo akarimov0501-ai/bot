@@ -177,7 +177,7 @@ def _buyer_menu_payload() -> tuple[str, InlineKeyboardMarkup]:
             [
                 InlineKeyboardButton(
                     text="🛍 Mini do'kon (Katalog)",
-                    web_app=WebAppInfo(url=_mini_app_url("/catalog")),
+                    web_app=WebAppInfo(url=_mini_app_url("/catalog?role=buyer")),
                 )
             ],
             [
@@ -233,7 +233,7 @@ async def _send_shop_menu_in_chat(
         [
             InlineKeyboardButton(
                 text=f"🛍 {shop.name} — Buyurtma berish",
-                web_app=WebAppInfo(url=_mini_app_url(f"/shop/{shop.slug}")),
+                web_app=WebAppInfo(url=_mini_app_url(f"/shop/{shop.slug}?role=buyer")),
             )
         ]
     ]
@@ -264,7 +264,7 @@ async def _seller_dashboard_payload(
                 [
                     InlineKeyboardButton(
                         text="🎨 Konstruktor (Mini App)",
-                        web_app=WebAppInfo(url=_mini_app_url("/constructor?new=1")),
+                        web_app=WebAppInfo(url=_mini_app_url("/constructor?new=1&role=seller")),
                     )
                 ],
                 [InlineKeyboardButton(text="⬅️ Bosh menyu", callback_data="start:menu")],
@@ -300,7 +300,7 @@ async def _seller_dashboard_payload(
         [
             InlineKeyboardButton(
                 text="🎨 Do'konni boshqarish",
-                web_app=WebAppInfo(url=_mini_app_url(f"/constructor/{shop.slug}")),
+                web_app=WebAppInfo(url=_mini_app_url(f"/constructor/{shop.slug}?role=seller")),
             )
         ],
         [
@@ -310,7 +310,7 @@ async def _seller_dashboard_payload(
             ),
             InlineKeyboardButton(
                 text="📦 Buyurtmalar",
-                web_app=WebAppInfo(url=_mini_app_url(f"/orders/{shop.slug}")),
+                web_app=WebAppInfo(url=_mini_app_url(f"/orders/{shop.slug}?role=seller")),
             ),
         ],
         [
@@ -542,7 +542,7 @@ async def handle_start(
                         [
                             InlineKeyboardButton(
                                 text=f"🛍 {shop.name} do'konini ochish",
-                                web_app=WebAppInfo(url=_mini_app_url(f"/shop/{shop.slug}")),
+                                web_app=WebAppInfo(url=_mini_app_url(f"/shop/{shop.slug}?role=buyer")),
                             )
                         ],
                         [
@@ -570,7 +570,7 @@ async def handle_start(
                         [
                             InlineKeyboardButton(
                                 text=f"🛍 {shop.name} vitrinasi",
-                                web_app=WebAppInfo(url=_mini_app_url(f"/shop/{shop.slug}")),
+                                web_app=WebAppInfo(url=_mini_app_url(f"/shop/{shop.slug}?role=buyer")),
                             )
                         ],
                         [
@@ -671,7 +671,7 @@ async def handle_buyer_regions(callback: CallbackQuery) -> None:
                 [
                     InlineKeyboardButton(
                         text="🛍 Mini do'kon (Katalog)",
-                        web_app=WebAppInfo(url=_mini_app_url("/catalog")),
+                        web_app=WebAppInfo(url=_mini_app_url("/catalog?role=buyer")),
                     )
                 ],
                 [InlineKeyboardButton(text="⬅️ Orqaga", callback_data="buyer:menu")],
@@ -854,7 +854,7 @@ async def handle_buyer_pick_category(callback: CallbackQuery) -> None:
                 [
                     InlineKeyboardButton(
                         text="🛍 Mini do'kon (Katalog)",
-                        web_app=WebAppInfo(url=_mini_app_url("/catalog")),
+                        web_app=WebAppInfo(url=_mini_app_url("/catalog?role=buyer")),
                     )
                 ],
             ]
@@ -891,7 +891,7 @@ async def handle_buyer_pick_category(callback: CallbackQuery) -> None:
                 [
                     InlineKeyboardButton(
                         text="🛍 Mini do'konni ochish",
-                        web_app=WebAppInfo(url=_mini_app_url(f"/shop/{s.slug}")),
+                        web_app=WebAppInfo(url=_mini_app_url(f"/shop/{s.slug}?role=buyer")),
                     ),
                     InlineKeyboardButton(
                         text="📋 Menyu (chatda)",
@@ -908,7 +908,7 @@ async def handle_buyer_pick_category(callback: CallbackQuery) -> None:
                 InlineKeyboardButton(text="🔍 Qayta qidirish", callback_data="buyer:regions"),
                 InlineKeyboardButton(
                     text="🛍 Mini do'kon",
-                    web_app=WebAppInfo(url=_mini_app_url("/catalog")),
+                    web_app=WebAppInfo(url=_mini_app_url("/catalog?role=buyer")),
                 ),
             ],
             [InlineKeyboardButton(text="⬅️ Bosh menyu", callback_data="start:menu")],

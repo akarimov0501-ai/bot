@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { fetchPublicCatalog } from '@/api/client';
 import { SHOP_CATEGORY_TYPES, UZ_REGIONS } from '@/data/constants';
 import { demoShop } from '@/data/mock';
 import { MapPinIcon, SearchIcon, SlidersIcon, StoreIcon, TagIcon } from '@/components/ui/icons';
+import { resolveAppRole } from '@/utils/role';
 import type { Shop } from '@/types';
 
 const REGIONS = ['Barchasi', ...UZ_REGIONS];
@@ -11,6 +12,8 @@ const REGIONS = ['Barchasi', ...UZ_REGIONS];
 const CATEGORIES = ['Barchasi', ...SHOP_CATEGORY_TYPES];
 
 export default function Catalog() {
+  const location = useLocation();
+  const isSeller = useMemo(() => resolveAppRole(location.search) === 'seller', [location.search]);
   const [shops, setShops] = useState<Shop[]>([demoShop]);
   const [region, setRegion] = useState('Barchasi');
   const [district, setDistrict] = useState('');
@@ -74,18 +77,22 @@ export default function Catalog() {
             >
               Katalog
             </Link>
-            <Link
-              to="/constructor"
-              className="border-b-2 border-transparent pb-0.5 text-[#465A73] transition hover:text-[#102542]"
-            >
-              Konstruktor
-            </Link>
-            <Link
-              to="/orders"
-              className="border-b-2 border-transparent pb-0.5 text-[#465A73] transition hover:text-[#102542]"
-            >
-              Buyurtmalar
-            </Link>
+            {isSeller && (
+              <>
+                <Link
+                  to="/constructor"
+                  className="border-b-2 border-transparent pb-0.5 text-[#465A73] transition hover:text-[#102542]"
+                >
+                  Konstruktor
+                </Link>
+                <Link
+                  to="/orders"
+                  className="border-b-2 border-transparent pb-0.5 text-[#465A73] transition hover:text-[#102542]"
+                >
+                  Buyurtmalar
+                </Link>
+              </>
+            )}
             <Link
               to="/my-orders"
               className="border-b-2 border-transparent pb-0.5 text-[#465A73] transition hover:text-[#102542]"
@@ -94,12 +101,14 @@ export default function Catalog() {
             </Link>
           </nav>
 
-          <Link
-            to="/constructor?new=1"
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md bg-platform-ink px-3.5 py-2 text-xs font-semibold text-platform-bg transition hover:bg-platform-brand"
-          >
-            <SlidersIcon className="text-sm" /> Do'kon ochish
-          </Link>
+          {isSeller && (
+            <Link
+              to="/constructor?new=1"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md bg-platform-ink px-3.5 py-2 text-xs font-semibold text-platform-bg transition hover:bg-platform-brand"
+            >
+              <SlidersIcon className="text-sm" /> Do'kon ochish
+            </Link>
+          )}
         </div>
 
         {/* Mobile navigation */}
@@ -110,12 +119,16 @@ export default function Catalog() {
           <Link to="/catalog" className="inline-flex min-h-[44px] shrink-0 items-center font-semibold text-platform-brand">
             Katalog
           </Link>
-          <Link to="/constructor" className="inline-flex min-h-[44px] shrink-0 items-center text-platform-muted">
-            Konstruktor
-          </Link>
-          <Link to="/orders" className="inline-flex min-h-[44px] shrink-0 items-center text-platform-muted">
-            Buyurtmalar
-          </Link>
+          {isSeller && (
+            <>
+              <Link to="/constructor" className="inline-flex min-h-[44px] shrink-0 items-center text-platform-muted">
+                Konstruktor
+              </Link>
+              <Link to="/orders" className="inline-flex min-h-[44px] shrink-0 items-center text-platform-muted">
+                Buyurtmalar
+              </Link>
+            </>
+          )}
           <Link to="/my-orders" className="inline-flex min-h-[44px] shrink-0 items-center text-platform-muted">
             Mening buyurtmalarim
           </Link>
@@ -227,14 +240,18 @@ export default function Catalog() {
           <div className="rounded-lg border border-dashed border-[#102542]/25 bg-white/70 p-10 text-center">
             <p className="font-display text-lg font-bold text-[#102542]">Mos do'kon topilmadi</p>
             <p className="mx-auto mt-1.5 max-w-sm text-sm text-[#465A73]">
-              Qidiruv shartlarini o'zgartiring yoki hududingizdagi birinchi do'konni o'zingiz oching.
+              {isSeller
+                ? "Qidiruv shartlarini o'zgartiring yoki hududingizdagi birinchi do'konni o'zingiz oching."
+                : "Qidiruv shartlarini o'zgartiring yoki boshqa viloyat va tumanni tanlab ko'ring."}
             </p>
-            <Link
-              to="/constructor?new=1"
-              className="mt-5 inline-flex items-center gap-2 rounded-md bg-[#102542] px-4 py-2.5 text-xs font-semibold text-[#EEF2F5] transition hover:bg-[#1A6B72]"
-            >
-              Yangi do'kon yaratish
-            </Link>
+            {isSeller && (
+              <Link
+                to="/constructor?new=1"
+                className="mt-5 inline-flex items-center gap-2 rounded-md bg-[#102542] px-4 py-2.5 text-xs font-semibold text-[#EEF2F5] transition hover:bg-[#1A6B72]"
+              >
+                Yangi do'kon yaratish
+              </Link>
+            )}
           </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">

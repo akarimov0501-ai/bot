@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ApiError,
   createCategoryApi,
@@ -75,6 +75,7 @@ import {
   TrashIcon,
   XIcon,
 } from '@/components/ui/icons';
+import { resolveAppRole } from '@/utils/role';
 import type {
   Category,
   Product,
@@ -155,6 +156,15 @@ const dayOptions = [
 const MAX_PROMOS = 5;
 
 export default function Constructor() {
+  const location = useLocation();
+  const role = resolveAppRole(location.search, 'seller');
+  if (role === 'buyer') {
+    return <Navigate to="/catalog" replace />;
+  }
+  return <ConstructorContent />;
+}
+
+function ConstructorContent() {
   const { slug: routeSlug } = useParams<{ slug?: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();

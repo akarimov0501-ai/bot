@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import {
   ApiError,
   fetchShopAnalyticsApi,
@@ -27,6 +27,7 @@ import {
   StoreIcon,
   XIcon,
 } from '@/components/ui/icons';
+import { resolveAppRole } from '@/utils/role';
 import type { Order, OrderStatus } from '@/types';
 
 const statusMeta: Record<OrderStatus, { label: string; className: string }> = {
@@ -80,6 +81,11 @@ function formatWhen(iso: string): string {
 
 export default function Orders() {
   const { slug } = useParams<{ slug?: string }>();
+  const location = useLocation();
+
+  useEffect(() => {
+    resolveAppRole(location.search, 'seller');
+  }, [location.search]);
   const activeSlug = slug || getActiveShopSlug() || demoShop.slug;
   const [orders, setOrders] = useState<Order[]>(() => loadOrders(activeSlug));
   const [viewMode, setViewMode] = useState<'orders' | 'analytics'>('orders');
