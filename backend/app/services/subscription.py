@@ -40,6 +40,20 @@ async def create_initial_trial(
     return sub
 
 
+def _resolve_plan_from_sub(sub: Optional[Subscription], now: datetime) -> str:
+    if sub is None:
+        return "free"
+    pro_ends = _ensure_utc(sub.pro_ends_at)
+    trial_ends = _ensure_utc(sub.trial_ends_at)
+    if sub.plan == "pro" and pro_ends and pro_ends > now:
+        return "pro"
+    if sub.plan == "trial" and trial_ends and trial_ends > now:
+        return "trial"
+    if sub.joined_at is not None or sub.pro_ends_at is not None:
+        return "free"
+    return "unpaid"
+
+
 async def get_effective_plan(
     db: AsyncSession, module: str, target_id: int
 ) -> tuple[str, Optional[Subscription]]:
@@ -52,18 +66,26 @@ async def get_effective_plan(
     sub = res.scalar_one_or_none()
     if sub is None:
         return "free", None
+    return _resolve_plan_from_sub(sub, utcnow()), sub
 
+
+async def filter_active_shop_ids(db: AsyncSession, shop_ids: list[int]) -> set[int]:
+    """'unpaid' bo'lmagan (katalogda ko'rsatish mumkin bo'lgan) do'kon ID larini bitta so'rovda qaytaradi."""
+    if not shop_ids:
+        return set()
     now = utcnow()
-    pro_ends = _ensure_utc(sub.pro_ends_at)
-    trial_ends = _ensure_utc(sub.trial_ends_at)
-
-    if sub.plan == "pro" and pro_ends and pro_ends > now:
-        return "pro", sub
-    if sub.plan == "trial" and trial_ends and trial_ends > now:
-        return "trial", sub
-    if sub.joined_at is not None or sub.pro_ends_at is not None:
-        return "free", sub
-    return "unpaid", sub
+    res = await db.execute(
+        select(Subscription).where(
+            Subscription.module == "shop",
+            Subscription.target_id.in_(shop_ids),
+        )
+    )
+    subs_by_shop = {sub.target_id: sub for sub in res.scalars().all()}
+    return {
+        sid
+        for sid in shop_ids
+        if _resolve_plan_from_sub(subs_by_shop.get(sid), now) != "unpaid"
+    }
 
 
 async def enforce_shop_active_or_joined(db: AsyncSession, shop_id: int) -> str:

@@ -77,6 +77,19 @@ export function getInitData(): string {
   return getWebApp()?.initData ?? '';
 }
 
+export function getStartParam(): string {
+  const fromTg = getWebApp()?.initDataUnsafe?.start_param;
+  if (typeof fromTg === 'string' && fromTg.trim()) {
+    return fromTg.trim();
+  }
+  if (typeof window !== 'undefined') {
+    const sp = new URLSearchParams(window.location.search);
+    const fromUrl = sp.get('startapp') || sp.get('tgWebAppStartParam') || '';
+    if (fromUrl.trim()) return fromUrl.trim();
+  }
+  return '';
+}
+
 export function getColorScheme(): 'light' | 'dark' {
   return getWebApp()?.colorScheme ?? 'light';
 }

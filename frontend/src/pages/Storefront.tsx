@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { fetchStorefront } from '@/api/client';
+import { ApiError, fetchStorefront } from '@/api/client';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
 import { StorefrontView } from '@/components/storefront/StorefrontView';
@@ -35,10 +35,12 @@ export default function Storefront() {
   const [categories, setCategories] = useState<Category[]>(initialCatalog.categories);
   const [products, setProducts] = useState<Product[]>(initialCatalog.products);
   const [loaded, setLoaded] = useState(false);
+  const [inactiveMsg, setInactiveMsg] = useState('');
 
   useEffect(() => {
     if (!slug) return;
     let active = true;
+    setInactiveMsg('');
     const local = loadShop(slug);
     const localCat = loadLocalCatalog(slug);
     if (local) {
@@ -63,9 +65,14 @@ export default function Storefront() {
         saveLocalCatalog(slug, res.categories, prods);
         setLoaded(true);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!active) return;
-        if (!local) setShop(null);
+        if (err instanceof ApiError && err.status === 402) {
+          setShop(null);
+          setInactiveMsg(err.message || "Bu do'kon vaqtincha faol emas.");
+        } else if (!local || (err instanceof ApiError && err.status === 404)) {
+          setShop(null);
+        }
         setLoaded(true);
       });
 
@@ -93,9 +100,11 @@ export default function Storefront() {
           <div className="mx-auto grid h-14 w-14 place-items-center rounded-lg border border-[#102542]/15 bg-white text-[#1A6B72]">
             <SearchIcon className="text-xl" />
           </div>
-          <h1 className="mt-4 font-display text-2xl font-extrabold">Do'kon topilmadi</h1>
+          <h1 className="mt-4 font-display text-2xl font-extrabold">
+            {inactiveMsg ? "Do'kon vaqtincha faol emas" : "Do'kon topilmadi"}
+          </h1>
           <p className="mt-2 text-sm text-[#465A73]">
-            Bu havola mavjud emas yoki do'kon yopilgan.
+            {inactiveMsg || "Bu havola mavjud emas yoki do'kon yopilgan."}
           </p>
           <Link
             to="/catalog"
@@ -136,12 +145,16 @@ export default function Storefront() {
       <div className="relative min-h-[100dvh] w-full max-w-full overflow-x-clip bg-[#D7E5E2]/65 sm:px-4 sm:py-6">
         <div className="relative mx-auto min-h-[100dvh] w-full max-w-[480px] overflow-x-clip sm:min-h-[calc(100dvh-3rem)] sm:max-w-[540px] md:max-w-[760px] lg:max-w-[920px] sm:rounded-xl sm:border sm:border-[#102542]/12">
           <div className="flex items-center justify-between gap-2 border-b border-[#102542]/10 bg-white/90 px-3 py-2 text-xs backdrop-blur-sm">
-            <Link
-              to="/catalog"
-              className="inline-flex items-center gap-1.5 font-semibold text-[#465A73] transition hover:text-[#102542]"
-            >
-              <StoreIcon className="text-xs" /> Katalog
-            </Link>
+            {shop.is_public ? (
+              <Link
+                to="/catalog"
+                className="inline-flex items-center gap-1.5 font-semibold text-[#465A73] transition hover:text-[#102542]"
+              >
+                <StoreIcon className="text-xs" /> Katalog
+              </Link>
+            ) : (
+              <span className="truncate font-semibold text-[#465A73]">{shop.name}</span>
+            )}
             <Link
               to="/my-orders"
               className="inline-flex items-center gap-1.5 rounded-md border border-[#102542]/15 bg-[#EEF2F5] px-2.5 py-1 font-semibold text-[#102542] transition hover:border-[#1A6B72] hover:text-[#1A6B72]"

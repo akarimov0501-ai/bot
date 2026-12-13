@@ -1,7 +1,10 @@
-import { ImageUpload } from '@/components/constructor/controls';
+import { useState, type ChangeEvent } from 'react';
+import { ApiError, uploadMediaApi } from '@/api/client';
 import { formatPrice } from '@/data/mock';
-import { CheckIcon, PlusIcon, SearchIcon, XIcon } from '@/components/ui/icons';
+import { CheckIcon, ImageIcon, PlusIcon, SearchIcon, XIcon } from '@/components/ui/icons';
 import type { Category, Product } from '@/types';
+
+const MAX_PRODUCT_IMAGES = 5;
 
 export interface ProductsTabProps {
   effectivePlan: string;
@@ -20,7 +23,7 @@ export interface ProductsTabProps {
   prodComparePrice: string;
   prodUnit: string;
   prodDesc: string;
-  prodImg: string;
+  prodImgs: string[];
   prodCatId: number | null;
   prodSaving: boolean;
   prodMsg: string;
@@ -31,7 +34,7 @@ export interface ProductsTabProps {
   setProdComparePrice: (v: string) => void;
   setProdUnit: (v: string) => void;
   setProdDesc: (v: string) => void;
-  setProdImg: (v: string) => void;
+  setProdImgs: (v: string[]) => void;
   setProdCatId: (v: number | null) => void;
   setProdSearch: (v: string) => void;
   setProdFilterCat: (v: number | 'all' | 'none') => void;
@@ -61,7 +64,7 @@ export function ProductsTab(props: ProductsTabProps) {
     prodComparePrice,
     prodUnit,
     prodDesc,
-    prodImg,
+    prodImgs,
     prodCatId,
     prodSaving,
     prodMsg,
@@ -72,7 +75,7 @@ export function ProductsTab(props: ProductsTabProps) {
     setProdComparePrice,
     setProdUnit,
     setProdDesc,
-    setProdImg,
+    setProdImgs,
     setProdCatId,
     setProdSearch,
     setProdFilterCat,
@@ -84,6 +87,56 @@ export function ProductsTab(props: ProductsTabProps) {
     onGoToPlanTab,
   } = props;
   const setTab = (_t: string) => onGoToPlanTab();
+  const [imgUploading, setImgUploading] = useState(false);
+  const [imgErr, setImgErr] = useState('');
+
+  const handleMultiFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    const remaining = MAX_PRODUCT_IMAGES - prodImgs.length;
+    if (remaining <= 0) {
+      setImgErr(`Maksimal ${MAX_PRODUCT_IMAGES} ta rasm yuklash mumkin`);
+      return;
+    }
+    setImgErr('');
+    setImgUploading(true);
+    const uploaded: string[] = [];
+    for (const file of files.slice(0, remaining)) {
+      try {
+        const res = await uploadMediaApi(file, 'products');
+        uploaded.push(res.url);
+      } catch (err) {
+        if (err instanceof ApiError) {
+          setImgErr(err.message);
+        } else if (import.meta.env.PROD) {
+          setImgErr("Rasmni yuklab bo'lmadi. Qayta urinib ko'ring.");
+        } else {
+          const dataUrl = await new Promise<string | null>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(file);
+          });
+          if (dataUrl) uploaded.push(dataUrl);
+        }
+      }
+    }
+    if (uploaded.length > 0) {
+      setProdImgs([...prodImgs, ...uploaded].slice(0, MAX_PRODUCT_IMAGES));
+    }
+    setImgUploading(false);
+  };
+
+  const makePrimaryImage = (idx: number) => {
+    if (idx <= 0 || idx >= prodImgs.length) return;
+    const picked = prodImgs[idx];
+    setProdImgs([picked, ...prodImgs.filter((_, i) => i !== idx)]);
+  };
+
+  const removeProductImage = (idx: number) => {
+    setProdImgs(prodImgs.filter((_, i) => i !== idx));
+  };
   const q = prodSearch.trim().toLowerCase();
   const filteredProducts = products.filter((p) => {
     if (prodFilterCat === 'none' && p.category_id != null) return false;
@@ -239,11 +292,83 @@ export function ProductsTab(props: ProductsTabProps) {
                     placeholder="Qisqa tavsif (ixtiyoriy)"
                     className="w-full resize-none rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
                   />
-                  <ImageUpload
-                    label="Mahsulot rasmi (WebP ≤ 150 KB)"
-                    value={prodImg}
-                    onChange={setProdImg}
-                  />
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                        Mahsulot rasmlari ({prodImgs.length}/{MAX_PRODUCT_IMAGES} · WebP ≤ 150 KB)
+                      </span>
+                      {prodImgs.length < MAX_PRODUCT_IMAGES && (
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-zinc-200 transition hover:border-indigo-400">
+                          <ImageIcon className="text-xs text-indigo-400" />
+                          {imgUploading ? 'Yuklanmoqda...' : "Rasm qo'shish"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            disabled={imgUploading}
+                            className="hidden"
+                            onChange={handleMultiFileChange}
+                          />
+                        </label>
+                      )}
+                    </div>
+                    {prodImgs.length > 0 ? (
+                      <div className="grid grid-cols-5 gap-2">
+                        {prodImgs.map((url, idx) => (
+                          <div
+                            key={`${url}-${idx}`}
+                            className={`group relative aspect-square overflow-hidden rounded-xl border bg-zinc-900 ${
+                              idx === 0 ? 'border-indigo-400' : 'border-white/10'
+                            }`}
+                          >
+                            <img
+                              src={url}
+                              alt={`Rasm ${idx + 1}`}
+                              className="h-full w-full object-cover"
+                            />
+                            {idx === 0 ? (
+                              <span className="absolute bottom-1 left-1 rounded bg-indigo-500/90 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                                Asosiy
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => makePrimaryImage(idx)}
+                                className="absolute bottom-1 left-1 rounded bg-black/70 px-1.5 py-0.5 text-[9px] font-bold text-zinc-200 hover:bg-indigo-500 hover:text-white"
+                                title="Asosiy rasm qilish"
+                              >
+                                ★
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => removeProductImage(idx)}
+                              className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-black/75 text-white hover:bg-rose-500"
+                              aria-label="Rasmni o'chirish"
+                            >
+                              <XIcon className="text-[10px]" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-white/15 bg-zinc-900/50 px-3 py-3 text-xs font-semibold text-zinc-400 transition hover:border-indigo-400 hover:text-zinc-200">
+                        <ImageIcon className="text-sm text-indigo-400" />
+                        {imgUploading
+                          ? 'Yuklanmoqda...'
+                          : `1–${MAX_PRODUCT_IMAGES} ta rasm tanlang`}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          disabled={imgUploading}
+                          className="hidden"
+                          onChange={handleMultiFileChange}
+                        />
+                      </label>
+                    )}
+                    {imgErr && <p className="text-[11px] text-rose-400">{imgErr}</p>}
+                  </div>
                   <button
                     type="button"
                     disabled={prodSaving}

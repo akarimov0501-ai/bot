@@ -81,11 +81,19 @@ class QrTopupNotifyIn(BaseModel):
 async def notify_qr_topup(
     payload: QrTopupNotifyIn,
     user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     await check_rate_limit(f"qr_notify:{user.id}", limit=3, window_seconds=120)
-    sent = await notify_admins_qr_topup(user, payload.provider, payload.amount)
+    invoice = await create_payment_invoice(db, user, payload.provider, payload.amount)
+    sent = await notify_admins_qr_topup(
+        user,
+        payload.provider,
+        payload.amount,
+        invoice_id=invoice.id,
+    )
     return {
         "ok": True,
+        "invoice_id": invoice.id,
         "notified_admins": sent,
         "message": "To'lov xabari adminga yuborildi. Tasdiqlangach balansingiz yangilanadi.",
     }

@@ -104,7 +104,7 @@ async def check_expired_trials() -> int:
                 notices.append((owner.telegram_id, msg))
         if expired:
             await db.commit()
-            logger.info("%s ta muddati tugagan trial 'free' tarifga o'tkazildi", len(expired))
+            logger.info("%s ta muddati tugagan trial qayta ishlandi", len(expired))
             for tg_id, text in notices:
                 await _send_tg_notice(tg_id, text)
         return len(expired)
@@ -147,7 +147,7 @@ async def check_expiring_subscriptions() -> int:
                 else None
             )
             shop_name = html.escape(shop.name) if shop else f"#{sub.target_id}"
-            plan_name = "PRO" if sub.plan == "pro" else "14 kunlik Trial"
+            plan_name = "PRO" if sub.plan == "pro" else f"{settings.SHOP_TRIAL_DAYS} kunlik Trial"
             text = (
                 f"⏳ <b>Obuna eslatmasi</b>\n\n"
                 f"<b>{shop_name}</b> do'konining <b>{plan_name}</b> muddati tugashiga {label} qoldi "

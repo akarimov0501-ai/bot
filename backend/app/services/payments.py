@@ -216,7 +216,12 @@ def get_qr_topup_config() -> dict[str, Any]:
     }
 
 
-async def notify_admins_qr_topup(user: User, provider: str, amount: Decimal) -> int:
+async def notify_admins_qr_topup(
+    user: User,
+    provider: str,
+    amount: Decimal,
+    invoice_id: Optional[int] = None,
+) -> int:
     admin_ids = settings.admin_telegram_ids
     token = settings.BOT_TOKEN
     if not admin_ids or not token or "DEV_BOT_TOKEN" in token or "REPLACE_WITH_REAL" in token:
@@ -230,8 +235,10 @@ async def notify_admins_qr_topup(user: User, provider: str, amount: Decimal) -> 
     }.get(provider, provider.upper())
     username_line = f"@{escape(user.username)}" if user.username else "yo'q"
     phone_line = escape(user.phone) if user.phone else "yo'q"
+    invoice_line = f"🧾 So'rov: <b>#{invoice_id}</b>\n" if invoice_id is not None else ""
     text = (
         f"💸 <b>Yangi QR/P2P to'lov xabari!</b>\n\n"
+        f"{invoice_line}"
         f"👤 Foydalanuvchi: <b>{escape(user.full_name)}</b>\n"
         f"🆔 Telegram ID: <code>{user.telegram_id}</code> (username: {username_line})\n"
         f"📞 Telefon: {phone_line}\n"
@@ -239,16 +246,26 @@ async def notify_admins_qr_topup(user: User, provider: str, amount: Decimal) -> 
         f"💵 Summa: <b>{amt_int:,} so'm</b>\n\n"
         "Pul tushganini tekshirib, quyidagi tugma orqali tasdiqlang:"
     )
+    approve_cb = (
+        f"adm_topup_inv:{invoice_id}"
+        if invoice_id is not None
+        else f"adm_topup:{user.id}:{amt_int}"
+    )
+    reject_cb = (
+        f"adm_topup_inv_reject:{invoice_id}"
+        if invoice_id is not None
+        else f"adm_topup_reject:{user.id}:{amt_int}"
+    )
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
                     text=f"✅ +{amt_int:,} so'm tasdiqlash",
-                    callback_data=f"adm_topup:{user.id}:{amt_int}",
+                    callback_data=approve_cb,
                 ),
                 InlineKeyboardButton(
                     text="❌ Rad etish",
-                    callback_data=f"adm_topup_reject:{user.id}:{amt_int}",
+                    callback_data=reject_cb,
                 ),
             ]
         ]

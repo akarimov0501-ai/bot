@@ -74,6 +74,7 @@ export interface Product {
   compare_at_price?: number | null;
   unit?: string | null;
   image_url?: string | null;
+  image_urls?: string[] | null;
   emoji?: string | null;
   is_available: boolean;
 }

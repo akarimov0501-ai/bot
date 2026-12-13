@@ -1,3 +1,4 @@
+import { useMemo, useRef, useState } from 'react';
 import type { Category, Product } from '@/types';
 import { useTheme } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
@@ -24,6 +25,27 @@ export function ProductDetailSheet({
   const inCart = items.find((i) => i.product.id === product.id);
   const unavailable = !product.is_available;
 
+  const gallery = useMemo(() => {
+    const urls = Array.isArray(product.image_urls)
+      ? product.image_urls.filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+      : [];
+    if (urls.length > 0) return urls;
+    return product.image_url ? [product.image_url] : [];
+  }, [product.image_urls, product.image_url]);
+
+  const [activeIdx, setActiveIdx] = useState(0);
+  const touchStartX = useRef<number | null>(null);
+  const safeIdx = gallery.length > 0 ? Math.min(activeIdx, gallery.length - 1) : 0;
+
+  const goPrev = () => {
+    if (gallery.length <= 1) return;
+    setActiveIdx((prev) => (prev - 1 + gallery.length) % gallery.length);
+  };
+  const goNext = () => {
+    if (gallery.length <= 1) return;
+    setActiveIdx((prev) => (prev + 1) % gallery.length);
+  };
+
   return (
     <BottomSheet
       open
@@ -31,15 +53,61 @@ export function ProductDetailSheet({
       ariaLabelledBy="product-detail-title"
       style={cssVars}
     >
-      <div className="relative aspect-[16/10] w-full shrink-0 bg-[var(--shop-surface-2)]">
-        <ProductImage
-          product={product}
-          className={unavailable ? 'grayscale-[45%]' : ''}
-        />
+      <div
+        className="relative aspect-[16/10] w-full shrink-0 overflow-hidden bg-[var(--shop-surface-2)]"
+        onTouchStart={(e) => {
+          touchStartX.current = e.touches[0]?.clientX ?? null;
+        }}
+        onTouchEnd={(e) => {
+          if (touchStartX.current === null || gallery.length <= 1) return;
+          const endX = e.changedTouches[0]?.clientX ?? touchStartX.current;
+          const delta = endX - touchStartX.current;
+          touchStartX.current = null;
+          if (Math.abs(delta) > 36) {
+            if (delta < 0) goNext();
+            else goPrev();
+          }
+        }}
+      >
+        {gallery.length > 0 ? (
+          <img
+            src={gallery[safeIdx]}
+            alt={product.name}
+            className={`h-full w-full object-cover ${unavailable ? 'grayscale-[45%]' : ''}`}
+          />
+        ) : (
+          <ProductImage
+            product={product}
+            className={unavailable ? 'grayscale-[45%]' : ''}
+          />
+        )}
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[var(--shop-bg)] via-transparent to-black/40" />
         <div className="pointer-events-none absolute inset-x-0 top-2.5 flex justify-center sm:hidden" aria-hidden="true">
           <span className="h-1 w-10 rounded-full bg-white/40 backdrop-blur" />
         </div>
+        {gallery.length > 1 && (
+          <>
+            <span className="absolute left-3 top-3 rounded-full border border-white/15 bg-black/55 px-2.5 py-1 text-[11px] font-bold tabular-nums text-white backdrop-blur-md">
+              {safeIdx + 1} / {gallery.length}
+            </span>
+            <button
+              type="button"
+              onClick={goPrev}
+              aria-label="Oldingi rasm"
+              className="absolute left-2.5 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full border border-white/20 bg-black/50 text-base font-bold text-white backdrop-blur-md transition hover:bg-black/75 active:scale-95"
+            >
+              ‹
+            </button>
+            <button
+              type="button"
+              onClick={goNext}
+              aria-label="Keyingi rasm"
+              className="absolute right-2.5 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center rounded-full border border-white/20 bg-black/50 text-base font-bold text-white backdrop-blur-md transition hover:bg-black/75 active:scale-95"
+            >
+              ›
+            </button>
+          </>
+        )}
         <button
           type="button"
           onClick={onClose}
@@ -62,6 +130,26 @@ export function ProductDetailSheet({
           )}
         </div>
       </div>
+
+      {gallery.length > 1 && (
+        <div className="flex items-center gap-2 overflow-x-auto px-5 pt-2.5">
+          {gallery.map((url, idx) => (
+            <button
+              key={`${url}-${idx}`}
+              type="button"
+              onClick={() => setActiveIdx(idx)}
+              aria-label={`Rasm ${idx + 1}`}
+              className={`h-12 w-12 shrink-0 overflow-hidden rounded-lg border-2 transition ${
+                idx === safeIdx
+                  ? 'border-[var(--shop-primary)] opacity-100'
+                  : 'border-transparent opacity-60 hover:opacity-90'
+              }`}
+            >
+              <img src={url} alt="" className="h-full w-full object-cover" />
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="overflow-y-auto px-5 pb-5 pt-2">
         <div className="flex items-start justify-between gap-3">

@@ -125,13 +125,15 @@ def format_order_receipt_html(
 
 async def _get_sender_bot(db: AsyncSession, target_type: str, target_id: int) -> Optional[Bot]:
     res = await db.execute(
-        select(CustomBot).where(
+        select(CustomBot)
+        .where(
             CustomBot.target_type == target_type,
             CustomBot.target_id == target_id,
             CustomBot.is_active.is_(True),
         )
+        .order_by(CustomBot.id.asc())
     )
-    custom = res.scalar_one_or_none()
+    custom = res.scalars().first()
     token = settings.BOT_TOKEN
     if custom is not None:
         try:

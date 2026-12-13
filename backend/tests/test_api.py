@@ -1837,3 +1837,261 @@ def test_geo_regions_and_district_normalization() -> None:
             assert patch_resp.json()["district"] == "Chilonzor tumani"
 
     anyio.run(scenario)
+
+
+def test_mvp_readiness_regressions_unpaid_owner_multibot_qr_idempotency() -> None:
+    from types import SimpleNamespace
+    from app.bot.main_bot import (
+        _subbot_menu_payload,
+        handle_admin_topup_invoice_approve,
+        handle_admin_topup_invoice_reject,
+        handle_sb_qr_show,
+    )
+    from app.services.receipt import _get_sender_bot
+
+    class FakeMessage:
+        def __init__(self) -> None:
+            self.edits: list[str] = []
+            self.answers: list[str] = []
+            self.photos: list[str] = []
+
+        async def edit_text(self, text: str, **_: object) -> None:
+            self.edits.append(text)
+
+        async def answer(self, text: str, **_: object) -> None:
+            self.answers.append(text)
+
+        async def answer_photo(self, photo: str, caption: str = "", **_: object) -> None:
+            self.photos.append(f"{photo}|{caption}")
+
+    class FakeCallback:
+        def __init__(self, user_id: int, data: str) -> None:
+            self.from_user = SimpleNamespace(
+                id=user_id, first_name="Admin", last_name="One", username="admin_one"
+            )
+            self.data = data
+            self.message = FakeMessage()
+            self.alerts: list[str] = []
+            self.bot = None
+
+        async def answer(self, text: str = "", **_: object) -> None:
+            self.alerts.append(text)
+
+    async def scenario() -> None:
+        await _reset_db()
+        prev_admins = settings.ADMIN_TELEGRAM_IDS
+        prev_card = settings.TOPUP_CARD_NUMBER
+        prev_holder = settings.TOPUP_CARD_HOLDER
+        prev_contact = settings.TOPUP_ADMIN_CONTACT
+        prev_click_qr = settings.TOPUP_CLICK_QR_URL
+        settings.ADMIN_TELEGRAM_IDS = "777001,777002"
+        settings.TOPUP_CARD_NUMBER = "8600 1111 2222 3333"
+        settings.TOPUP_CARD_HOLDER = "Ecotizim <Owner>"
+        settings.TOPUP_ADMIN_CONTACT = "@eco_admin"
+        settings.TOPUP_CLICK_QR_URL = "/click-qr.jpg"
+        try:
+            transport = httpx.ASGITransport(app=app)
+            owner_h = {"Authorization": "tma dev:777100:UnpaidOwner"}
+            buyer_h = {"Authorization": "tma dev:777200:RegularBuyer"}
+
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                shop = (
+                    await client.post(
+                        "/api/v1/shops",
+                        headers=owner_h,
+                        json={
+                            "name": "Trial Expire Shop",
+                            "slug": "trial-expire-shop",
+                            "is_public": True,
+                            "region": "Farg'ona viloyati",
+                            "district": "Farg'ona shahri",
+                            "category_type": "Tort va pishiriqlar",
+                        },
+                    )
+                ).json()
+
+                # 1. Trial muddati tugagan (unpaid) holatga o'tkazamiz
+                async with AsyncSessionLocal() as db:
+                    sub = (
+                        await db.execute(
+                            select(Subscription).where(
+                                Subscription.module == "shop",
+                                Subscription.target_id == shop["id"],
+                            )
+                        )
+                    ).scalar_one()
+                    sub.plan = "unpaid"
+                    sub.trial_ends_at = utcnow() - timedelta(days=1)
+                    await db.commit()
+
+                # Ochiq katalogda unpaid do'kon ko'rinmasligi shart
+                cat = (await client.get("/api/v1/catalog")).json()
+                assert all(s["slug"] != "trial-expire-shop" for s in cat)
+
+                # Xaridor va mehmon uchun 402
+                assert (await client.get("/api/v1/shops/trial-expire-shop")).status_code == 402
+                assert (
+                    await client.get("/api/v1/shops/trial-expire-shop", headers=buyer_h)
+                ).status_code == 402
+
+                # Lekin do'kon EGASI o'z do'konini ko'ra olishi shart (Konstruktor to'lov uchun)
+                owner_sf = await client.get("/api/v1/shops/trial-expire-shop", headers=owner_h)
+                assert owner_sf.status_code == 200
+                assert owner_sf.json()["effective_plan"] == "unpaid"
+
+                # Bot subbot menyusida unpaid holatda Qo'shilish tugmasi chiqadi, ulash tugmasi emas
+                async with AsyncSessionLocal() as db:
+                    owner_u = (
+                        await db.execute(select(User).where(User.telegram_id == 777100))
+                    ).scalar_one()
+                    shop_obj = (
+                        await db.execute(select(Shop).where(Shop.id == shop["id"]))
+                    ).scalar_one()
+                    menu_text, menu_kb = await _subbot_menu_payload(db, owner_u, shop_obj)
+                    assert "14 kun" not in menu_text
+                    cb_datas = [
+                        btn.callback_data
+                        for row in menu_kb.inline_keyboard
+                        for btn in row
+                        if btn.callback_data
+                    ]
+                    assert f"sb:upgrade:{shop['id']}" in cb_datas
+                    assert f"sb:connect:{shop['id']}" not in cb_datas
+
+                # 2. Botda Click QR ko'rsatish html.escape bilan xatosiz ishlashi kerak
+                qr_cb = FakeCallback(777100, f"sb:qr:{shop['id']}:click_qr:15000")
+                await handle_sb_qr_show(qr_cb)
+                assert len(qr_cb.message.edits) == 1
+                assert "Ecotizim &lt;Owner&gt;" in qr_cb.message.edits[0]
+                assert "@eco_admin" in qr_cb.message.edits[0]
+
+                # 3. QR notify invoice yaratadi va 2 admin ketma-ket bosganda ham balans 1 marta qo'shiladi
+                notify_resp = await client.post(
+                    "/api/v1/payments/qr-notify",
+                    headers=owner_h,
+                    json={"provider": "click_qr", "amount": 15000},
+                )
+                assert notify_resp.status_code == 200
+                inv_id = notify_resp.json()["invoice_id"]
+                assert isinstance(inv_id, int)
+
+                adm1_cb = FakeCallback(777001, f"adm_topup_inv:{inv_id}")
+                adm2_cb = FakeCallback(777002, f"adm_topup_inv:{inv_id}")
+                await handle_admin_topup_invoice_approve(adm1_cb)
+                await handle_admin_topup_invoice_approve(adm2_cb)
+
+                wallet_after = (await client.get("/api/v1/wallet", headers=owner_h)).json()
+                assert float(wallet_after["balance"]) == 15000.0
+                assert len(wallet_after["transactions"]) == 1
+
+                # Allaqachon tasdiqlangan so'rovni rad etib bo'lmaydi
+                rej_paid_cb = FakeCallback(777001, f"adm_topup_inv_reject:{inv_id}")
+                await handle_admin_topup_invoice_reject(rej_paid_cb)
+                assert "tasdiqlangan" in (rej_paid_cb.alerts[-1].lower())
+
+                # 2-so'rovni rad etish -> keyin tasdiqlash balans qo'shmaydi
+                notify_resp2 = await client.post(
+                    "/api/v1/payments/qr-notify",
+                    headers=owner_h,
+                    json={"provider": "paynet_qr", "amount": 40000},
+                )
+                inv_id2 = notify_resp2.json()["invoice_id"]
+                await handle_admin_topup_invoice_reject(
+                    FakeCallback(777001, f"adm_topup_inv_reject:{inv_id2}")
+                )
+                await handle_admin_topup_invoice_approve(
+                    FakeCallback(777002, f"adm_topup_inv:{inv_id2}")
+                )
+                wallet_still = (await client.get("/api/v1/wallet", headers=owner_h)).json()
+                assert float(wallet_still["balance"]) == 15000.0
+
+                # Egasi 15 000 bilan Qo'shilish to'lovini to'laydi -> katalogga qaytadi
+                upg = await client.post(
+                    f"/api/v1/subscriptions/shop/{shop['id']}/upgrade",
+                    headers=owner_h,
+                )
+                assert upg.status_code == 200
+                assert upg.json()["plan"] == "free"
+                cat_after = (await client.get("/api/v1/catalog")).json()
+                assert any(s["slug"] == "trial-expire-shop" for s in cat_after)
+
+                # 4. 2 ta faol sub-bot ulanganda _get_sender_bot MultipleResultsFound bermasligi shart
+                async with AsyncSessionLocal() as db:
+                    owner_u = (
+                        await db.execute(select(User).where(User.telegram_id == 777100))
+                    ).scalar_one()
+                    db.add_all(
+                        [
+                            CustomBot(
+                                owner_id=owner_u.id,
+                                bot_id=7771001,
+                                bot_username="ShopSubBotOne",
+                                encrypted_token=encrypt_token("7771001:AAH_real_like_token_one_123456"),
+                                target_type="shop",
+                                target_id=shop["id"],
+                                is_active=True,
+                            ),
+                            CustomBot(
+                                owner_id=owner_u.id,
+                                bot_id=7771002,
+                                bot_username="ShopSubBotTwo",
+                                encrypted_token=encrypt_token("7771002:AAH_real_like_token_two_123456"),
+                                target_type="shop",
+                                target_id=shop["id"],
+                                is_active=True,
+                            ),
+                        ]
+                    )
+                    await db.commit()
+
+                async with AsyncSessionLocal() as db:
+                    sender_bot = await _get_sender_bot(db, "shop", shop["id"])
+                    assert sender_bot is not None
+                    assert sender_bot.token.startswith("7771001:")
+                    await sender_bot.session.close()
+
+                # 5. Bitta mahsulotga bir nechta rasm (max 5 ta) qo'shish va yangilash
+                multi_prod = await client.post(
+                    "/api/v1/shops/trial-expire-shop/products",
+                    headers=owner_h,
+                    json={
+                        "name": "Ko'p rasmli tort",
+                        "price": 120000,
+                        "image_urls": [
+                            "/media/p1.webp",
+                            "/media/p2.webp",
+                            "/media/p3.webp",
+                            "/media/p4.webp",
+                            "/media/p5.webp",
+                            "/media/p6-extra.webp",
+                        ],
+                    },
+                )
+                assert multi_prod.status_code == 201
+                mp = multi_prod.json()
+                assert mp["image_url"] == "/media/p1.webp"
+                assert mp["image_urls"] == [
+                    "/media/p1.webp",
+                    "/media/p2.webp",
+                    "/media/p3.webp",
+                    "/media/p4.webp",
+                    "/media/p5.webp",
+                ]
+
+                upd_prod = await client.patch(
+                    f"/api/v1/shops/trial-expire-shop/products/{mp['id']}",
+                    headers=owner_h,
+                    json={"image_urls": ["/media/p3.webp", "/media/p1.webp"]},
+                )
+                assert upd_prod.status_code == 200
+                up = upd_prod.json()
+                assert up["image_url"] == "/media/p3.webp"
+                assert up["image_urls"] == ["/media/p3.webp", "/media/p1.webp"]
+        finally:
+            settings.ADMIN_TELEGRAM_IDS = prev_admins
+            settings.TOPUP_CARD_NUMBER = prev_card
+            settings.TOPUP_CARD_HOLDER = prev_holder
+            settings.TOPUP_ADMIN_CONTACT = prev_contact
+            settings.TOPUP_CLICK_QR_URL = prev_click_qr
+
+    anyio.run(scenario)

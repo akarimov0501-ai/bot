@@ -190,6 +190,8 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
+      } else if (import.meta.env.PROD) {
+        setError("Chek rasmini yuklab bo'lmadi. Internetingizni tekshirib qayta urinib ko'ring.");
       } else {
         try {
           const dataUrl = await compressReceiptLocally(file);
@@ -293,11 +295,15 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
       haptic('success');
       return;
     } catch (err) {
-      if (err instanceof ApiError && err.status < 500) {
+      if (err instanceof ApiError) {
         setError(err.message);
         return;
       }
-      /* Backend mavjud bo'lmasa — mahalliy demo rejimida saqlaymiz */
+      if (import.meta.env.PROD) {
+        setError("Server bilan bog'lanib bo'lmadi. Internetingizni tekshirib qayta urinib ko'ring.");
+        return;
+      }
+      /* Faqat mahalliy DEV rejimida backend ishlamayotganda demo saqlash */
     } finally {
       setSubmitting(false);
     }

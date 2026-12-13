@@ -3,10 +3,13 @@ import type { Category, Order, OrderStatus, Product, Shop, ThemeConfig } from '@
 
 const API_BASE = '/api/v1';
 
-function buildAuthHeader(): string {
+function buildAuthHeader(): string | null {
   const initData = getInitData();
   if (initData) {
     return `tma ${initData}`;
+  }
+  if (import.meta.env.PROD) {
+    return null;
   }
   const u = getCurrentUser();
   const fullName = [u.first_name, u.last_name].filter(Boolean).join(' ') || 'Aziz Demo';
@@ -24,7 +27,10 @@ export class ApiError extends Error {
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (!headers.has('Authorization')) {
-    headers.set('Authorization', buildAuthHeader());
+    const authHeader = buildAuthHeader();
+    if (authHeader) {
+      headers.set('Authorization', authHeader);
+    }
   }
   if (!(init.body instanceof FormData) && !headers.has('Content-Type') && init.body) {
     headers.set('Content-Type', 'application/json');
@@ -279,7 +285,7 @@ export function fetchWalletApi(): Promise<{ balance: string | number; transactio
 
 export interface PaymentInvoiceOut {
   id: number;
-  provider: 'click' | 'payme';
+  provider: string;
   amount: string | number;
   status: string;
   external_id?: string | null;
@@ -325,7 +331,7 @@ export function fetchPaymentProvidersApi(): Promise<PaymentProvidersInfo> {
 export function notifyQrTopupApi(payload: {
   provider: 'click_qr' | 'paynet_qr' | 'card';
   amount: number;
-}): Promise<{ ok: boolean; notified_admins: number; message: string }> {
+}): Promise<{ ok: boolean; invoice_id?: number; notified_admins: number; message: string }> {
   return request('/payments/qr-notify', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -387,6 +393,7 @@ export function createProductApi(
     compare_at_price?: number | null;
     unit?: string | null;
     image_url?: string | null;
+    image_urls?: string[] | null;
     emoji?: string | null;
     is_available?: boolean;
   },

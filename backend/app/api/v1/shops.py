@@ -67,6 +67,7 @@ from app.services.subscription import (
     create_initial_trial,
     enforce_shop_active_or_joined,
     enforce_shop_product_limit,
+    filter_active_shop_ids,
     get_effective_plan,
 )
 
@@ -291,7 +292,9 @@ async def list_public_catalog(
         stmt = stmt.where(or_(Shop.name.ilike(pattern), Shop.category_type.ilike(pattern)))
     stmt = stmt.order_by(Shop.created_at.desc())
     res = await db.execute(stmt)
-    return list(res.scalars().all())
+    shops = list(res.scalars().all())
+    active_ids = await filter_active_shop_ids(db, [s.id for s in shops])
+    return [s for s in shops if s.id in active_ids]
 
 
 @router.get("/my-shops", response_model=list[ShopOut])
@@ -367,6 +370,7 @@ async def create_shop(
 @router.get("/shops/{slug}", response_model=StorefrontResponse)
 async def get_storefront(
     slug: str,
+    user: Optional[User] = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
     res = await db.execute(select(Shop).where(Shop.slug == slug))
@@ -374,7 +378,8 @@ async def get_storefront(
     if shop is None:
         raise HTTPException(status_code=404, detail="Do'kon topilmadi")
 
-    await enforce_shop_active_or_joined(db, shop.id)
+    if user is None or user.id != shop.owner_id:
+        await enforce_shop_active_or_joined(db, shop.id)
 
     cats_res = await db.execute(
         select(ShopCategory)
@@ -405,7 +410,12 @@ async def delete_shop(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    shop = await _get_owned_shop(db, slug, user)
+    res = await db.execute(select(Shop).where(Shop.slug == slug))
+    shop = res.scalar_one_or_none()
+    if shop is None:
+        raise HTTPException(status_code=404, detail="Do'kon topilmadi")
+    if shop.owner_id != user.id:
+        raise HTTPException(status_code=403, detail="Siz bu do'konning egasi emassiz")
     await db.execute(
         delete(Subscription).where(Subscription.module == "shop", Subscription.target_id == shop.id)
     )
@@ -543,6 +553,29 @@ async def delete_category(
     await db.commit()
 
 
+_MAX_PRODUCT_IMAGES = 5
+
+
+def _normalize_product_images(
+    image_url: Optional[str],
+    image_urls: Optional[list[str]],
+) -> tuple[Optional[str], list[str]]:
+    cleaned: list[str] = []
+    if isinstance(image_urls, list):
+        for raw in image_urls:
+            if isinstance(raw, str):
+                u = raw.strip()
+                if u and u not in cleaned:
+                    cleaned.append(u)
+            if len(cleaned) >= _MAX_PRODUCT_IMAGES:
+                break
+    primary = image_url.strip() if isinstance(image_url, str) and image_url.strip() else None
+    if primary and primary not in cleaned:
+        cleaned = [primary, *cleaned][:_MAX_PRODUCT_IMAGES]
+    final_primary = cleaned[0] if cleaned else None
+    return final_primary, cleaned
+
+
 @router.post("/shops/{slug}/products", response_model=ProductOut, status_code=status.HTTP_201_CREATED)
 async def create_product(
     slug: str,
@@ -568,6 +601,8 @@ async def create_product(
             detail="Eski narx (chegirmagacha) joriy narxdan katta bo'lishi kerak",
         )
 
+    primary_img, gallery_imgs = _normalize_product_images(payload.image_url, payload.image_urls)
+
     product = ShopProduct(
         shop_id=shop.id,
         category_id=payload.category_id,
@@ -576,7 +611,8 @@ async def create_product(
         price=payload.price,
         compare_at_price=payload.compare_at_price,
         unit=payload.unit,
-        image_url=payload.image_url,
+        image_url=primary_img,
+        image_urls=gallery_imgs,
         emoji=payload.emoji,
         is_available=payload.is_available,
         sort_order=payload.sort_order,
@@ -629,6 +665,16 @@ async def update_product(
                 detail="Eski narx (chegirmagacha) joriy narxdan katta bo'lishi kerak",
             )
         updates["compare_at_price"] = None
+
+    if "image_urls" in updates or "image_url" in updates:
+        raw_urls = updates.get("image_urls") if "image_urls" in updates else None
+        raw_primary = updates.get("image_url") if "image_url" in updates else None
+        if "image_urls" in updates:
+            primary_img, gallery_imgs = _normalize_product_images(raw_primary, raw_urls)
+        else:
+            primary_img, gallery_imgs = _normalize_product_images(raw_primary, None)
+        updates["image_url"] = primary_img
+        updates["image_urls"] = gallery_imgs
 
     for field, value in updates.items():
         setattr(product, field, value)

@@ -207,7 +207,7 @@ function ConstructorContent() {
   const [prodComparePrice, setProdComparePrice] = useState('');
   const [prodUnit, setProdUnit] = useState('1 dona');
   const [prodDesc, setProdDesc] = useState('');
-  const [prodImg, setProdImg] = useState('');
+  const [prodImgs, setProdImgs] = useState<string[]>([]);
   const [prodCatId, setProdCatId] = useState<number | null>(
     initialCatalog.categories[0]?.id ?? null,
   );
@@ -294,6 +294,9 @@ function ConstructorContent() {
         setTrialEndsAt(res.trial_ends_at ?? null);
         setJoinedAt(res.joined_at ?? null);
         setProEndsAt(res.pro_ends_at ?? null);
+        if (res.effective_plan === 'unpaid') {
+          setTab('bot');
+        }
         setOnlineLoaded(true);
         const owned = ownedList.some(
           (s) => s.slug === norm.slug && (!s.access_role || s.access_role === 'owner'),
@@ -682,7 +685,7 @@ function ConstructorContent() {
     setProdComparePrice('');
     setProdUnit('1 dona');
     setProdDesc('');
-    setProdImg('');
+    setProdImgs([]);
   };
 
   const startEditProduct = (p: Product) => {
@@ -693,7 +696,13 @@ function ConstructorContent() {
     setProdComparePrice(p.compare_at_price != null ? String(p.compare_at_price) : '');
     setProdUnit(p.unit ?? '');
     setProdDesc(p.description ?? '');
-    setProdImg(p.image_url ?? '');
+    const imgs =
+      Array.isArray(p.image_urls) && p.image_urls.length > 0
+        ? p.image_urls
+        : p.image_url
+        ? [p.image_url]
+        : [];
+    setProdImgs(imgs);
     setProdCatId(p.category_id ?? null);
   };
 
@@ -728,7 +737,8 @@ function ConstructorContent() {
         price: numericPrice,
         compare_at_price: numericCompare,
         unit: prodUnit.trim() || null,
-        image_url: prodImg || null,
+        image_url: prodImgs[0] ?? null,
+        image_urls: prodImgs,
       };
       try {
         const updated = await updateProductApi(shop.slug, editingProductId, payload);
@@ -759,7 +769,8 @@ function ConstructorContent() {
                   price: numericPrice,
                   compare_at_price: numericCompare,
                   unit: prodUnit.trim() || undefined,
-                  image_url: prodImg || undefined,
+                  image_url: prodImgs[0] ?? undefined,
+                  image_urls: prodImgs,
                 }
               : p,
           );
@@ -781,7 +792,8 @@ function ConstructorContent() {
         price: numericPrice,
         compare_at_price: numericCompare,
         unit: prodUnit.trim() || undefined,
-        image_url: prodImg || undefined,
+        image_url: prodImgs[0] ?? undefined,
+        image_urls: prodImgs,
         is_available: true,
       });
       const nextProds = [
@@ -808,7 +820,8 @@ function ConstructorContent() {
           description: prodDesc.trim() || undefined,
           price: numericPrice,
           unit: prodUnit.trim() || undefined,
-          image_url: prodImg || undefined,
+          image_url: prodImgs[0] ?? undefined,
+          image_urls: prodImgs,
           emoji: '🛍️',
           is_available: true,
         };
@@ -1344,6 +1357,23 @@ function ConstructorContent() {
             </div>
           )}
 
+          {effectivePlan === 'unpaid' && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-100">
+              <span>
+                ⏳ 7 kunlik sinov muddati tugagan. Do&apos;kon qayta faollashishi va abadiy bepul ishlashi uchun bir martalik Qo&apos;shilish to&apos;lovini amalga oshiring.
+              </span>
+              {tab !== 'bot' && (
+                <button
+                  type="button"
+                  onClick={() => setTab('bot')}
+                  className="shrink-0 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-zinc-950 hover:bg-amber-400"
+                >
+                  To&apos;lov bo&apos;limi
+                </button>
+              )}
+            </div>
+          )}
+
           {saveError && (
             <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
               <span>{saveError}</span>
@@ -1442,7 +1472,7 @@ function ConstructorContent() {
                 prodComparePrice={prodComparePrice}
                 prodUnit={prodUnit}
                 prodDesc={prodDesc}
-                prodImg={prodImg}
+                prodImgs={prodImgs}
                 prodCatId={prodCatId}
                 prodSaving={prodSaving}
                 prodMsg={prodMsg}
@@ -1453,7 +1483,7 @@ function ConstructorContent() {
                 setProdComparePrice={setProdComparePrice}
                 setProdUnit={setProdUnit}
                 setProdDesc={setProdDesc}
-                setProdImg={setProdImg}
+                setProdImgs={setProdImgs}
                 setProdCatId={setProdCatId}
                 setProdSearch={setProdSearch}
                 setProdFilterCat={setProdFilterCat}

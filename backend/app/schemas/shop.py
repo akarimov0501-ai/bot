@@ -60,6 +60,7 @@ class ProductCreateIn(BaseModel):
     compare_at_price: Optional[Decimal] = Field(default=None, gt=0)
     unit: Optional[str] = Field(default=None, max_length=64)
     image_url: Optional[str] = None
+    image_urls: Optional[list[str]] = None
     emoji: Optional[str] = Field(default=None, max_length=16)
     is_available: bool = True
     sort_order: int = 0
@@ -73,6 +74,7 @@ class ProductUpdateIn(BaseModel):
     compare_at_price: Optional[Decimal] = Field(default=None, gt=0)
     unit: Optional[str] = Field(default=None, max_length=64)
     image_url: Optional[str] = None
+    image_urls: Optional[list[str]] = None
     emoji: Optional[str] = Field(default=None, max_length=16)
     is_available: Optional[bool] = None
     sort_order: Optional[int] = None
@@ -90,6 +92,7 @@ class ProductOut(BaseModel):
     compare_at_price: Optional[Decimal] = None
     unit: Optional[str] = None
     image_url: Optional[str] = None
+    image_urls: Optional[list[str]] = None
     emoji: Optional[str] = None
     is_available: bool
     sort_order: int

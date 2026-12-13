@@ -1,4 +1,5 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { CartProvider } from './context/CartContext';
 import Admin from './pages/Admin';
 import Catalog from './pages/Catalog';
@@ -6,12 +7,53 @@ import Constructor from './pages/Constructor';
 import MyOrders from './pages/MyOrders';
 import Orders from './pages/Orders';
 import Storefront from './pages/Storefront';
+import { getStartParam } from './sdk/telegram';
+
+function resolveStartAppTarget(): string | null {
+  const startParam = getStartParam();
+  if (startParam.startsWith('shop_')) {
+    const slug = startParam.slice('shop_'.length).trim();
+    if (slug) {
+      return `/shop/${encodeURIComponent(slug)}?role=buyer`;
+    }
+  }
+  return null;
+}
+
+function StartParamHandler() {
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const target = resolveStartAppTarget();
+    if (!target) return;
+    try {
+      if (sessionStorage.getItem('ecotizim_start_param_handled') === target) {
+        return;
+      }
+      sessionStorage.setItem('ecotizim_start_param_handled', target);
+    } catch {
+      /* ignore */
+    }
+    if (location.pathname === '/' || location.pathname === '/catalog') {
+      navigate(target, { replace: true });
+    }
+  }, [location.pathname, navigate]);
+
+  return null;
+}
+
+function RootRedirect() {
+  const target = resolveStartAppTarget();
+  return <Navigate to={target ?? '/catalog'} replace />;
+}
 
 export default function App() {
   return (
     <CartProvider>
+      <StartParamHandler />
       <Routes>
-        <Route path="/" element={<Navigate to="/shop/madina-tortlari" replace />} />
+        <Route path="/" element={<RootRedirect />} />
         <Route path="/catalog" element={<Catalog />} />
         <Route path="/my-orders" element={<MyOrders />} />
         <Route path="/shop/:slug" element={<Storefront />} />
@@ -20,7 +62,7 @@ export default function App() {
         <Route path="/orders" element={<Orders />} />
         <Route path="/orders/:slug" element={<Orders />} />
         <Route path="/admin" element={<Admin />} />
-        <Route path="*" element={<Navigate to="/shop/madina-tortlari" replace />} />
+        <Route path="*" element={<RootRedirect />} />
       </Routes>
     </CartProvider>
   );

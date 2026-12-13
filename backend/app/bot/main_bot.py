@@ -32,12 +32,13 @@ from app.bot.state import clear_bot_state, get_bot_state, patch_bot_state
 from app.core.config import settings
 from app.core.uz_geo import UZ_REGIONS, UZ_REGIONS_DISTRICTS, normalize_district
 from app.db.session import AsyncSessionLocal
-from app.models.core import CustomBot, User, WalletTransaction
+from app.models.core import CustomBot, PaymentInvoice, User, WalletTransaction
 from app.models.shop import Shop, ShopCategory, ShopOrder, ShopOrderItem, ShopProduct, ShopStaff, default_theme_config
 from app.services.custom_bot import disconnect_custom_bot_service, register_custom_bot_service
 from app.services.media import process_and_store_image
 from app.services.payments import (
     build_checkout_url,
+    complete_payment_invoice,
     create_payment_invoice,
     get_qr_topup_config,
     notify_admins_qr_topup,
@@ -51,7 +52,9 @@ from app.services.receipt import (
 from app.services.subscription import (
     create_initial_trial,
     enforce_shop_product_limit,
+    filter_active_shop_ids,
     get_effective_plan,
+    get_shop_upgrade_price,
     upgrade_subscription_from_wallet,
 )
 
@@ -240,7 +243,7 @@ async def _seller_dashboard_payload(
         text = (
             "🏪 <b>Sotuvchi bo'limi</b>\n\n"
             "Sizda hali yaratilgan do'kon yo'q. Botning o'zidan yoki konstruktor ilovasidan "
-            "30 soniyada o'z do'koningizni ochishingiz mumkin (14 kunlik PRO trial bilan)."
+            f"30 soniyada o'z do'koningizni ochishingiz mumkin ({settings.SHOP_TRIAL_DAYS} kunlik PRO trial bilan)."
         )
         kb = InlineKeyboardMarkup(
             inline_keyboard=[
@@ -268,7 +271,12 @@ async def _seller_dashboard_payload(
     )
     linked_bot = bot_res.scalars().first()
 
-    plan_label = {"trial": "Trial (PRO)", "pro": "PRO", "free": "Bepul (max 10)"}.get(plan, plan)
+    plan_label = {
+        "trial": f"Trial ({settings.SHOP_TRIAL_DAYS} kun)",
+        "pro": "PRO",
+        "free": f"Abadiy Bepul (max {settings.SHOP_FREE_PRODUCT_LIMIT})",
+        "unpaid": "Sinov tugagan (To'lov kerak)",
+    }.get(plan, plan)
     vis_label = "Ochiq katalog" if shop.is_public else "Yopiq (faqat havola)"
     bot_line = f"🤖 Shaxsiy bot: @{html.escape(linked_bot.bot_username)}" if linked_bot else "🤖 Shaxsiy bot: Ulanmagan"
 
@@ -377,20 +385,32 @@ async def _subbot_menu_payload(
     user: User,
     shop: Shop,
 ) -> tuple[str, InlineKeyboardMarkup]:
-    plan, sub = await get_effective_plan(db, "shop", shop.id)
+    plan, _ = await get_effective_plan(db, "shop", shop.id)
+    upgrade_price, is_join_fee = await get_shop_upgrade_price(db, shop.id)
     bots_res = await db.execute(
         select(CustomBot).where(CustomBot.target_type == "shop", CustomBot.target_id == shop.id)
     )
     bots = list(bots_res.scalars().all())
 
-    plan_label = {"trial": "Trial (14 kun)", "pro": "PRO (Faol)", "free": "Bepul (Free)"}.get(plan, plan)
+    plan_label = {
+        "trial": f"Trial ({settings.SHOP_TRIAL_DAYS} kun)",
+        "pro": "PRO (Faol)",
+        "free": "Abadiy Bepul (Free)",
+        "unpaid": "Sinov tugagan (To'lov kerak)",
+    }.get(plan, plan)
     lines = [
-        f"🤖 <b>Shaxsiy Sub-Bot — {html.escape(shop.name)}</b>",
-        f"💎 Do'kon ochish holati: <b>{plan_label}</b>",
+        f"🤖 <b>To'lov va Shaxsiy Sub-Bot — {html.escape(shop.name)}</b>",
+        f"💎 Tarif holati: <b>{plan_label}</b>",
         f"💰 Hamyon balansi: <b>{int(user.balance):,} so'm</b>",
         "",
     ]
-    if bots:
+    if plan == "unpaid":
+        lines.append(
+            f"⏳ {settings.SHOP_TRIAL_DAYS} kunlik sinov muddati tugagan. "
+            f"Do'kon va 1 ta shaxsiy sub-bot abadiy bepul ishlashi uchun bir martalik "
+            f"<b>Qo'shilish to'lovini ({settings.SHOP_JOIN_FEE:,} so'm)</b> to'lang."
+        )
+    elif bots:
         lines.append("<b>Ulangan botlar:</b>")
         for b in bots:
             lines.append(f"• @{html.escape(b.bot_username)} (https://t.me/{html.escape(b.bot_username)})")
@@ -404,21 +424,34 @@ async def _subbot_menu_payload(
     rows.append(
         [
             InlineKeyboardButton(
-                text="💳 Hisobni to'ldirish (Click / Payme)",
+                text="💳 Hisobni to'ldirish (QR / Click / Payme)",
                 callback_data=f"sb:topup:{shop.id}",
             )
         ]
     )
-    if plan == "free":
+    if is_join_fee:
         rows.append(
             [
                 InlineKeyboardButton(
-                    text=f"⚡ Do'kon ochish to'lovini yoqish ({settings.PRO_SHOP_MONTHLY_PRICE:,} so'm)",
+                    text=f"🚀 Qo'shilish to'lovini to'lash ({upgrade_price:,} so'm · 1 marta)",
                     callback_data=f"sb:upgrade:{shop.id}",
                 )
             ]
         )
-    else:
+    elif plan == "free":
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"⚡ PRO tarifga o'tish ({upgrade_price:,} so'm/oy)",
+                    callback_data=f"sb:upgrade:{shop.id}",
+                )
+            ]
+        )
+
+    can_connect_bot = plan in ("trial", "pro") or (
+        plan == "free" and len(bots) < settings.FREE_CUSTOM_BOT_LIMIT
+    )
+    if can_connect_bot:
         rows.append(
             [
                 InlineKeyboardButton(
@@ -636,18 +669,32 @@ async def handle_buyer_menu(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
+async def _get_active_public_shops(
+    db: AsyncSession,
+    region: Optional[str] = None,
+    district: Optional[str] = None,
+    category_type: Optional[str] = None,
+) -> list[Shop]:
+    stmt = select(Shop).where(Shop.is_public.is_(True))
+    if region:
+        stmt = stmt.where(Shop.region == region)
+    if district:
+        stmt = stmt.where(Shop.district == district)
+    if category_type:
+        stmt = stmt.where(Shop.category_type == category_type)
+    stmt = stmt.order_by(Shop.created_at.desc())
+    all_shops = list((await db.execute(stmt)).scalars().all())
+    active_ids = await filter_active_shop_ids(db, [s.id for s in all_shops])
+    return [s for s in all_shops if s.id in active_ids]
+
+
 @router.callback_query(F.data == "buyer:regions")
 async def handle_buyer_regions(callback: CallbackQuery) -> None:
     if not callback.from_user:
         return
     async with AsyncSessionLocal() as db:
-        res = await db.execute(
-            select(Shop.region)
-            .where(Shop.is_public.is_(True))
-            .distinct()
-            .order_by(Shop.region)
-        )
-        regions = [r for r in res.scalars().all() if r]
+        active_shops = await _get_active_public_shops(db)
+        regions = sorted({s.region for s in active_shops if s.region})
 
     if not regions:
         kb = InlineKeyboardMarkup(
@@ -687,11 +734,8 @@ async def _show_buyer_districts(callback: CallbackQuery, selected_region: Option
     if not callback.from_user:
         return
     async with AsyncSessionLocal() as db:
-        stmt = select(Shop.district).where(Shop.is_public.is_(True))
-        if selected_region:
-            stmt = stmt.where(Shop.region == selected_region)
-        res = await db.execute(stmt.distinct().order_by(Shop.district))
-        districts = [d for d in res.scalars().all() if d]
+        active_shops = await _get_active_public_shops(db, region=selected_region)
+        districts = sorted({s.district for s in active_shops if s.district})
 
     await patch_bot_state(
         callback.from_user.id,
@@ -764,13 +808,10 @@ async def handle_buyer_pick_district(callback: CallbackQuery) -> None:
             return
 
     async with AsyncSessionLocal() as db:
-        stmt = select(Shop.category_type).where(Shop.is_public.is_(True))
-        if selected_region:
-            stmt = stmt.where(Shop.region == selected_region)
-        if selected_district:
-            stmt = stmt.where(Shop.district == selected_district)
-        res = await db.execute(stmt.distinct().order_by(Shop.category_type))
-        cats = [c for c in res.scalars().all() if c]
+        active_shops = await _get_active_public_shops(
+            db, region=selected_region, district=selected_district
+        )
+        cats = sorted({s.category_type for s in active_shops if s.category_type})
 
     await patch_bot_state(
         callback.from_user.id,
@@ -817,15 +858,14 @@ async def handle_buyer_pick_category(callback: CallbackQuery) -> None:
             return
 
     async with AsyncSessionLocal() as db:
-        stmt = select(Shop).where(Shop.is_public.is_(True))
-        if selected_region:
-            stmt = stmt.where(Shop.region == selected_region)
-        if selected_district:
-            stmt = stmt.where(Shop.district == selected_district)
-        if selected_cat:
-            stmt = stmt.where(Shop.category_type == selected_cat)
-        stmt = stmt.order_by(Shop.created_at.desc()).limit(15)
-        shops = list((await db.execute(stmt)).scalars().all())
+        shops = (
+            await _get_active_public_shops(
+                db,
+                region=selected_region,
+                district=selected_district,
+                category_type=selected_cat,
+            )
+        )[:15]
 
     reg_label = html.escape(selected_region) if selected_region else "Barchasi"
     dist_label = html.escape(selected_district) if selected_district else "Barchasi"
@@ -920,6 +960,10 @@ async def handle_buyer_shop_chat_menu(
         shop = res.scalar_one_or_none()
         if shop is None:
             await callback.answer("Do'kon topilmadi", show_alert=True)
+            return
+        plan, _ = await get_effective_plan(db, "shop", shop.id)
+        if plan == "unpaid":
+            await callback.answer("Bu do'kon vaqtincha faol emas", show_alert=True)
             return
         await _send_shop_menu_in_chat(
             callback.message,
@@ -1151,7 +1195,7 @@ async def handle_newshop_finish(callback: CallbackQuery) -> None:
 
     await _safe_edit(
         callback,
-        f"🎉 <b>Do'koningiz yaratildi va 14 kunlik PRO trial yoqildi!</b>\n\n{text}",
+        f"🎉 <b>Do'koningiz yaratildi va {settings.SHOP_TRIAL_DAYS} kunlik PRO trial yoqildi!</b>\n\n{text}",
         kb,
     )
     await callback.answer("Do'kon yaratildi!")
@@ -1583,13 +1627,19 @@ async def handle_sb_upgrade(callback: CallbackQuery) -> None:
             await callback.answer("Do'kon topilmadi", show_alert=True)
             return
         try:
-            await upgrade_subscription_from_wallet(db, user, "shop", shop.id)
+            sub = await upgrade_subscription_from_wallet(db, user, "shop", shop.id)
         except HTTPException as exc:
             await callback.answer(str(exc.detail), show_alert=True)
             return
         text, kb = await _subbot_menu_payload(db, user, shop)
-    await _safe_edit(callback, f"✅ <b>Do'kon ochish to'lovi (PRO) 30 kunga yoqildi!</b>\n\n{text}", kb)
-    await callback.answer("PRO yoqildi!")
+    if sub.plan == "free":
+        header = "✅ <b>Qo'shilish to'lovi to'landi — Abadiy Bepul tarif faollashtirildi!</b>"
+        toast = "Qo'shilish to'lovi tasdiqlandi!"
+    else:
+        header = "✅ <b>PRO tarif 30 kunga yoqildi!</b>"
+        toast = "PRO yoqildi!"
+    await _safe_edit(callback, f"{header}\n\n{text}", kb)
+    await callback.answer(toast)
 
 
 @router.callback_query(F.data.startswith("sb:topup:"))
@@ -1685,10 +1735,10 @@ async def handle_sb_qr_show(callback: CallbackQuery) -> None:
 
     extra_lines: list[str] = []
     if qr_cfg["card_number"]:
-        holder = f" ({escape(qr_cfg['card_holder'])})" if qr_cfg["card_holder"] else ""
-        extra_lines.append(f"💳 Karta: <code>{escape(qr_cfg['card_number'])}</code>{holder}")
+        holder = f" ({html.escape(qr_cfg['card_holder'])})" if qr_cfg["card_holder"] else ""
+        extra_lines.append(f"💳 Karta: <code>{html.escape(qr_cfg['card_number'])}</code>{holder}")
     if qr_cfg["admin_contact"]:
-        extra_lines.append(f"📩 Admin: {escape(qr_cfg['admin_contact'])}")
+        extra_lines.append(f"📩 Admin: {html.escape(qr_cfg['admin_contact'])}")
 
     caption = (
         f"<b>{title}</b>\n"
@@ -1731,7 +1781,8 @@ async def handle_sb_qr_paid(callback: CallbackQuery) -> None:
     shop_id, provider, amount = int(parts[2]), parts[3], int(parts[4])
     async with AsyncSessionLocal() as db:
         user = await _get_or_create_tg_user(db, callback.from_user)
-        await notify_admins_qr_topup(user, provider, Decimal(amount))
+        invoice = await create_payment_invoice(db, user, provider, Decimal(amount))
+        await notify_admins_qr_topup(user, provider, Decimal(amount), invoice_id=invoice.id)
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text="⬅️ To'lov va Bot menyusi", callback_data=f"sb:menu:{shop_id}")]
@@ -1740,11 +1791,114 @@ async def handle_sb_qr_paid(callback: CallbackQuery) -> None:
     await callback.answer("✅ Adminga xabar yuborildi!", show_alert=True)
     await _safe_edit(
         callback,
-        f"✅ <b>To'lov xabari adminga yuborildi!</b>\n\n"
+        f"✅ <b>To'lov xabari adminga yuborildi!</b> (So'rov #{invoice.id})\n\n"
         f"Summa: <b>{amount:,} so'm</b>\n"
         "Admin to'lovni tasdiqlashi bilan balansingiz yangilanadi va sizga xabar keladi.",
         kb,
     )
+
+
+@router.callback_query(F.data.startswith("adm_topup_inv:"))
+async def handle_admin_topup_invoice_approve(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    if callback.from_user.id not in settings.admin_telegram_ids:
+        await callback.answer("⛔ Ruxsat yo'q", show_alert=True)
+        return
+    try:
+        invoice_id = int(callback.data.split(":", 1)[1])
+    except ValueError:
+        await callback.answer("Noto'g'ri so'rov", show_alert=True)
+        return
+
+    async with AsyncSessionLocal() as db:
+        try:
+            invoice, created = await complete_payment_invoice(
+                db,
+                invoice_id=invoice_id,
+                external_id=f"admin:{callback.from_user.id}",
+            )
+        except ValueError as exc:
+            await callback.answer(f"⚠️ {exc}", show_alert=True)
+            await _safe_edit(
+                callback,
+                f"⚠️ <b>So'rov #{invoice_id}</b>: {html.escape(str(exc))}",
+                None,
+            )
+            return
+
+        user_res = await db.execute(select(User).where(User.id == invoice.user_id))
+        target_user = user_res.scalar_one_or_none()
+        new_balance = int(target_user.balance) if target_user else 0
+        amt_int = int(Decimal(invoice.amount))
+
+    if not created:
+        await _safe_edit(
+            callback,
+            f"ℹ️ <b>So'rov #{invoice_id} allaqachon tasdiqlangan.</b>\n"
+            f"Summa: <b>+{amt_int:,} so'm</b> · Balans: <b>{new_balance:,} so'm</b>",
+            None,
+        )
+        await callback.answer("Allaqachon tasdiqlangan!", show_alert=True)
+        return
+
+    await _safe_edit(
+        callback,
+        f"✅ <b>Tasdiqlandi!</b> (So'rov #{invoice_id})\n"
+        f"Foydalanuvchi #{invoice.user_id} balansiga <b>+{amt_int:,} so'm</b> qo'shildi.\n"
+        f"Yangi balans: <b>{new_balance:,} so'm</b>",
+        None,
+    )
+    await callback.answer("✅ Balans to'ldirildi!")
+
+
+@router.callback_query(F.data.startswith("adm_topup_inv_reject:"))
+async def handle_admin_topup_invoice_reject(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.data:
+        return
+    if callback.from_user.id not in settings.admin_telegram_ids:
+        await callback.answer("⛔ Ruxsat yo'q", show_alert=True)
+        return
+    try:
+        invoice_id = int(callback.data.split(":", 1)[1])
+    except ValueError:
+        await callback.answer("Noto'g'ri so'rov", show_alert=True)
+        return
+
+    async with AsyncSessionLocal() as db:
+        inv_res = await db.execute(
+            select(PaymentInvoice)
+            .where(PaymentInvoice.id == invoice_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        invoice = inv_res.scalar_one_or_none()
+        if invoice is None:
+            await callback.answer("So'rov topilmadi", show_alert=True)
+            return
+        if invoice.status == "paid":
+            await _safe_edit(
+                callback,
+                f"ℹ️ <b>So'rov #{invoice_id} allaqachon tasdiqlangan</b>, rad etib bo'lmaydi.",
+                None,
+            )
+            await callback.answer("Allaqachon tasdiqlangan!", show_alert=True)
+            return
+        if invoice.status == "cancelled":
+            await _safe_edit(callback, f"❌ <b>So'rov #{invoice_id} allaqachon rad etilgan.</b>", None)
+            await callback.answer("Allaqachon rad etilgan")
+            return
+        invoice.status = "cancelled"
+        amt_int = int(Decimal(invoice.amount))
+        target_user_id = invoice.user_id
+        await db.commit()
+
+    await _safe_edit(
+        callback,
+        f"❌ <b>Rad etildi.</b> (So'rov #{invoice_id}, foydalanuvchi #{target_user_id}, {amt_int:,} so'm)",
+        None,
+    )
+    await callback.answer("Rad etildi")
 
 
 @router.callback_query(F.data.startswith("adm_topup:"))
@@ -1756,7 +1910,22 @@ async def handle_admin_topup_approve(callback: CallbackQuery) -> None:
         return
     parts = callback.data.split(":")
     target_user_id, amount = int(parts[1]), int(parts[2])
+    # Eski xabarlar uchun takroriy bosilishdan himoya
+    ref_id = (
+        f"legacy_adm_topup:{callback.message.chat.id}:{callback.message.message_id}"
+        if callback.message
+        else f"legacy_adm_topup:{target_user_id}:{amount}"
+    )
     async with AsyncSessionLocal() as db:
+        dup = (
+            await db.execute(
+                select(WalletTransaction.id).where(WalletTransaction.reference_id == ref_id)
+            )
+        ).scalar_one_or_none()
+        if dup is not None:
+            await _safe_edit(callback, "ℹ️ <b>Bu to'lov allaqachon tasdiqlangan.</b>", None)
+            await callback.answer("Allaqachon tasdiqlangan!", show_alert=True)
+            return
         res = await db.execute(
             select(User).where(User.id == target_user_id).with_for_update()
         )
@@ -1771,6 +1940,7 @@ async def handle_admin_topup_approve(callback: CallbackQuery) -> None:
                 amount=Decimal(amount),
                 tx_type="admin_topup",
                 description=f"QR to'lov tasdiqlandi (admin: {callback.from_user.id})",
+                reference_id=ref_id,
             )
         )
         await db.commit()

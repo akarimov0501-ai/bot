@@ -124,6 +124,7 @@ class ShopProduct(Base):
     compare_at_price: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2), nullable=True)
     unit: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     image_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    image_urls: Mapped[Optional[list[str]]] = mapped_column(JSONBType, nullable=True, default=None)
     emoji: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
     is_available: Mapped[bool] = mapped_column(Boolean, default=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
