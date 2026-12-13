@@ -126,6 +126,7 @@ class StorefrontResponse(BaseModel):
     products: list[ProductOut]
     effective_plan: str
     trial_ends_at: Optional[datetime] = None
+    joined_at: Optional[datetime] = None
     pro_ends_at: Optional[datetime] = None
 
 

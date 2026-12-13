@@ -12,6 +12,7 @@ export interface PlanBotTabProps {
   handleCopyShopLink: () => void;
   effectivePlan: string;
   trialEndsAt: string | null;
+  joinedAt: string | null;
   proEndsAt: string | null;
   walletBalance: number;
   upgradingPlan: boolean;
@@ -43,6 +44,7 @@ export function PlanBotTab(props: PlanBotTabProps) {
     handleCopyShopLink,
     effectivePlan,
     trialEndsAt,
+    joinedAt,
     proEndsAt,
     walletBalance,
     upgradingPlan,
@@ -68,8 +70,8 @@ export function PlanBotTab(props: PlanBotTabProps) {
   const patch = { shop: patchShop };
   const joinFee = paymentProviders?.shop_join_fee ?? 15000;
   const monthlyPrice = paymentProviders?.pro_shop_monthly_price ?? 40000;
-  const isFirstJoin = !proEndsAt;
-  const nextPayAmount = isFirstJoin ? joinFee : monthlyPrice;
+  const isJoined = Boolean(joinedAt || proEndsAt);
+  const nextPayAmount = !isJoined ? joinFee : monthlyPrice;
   const qr = paymentProviders?.qr_topup;
   const hasClickQr = Boolean(qr?.click_qr_url || qr?.click_pay_url);
   const hasPaynetQr = Boolean(qr?.paynet_qr_url || qr?.paynet_pay_url);
@@ -163,12 +165,20 @@ export function PlanBotTab(props: PlanBotTabProps) {
                   )}
                   <div className="rounded-lg border border-white/10 bg-zinc-900/70 p-2.5 text-[11px] leading-relaxed text-zinc-300">
                     <p>
-                      <strong className="text-zinc-100">🆓 Bepul qo'shilish (Abadiy):</strong> 10 tagacha mahsulot, 1 ta shaxsiy sub-bot, katalog va buyurtmalar.
+                      <strong className="text-zinc-100">⏳ 1 hafta (7 kun) sinov:</strong> Barcha imkoniyatlar bepul.
                     </p>
                     <p className="mt-1">
-                      <strong className="text-indigo-300">🚀 Qo'shilish to'lovi (1-marta):</strong> {formatPrice(joinFee)} (30 kun), keyin oyiga <strong className="text-indigo-200">{formatPrice(monthlyPrice)}/oy</strong> — cheksiz mahsulotlar, promo-kodlar, broadcast va ko‘p sub-botlar.
+                      <strong className="text-emerald-300">🚀 Qo'shilish to'lovi ({formatPrice(joinFee)} · 1 marta):</strong> Hamma uchun majburiy — to'langach <strong>Abadiy Bepul tarif</strong> ochiladi (10 ta mahsulot, 1 ta sub-bot, haftasiga 3 ta broadcast).
+                    </p>
+                    <p className="mt-1">
+                      <strong className="text-indigo-300">⚡ Maxsus PRO ({formatPrice(monthlyPrice)}/oy):</strong> Cheksiz mahsulot, cheksiz broadcast va 5 tagacha sub-bot.
                     </p>
                   </div>
+                  {effectivePlan === 'unpaid' && (
+                    <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                      ⏳ 7 kunlik sinov tugagan. Do'kon ishlashi uchun {formatPrice(joinFee)} bir martalik Qo'shilish to'lovini to'lang.
+                    </div>
+                  )}
                   <button
                     type="button"
                     disabled={upgradingPlan}
@@ -177,11 +187,11 @@ export function PlanBotTab(props: PlanBotTabProps) {
                   >
                     {upgradingPlan
                       ? 'Faollashtirilmoqda...'
-                      : isFirstJoin
-                      ? `Qo'shilish to'lovini faollashtirish (${formatPrice(joinFee)})`
+                      : !isJoined
+                      ? `Qo'shilish to'lovini to'lash (${formatPrice(joinFee)} · 1 marta)`
                       : effectivePlan === 'pro'
-                      ? `Oylik to'lovni uzaytirish (30 kun · ${formatPrice(monthlyPrice)})`
-                      : `Oylik to'lovni faollashtirish (${formatPrice(monthlyPrice)}/oy)`}
+                      ? `PRO tarifni uzaytirish (30 kun · ${formatPrice(monthlyPrice)})`
+                      : `⚡ PRO tarifga o'tish (${formatPrice(monthlyPrice)}/oy)`}
                   </button>
                 </div>
 

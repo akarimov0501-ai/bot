@@ -57,6 +57,7 @@ export interface StorefrontApiResponse {
   products: Product[];
   effective_plan: string;
   trial_ends_at?: string | null;
+  joined_at?: string | null;
   pro_ends_at?: string | null;
 }
 
@@ -335,7 +336,7 @@ export function fetchMyInvoicesApi(): Promise<PaymentInvoiceOut[]> {
   return request<PaymentInvoiceOut[]>('/payments/invoices');
 }
 
-export function upgradeShopToProApi(shopId: number): Promise<{ plan: string; pro_ends_at?: string }> {
+export function upgradeShopToProApi(shopId: number): Promise<{ plan: string; joined_at?: string | null; pro_ends_at?: string | null }> {
   return request(`/subscriptions/shop/${shopId}/upgrade`, { method: 'POST' });
 }
 

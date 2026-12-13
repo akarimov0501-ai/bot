@@ -12,6 +12,7 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.config import settings
 from app.core.redis import check_rate_limit
 from app.core.security import get_current_user, get_optional_user
 from app.core.uz_geo import normalize_district, normalize_region
@@ -64,6 +65,7 @@ from app.services.receipt import (
 )
 from app.services.subscription import (
     create_initial_trial,
+    enforce_shop_active_or_joined,
     enforce_shop_product_limit,
     get_effective_plan,
 )
@@ -178,6 +180,8 @@ async def _get_owned_shop(db: AsyncSession, slug: str, user: User) -> Shop:
     shop = res.scalar_one_or_none()
     if shop is None:
         raise HTTPException(status_code=404, detail="Do'kon topilmadi")
+
+    await enforce_shop_active_or_joined(db, shop.id)
     if shop.owner_id != user.id:
         raise HTTPException(status_code=403, detail="Siz bu do'konning egasi emassiz")
     return shop
@@ -193,6 +197,8 @@ async def _get_shop_with_access(
     shop = res.scalar_one_or_none()
     if shop is None:
         raise HTTPException(status_code=404, detail="Do'kon topilmadi")
+
+    await enforce_shop_active_or_joined(db, shop.id)
     if shop.owner_id == user.id:
         return shop, "owner"
     if any(r in allowed_roles for r in ("manager", "operator")):
@@ -357,6 +363,8 @@ async def get_storefront(
     if shop is None:
         raise HTTPException(status_code=404, detail="Do'kon topilmadi")
 
+    await enforce_shop_active_or_joined(db, shop.id)
+
     cats_res = await db.execute(
         select(ShopCategory)
         .where(ShopCategory.shop_id == shop.id)
@@ -375,6 +383,7 @@ async def get_storefront(
         products=[ProductOut.model_validate(p) for p in prods_res.scalars().all()],
         effective_plan=plan,
         trial_ends_at=sub.trial_ends_at if sub else None,
+        joined_at=sub.joined_at if sub else None,
         pro_ends_at=sub.pro_ends_at if sub else None,
     )
 
@@ -646,6 +655,8 @@ async def create_order(
     shop = shop_res.scalar_one_or_none()
     if shop is None:
         raise HTTPException(status_code=404, detail="Do'kon topilmadi")
+
+    await enforce_shop_active_or_joined(db, shop.id)
 
     rl_actor = user.id if user else payload.customer_phone.strip()
     await check_rate_limit(f"order:{shop.id}:{rl_actor}", limit=3, window_seconds=60)
@@ -1071,6 +1082,8 @@ async def validate_promocode(
     shop = (await db.execute(select(Shop).where(Shop.slug == slug))).scalar_one_or_none()
     if shop is None:
         raise HTTPException(status_code=404, detail="Do'kon topilmadi")
+
+    await enforce_shop_active_or_joined(db, shop.id)
     promo, discount_amount, message = await _evaluate_promocode(
         db, shop.id, payload.code, payload.subtotal, lock=False
     )
@@ -1137,11 +1150,29 @@ async def send_shop_broadcast(
 ):
     shop = await _get_owned_shop(db, slug, user)
     plan, _ = await get_effective_plan(db, "shop", shop.id)
-    if plan == "free":
+    if plan == "unpaid":
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail="Mijozlarga ommaviy xabarnoma (Broadcast) faqat PRO yoki Trial tarifda mavjud",
+            detail=(
+                f"Do'konning {settings.SHOP_TRIAL_DAYS} kunlik sinov muddati tugagan. "
+                f"Avval {settings.SHOP_JOIN_FEE:,} so'mlik Qo'shilish to'lovini amalga oshiring."
+            ),
         )
+    if plan == "free":
+        try:
+            await check_rate_limit(
+                f"broadcast_week:{shop.id}",
+                limit=settings.FREE_BROADCAST_WEEKLY_LIMIT,
+                window_seconds=7 * 24 * 3600,
+            )
+        except HTTPException:
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail=(
+                    f"Bepul tarifda haftasiga {settings.FREE_BROADCAST_WEEKLY_LIMIT} marta xabarnoma (Broadcast) yuborish mumkin. "
+                    f"Cheksiz yuborish uchun PRO tarifga ({settings.PRO_SHOP_MONTHLY_PRICE:,} so'm/oy) o'ting."
+                ),
+            )
 
     await check_rate_limit(f"broadcast:{shop.id}", limit=1, window_seconds=600)
 

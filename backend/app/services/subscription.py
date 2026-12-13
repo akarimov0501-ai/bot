@@ -61,11 +61,26 @@ async def get_effective_plan(
         return "pro", sub
     if sub.plan == "trial" and trial_ends and trial_ends > now:
         return "trial", sub
-    return "free", sub
+    if sub.joined_at is not None or sub.pro_ends_at is not None:
+        return "free", sub
+    return "unpaid", sub
+
+
+async def enforce_shop_active_or_joined(db: AsyncSession, shop_id: int) -> str:
+    plan, _ = await get_effective_plan(db, "shop", shop_id)
+    if plan == "unpaid":
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail=(
+                f"Do'konning {settings.SHOP_TRIAL_DAYS} kunlik sinov muddati tugagan. "
+                f"Do'kon abadiy bepul ishlashi uchun {settings.SHOP_JOIN_FEE:,} so'mlik bir martalik Qo'shilish to'lovini amalga oshiring."
+            ),
+        )
+    return plan
 
 
 async def enforce_shop_product_limit(db: AsyncSession, shop_id: int) -> None:
-    plan, _ = await get_effective_plan(db, "shop", shop_id)
+    plan = await enforce_shop_active_or_joined(db, shop_id)
     if plan in ("trial", "pro"):
         return
 
@@ -77,22 +92,22 @@ async def enforce_shop_product_limit(db: AsyncSession, shop_id: int) -> None:
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
             detail=(
-                f"Bepul qo'shilishda maksimal {settings.SHOP_FREE_PRODUCT_LIMIT} ta mahsulot qo'shish mumkin. "
-                f"11-mahsulot va cheksiz katalog uchun hamyondan Do'kon ochish to'lovini ({settings.PRO_SHOP_MONTHLY_PRICE:,} so'm/oy) yoqing."
+                f"Bepul tarifda maksimal {settings.SHOP_FREE_PRODUCT_LIMIT} ta mahsulot qo'shish mumkin. "
+                f"11-mahsulot va cheksiz katalog uchun PRO tarifni ({settings.PRO_SHOP_MONTHLY_PRICE:,} so'm/oy) yoqing."
             ),
         )
 
 
 async def get_shop_upgrade_price(db: AsyncSession, shop_id: int) -> tuple[int, bool]:
-    """(summa, is_join_fee) qaytaradi: birinchi marta Qo'shilish to'lovi (15 000), keyin oylik (40 000)."""
+    """(summa, is_join_fee) qaytaradi: birinchi marta Qo'shilish to'lovi (15 000), keyin PRO (40 000/oy)."""
     res = await db.execute(
-        select(Subscription.pro_ends_at).where(
+        select(Subscription.joined_at, Subscription.pro_ends_at).where(
             Subscription.module == "shop",
             Subscription.target_id == shop_id,
         )
     )
-    pro_ends_at = res.scalar_one_or_none()
-    if pro_ends_at is None:
+    row = res.one_or_none()
+    if row is None or (row[0] is None and row[1] is None):
         return settings.SHOP_JOIN_FEE, True
     return settings.PRO_SHOP_MONTHLY_PRICE, False
 
@@ -110,7 +125,7 @@ async def upgrade_subscription_from_wallet(
         )
     )
     sub = res.scalar_one_or_none()
-    is_join_fee = module == "shop" and (sub is None or sub.pro_ends_at is None)
+    is_join_fee = module == "shop" and (sub is None or (sub.joined_at is None and sub.pro_ends_at is None))
     if module == "shop":
         price = Decimal(settings.SHOP_JOIN_FEE if is_join_fee else settings.PRO_SHOP_MONTHLY_PRICE)
     else:
@@ -124,9 +139,9 @@ async def upgrade_subscription_from_wallet(
 
     user.balance = Decimal(user.balance) - price
     tx_desc = (
-        f"SHOP #{target_id} uchun bir martalik Qo'shilish to'lovi (30 kun)"
+        f"SHOP #{target_id} uchun bir martalik Qo'shilish to'lovi (Abadiy Bepul tarif)"
         if is_join_fee
-        else f"{module.upper()} #{target_id} uchun 30 kunlik oylik to'lov"
+        else f"{module.upper()} #{target_id} uchun 30 kunlik PRO tarif"
     )
     tx = WalletTransaction(
         user_id=user.id,
@@ -143,13 +158,19 @@ async def upgrade_subscription_from_wallet(
             owner_id=user.id,
             module=module,
             target_id=target_id,
-            plan="pro",
-            pro_ends_at=now + timedelta(days=30),
+            plan="free" if is_join_fee else "pro",
+            joined_at=now,
+            pro_ends_at=None if is_join_fee else now + timedelta(days=30),
         )
         db.add(sub)
+    elif is_join_fee:
+        sub.joined_at = now
+        sub.plan = "free"
     else:
         base_dt = _ensure_utc(sub.pro_ends_at)
         start = base_dt if (base_dt and base_dt > now) else now
+        if sub.joined_at is None:
+            sub.joined_at = now
         sub.plan = "pro"
         sub.pro_ends_at = start + timedelta(days=30)
 

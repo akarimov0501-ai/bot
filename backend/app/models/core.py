@@ -83,8 +83,9 @@ class Subscription(Base):
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     module: Mapped[str] = mapped_column(String(32))  # shop | erp
     target_id: Mapped[int] = mapped_column(Integer, index=True)
-    plan: Mapped[str] = mapped_column(String(32), default="trial")  # trial | free | pro
+    plan: Mapped[str] = mapped_column(String(32), default="trial")  # trial | unpaid | free | pro
     trial_ends_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    joined_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     pro_ends_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     auto_renew: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

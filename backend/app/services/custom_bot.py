@@ -30,6 +30,15 @@ async def _ensure_target_access(
     plan, _ = await get_effective_plan(db, "shop", target_id)
     slug = shop.slug
 
+    if plan == "unpaid":
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail=(
+                f"Do'konning {settings.SHOP_TRIAL_DAYS} kunlik sinov muddati tugagan. "
+                f"Avval {settings.SHOP_JOIN_FEE:,} so'mlik bir martalik Qo'shilish to'lovini amalga oshiring."
+            ),
+        )
+
     active_count = (
         await db.execute(
             select(func.count(CustomBot.id)).where(

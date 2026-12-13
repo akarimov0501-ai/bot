@@ -184,6 +184,7 @@ function ConstructorContent() {
   const [products, setProducts] = useState<Product[]>(initialCatalog.products);
   const [effectivePlan, setEffectivePlan] = useState<string>('trial');
   const [trialEndsAt, setTrialEndsAt] = useState<string | null>(null);
+  const [joinedAt, setJoinedAt] = useState<string | null>(null);
   const [proEndsAt, setProEndsAt] = useState<string | null>(null);
   const [walletBalance, setWalletBalance] = useState<number>(0);
   const [customBots, setCustomBots] = useState<CustomBotInfo[]>([]);
@@ -291,6 +292,7 @@ function ConstructorContent() {
         setProdCatId(res.categories[0]?.id ?? null);
         setEffectivePlan(res.effective_plan);
         setTrialEndsAt(res.trial_ends_at ?? null);
+        setJoinedAt(res.joined_at ?? null);
         setProEndsAt(res.pro_ends_at ?? null);
         setOnlineLoaded(true);
         const owned = ownedList.some(
@@ -865,10 +867,15 @@ function ConstructorContent() {
     try {
       const sub = await upgradeShopToProApi(shop.id);
       setEffectivePlan(sub.plan);
+      if (sub.joined_at) setJoinedAt(sub.joined_at);
       if (sub.pro_ends_at) setProEndsAt(sub.pro_ends_at);
       const w = await fetchWalletApi();
       setWalletBalance(Number(w.balance));
-      setBotMsg("✅ Do'kon ochish to'lovi (PRO) 30 kunga faollashtirildi!");
+      setBotMsg(
+        sub.plan === 'free'
+          ? "✅ Qo'shilish to'lovi to'landi — Abadiy Bepul tarif faollashtirildi!"
+          : "✅ PRO tarif 30 kunga faollashtirildi!",
+      );
     } catch (e) {
       setBotMsg(e instanceof Error ? e.message : "To'lov holatini yangilashda xatolik");
     } finally {
@@ -1474,6 +1481,7 @@ function ConstructorContent() {
                 handleCopyShopLink={handleCopyShopLink}
                 effectivePlan={effectivePlan}
                 trialEndsAt={trialEndsAt}
+                joinedAt={joinedAt}
                 proEndsAt={proEndsAt}
                 walletBalance={walletBalance}
                 upgradingPlan={upgradingPlan}

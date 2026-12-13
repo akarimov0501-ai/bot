@@ -193,12 +193,21 @@ def test_full_ecosystem_api_flows():
             )
             assert blocked_pr.status_code == 402
 
-            # Hamyonni to'ldirib PRO tarifga o'tish
+            # 1-qadam: Hamyonni to'ldirib bir martalik Qo'shilish to'lovini (15,000) to'lash -> Abadiy Bepul tarif
             await client.post(
                 "/api/v1/wallet/topup",
                 headers=owner_headers,
                 json={"amount": 100000, "description": "Test to'ldirish"},
             )
+            join_resp = await client.post(
+                f"/api/v1/subscriptions/shop/{shop['id']}/upgrade",
+                headers=owner_headers,
+            )
+            assert join_resp.status_code == 200
+            assert join_resp.json()["plan"] == "free"
+            assert join_resp.json()["joined_at"] is not None
+
+            # 2-qadam: Maxsus PRO tarifga o'tish (40,000/oy)
             upg = await client.post(
                 f"/api/v1/subscriptions/shop/{shop['id']}/upgrade",
                 headers=owner_headers,
@@ -1604,7 +1613,28 @@ def test_stage3_analytics_delivery_promos_broadcast_and_staff():
             assert val_fix["valid"] is True
             assert Decimal(str(val_fix["discount_amount"])) == Decimal("40000")
 
-            # 10. FREE tarifda Broadcast 402 qaytarishi kerak
+            # 10. Trial tugab Qo'shilish to'lovi to'lanmagan (unpaid) holatda Broadcast 402 qaytaradi,
+            #     Free tarifda (joined_at bor) haftasiga 3 marta ruxsat, 4-chi martada 402 qaytaradi
+            async with AsyncSessionLocal() as db:
+                sub = (
+                    await db.execute(
+                        select(Subscription).where(
+                            Subscription.module == "shop", Subscription.target_id == shop["id"]
+                        )
+                    )
+                ).scalar_one()
+                sub.plan = "unpaid"
+                sub.trial_ends_at = utcnow() - timedelta(days=1)
+                await db.commit()
+
+            reset_memory_rate_limits()
+            bc_unpaid = await client.post(
+                "/api/v1/shops/market-pro/broadcast",
+                headers=owner_h,
+                json={"message": "Unpaid holatda taqiqlangan"},
+            )
+            assert bc_unpaid.status_code == 402
+
             async with AsyncSessionLocal() as db:
                 sub = (
                     await db.execute(
@@ -1614,16 +1644,27 @@ def test_stage3_analytics_delivery_promos_broadcast_and_staff():
                     )
                 ).scalar_one()
                 sub.plan = "free"
-                sub.trial_ends_at = utcnow() - timedelta(days=1)
+                sub.joined_at = utcnow()
                 await db.commit()
 
-            reset_memory_rate_limits()
-            bc_free = await client.post(
+            for idx in range(3):
+                # 10-daqiqalik anti-spamni chetlab haftalik 3/hafta limitni tekshiramiz
+                from app.core.redis import _memory_buckets
+                _memory_buckets.pop(f"broadcast:{shop['id']}", None)
+                bc_ok = await client.post(
+                    "/api/v1/shops/market-pro/broadcast",
+                    headers=owner_h,
+                    json={"message": f"Bepul broadcast #{idx + 1}"},
+                )
+                assert bc_ok.status_code == 200
+
+            _memory_buckets.pop(f"broadcast:{shop['id']}", None)
+            bc_limit = await client.post(
                 "/api/v1/shops/market-pro/broadcast",
                 headers=owner_h,
-                json={"message": "Free tarifda broadcast taqiqlangan"},
+                json={"message": "4-chi broadcast limitdan oshdi"},
             )
-            assert bc_free.status_code == 402
+            assert bc_limit.status_code == 402
 
     anyio.run(scenario)
 

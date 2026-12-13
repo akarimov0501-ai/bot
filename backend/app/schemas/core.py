@@ -68,5 +68,6 @@ class SubscriptionOut(BaseModel):
     target_id: int
     plan: str
     trial_ends_at: Optional[datetime] = None
+    joined_at: Optional[datetime] = None
     pro_ends_at: Optional[datetime] = None
     auto_renew: bool

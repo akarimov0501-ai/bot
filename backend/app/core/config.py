@@ -51,6 +51,7 @@ class Settings(BaseSettings):
     SHOP_FREE_PRODUCT_LIMIT: int = 10
     FREE_CUSTOM_BOT_LIMIT: int = 1
     PRO_CUSTOM_BOT_LIMIT: int = 5
+    FREE_BROADCAST_WEEKLY_LIMIT: int = 3
     ERP_FREE_WORKER_LIMIT: int = 5
     CUSTOM_BOT_GRACE_DAYS: int = 3
 

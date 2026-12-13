@@ -82,22 +82,26 @@ async def check_expired_trials() -> int:
         expired = list(res.scalars().all())
         notices: list[tuple[int, str]] = []
         for sub in expired:
-            sub.plan = "free"
             owner = (await db.execute(select(User).where(User.id == sub.owner_id))).scalar_one_or_none()
             shop = (
                 (await db.execute(select(Shop).where(Shop.id == sub.target_id))).scalar_one_or_none()
                 if sub.module == "shop"
                 else None
             )
-            if owner:
-                shop_name = html.escape(shop.name) if shop else f"#{sub.target_id}"
-                notices.append(
-                    (
-                        owner.telegram_id,
-                        f"ℹ️ <b>{shop_name}</b> do'konining {settings.SHOP_TRIAL_DAYS} kunlik sinov (Trial) muddati tugadi va bepul qo'shilishga (FREE) o'tdi.\n"
-                        f"Cheksiz mahsulot va qo'shimcha imkoniyatlar uchun Do'kon ochish to'lovini ({settings.PRO_SHOP_MONTHLY_PRICE:,} so'm/oy) yoqishingiz mumkin.",
-                    )
+            shop_name = html.escape(shop.name) if shop else f"#{sub.target_id}"
+            if sub.joined_at is not None or sub.pro_ends_at is not None:
+                sub.plan = "free"
+                msg = (
+                    f"ℹ️ <b>{shop_name}</b> do'konining sinov muddati tugadi va bepul (FREE) tarifga o'tdi."
                 )
+            else:
+                sub.plan = "unpaid"
+                msg = (
+                    f"⏳ <b>{shop_name}</b> do'konining {settings.SHOP_TRIAL_DAYS} kunlik sinov (Trial) muddati tugadi!\n"
+                    f"Do'koningiz abadiy bepul ishlashi uchun bir martalik <b>Qo'shilish to'lovini ({settings.SHOP_JOIN_FEE:,} so'm)</b> amalga oshiring."
+                )
+            if owner:
+                notices.append((owner.telegram_id, msg))
         if expired:
             await db.commit()
             logger.info("%s ta muddati tugagan trial 'free' tarifga o'tkazildi", len(expired))
@@ -263,10 +267,6 @@ async def enforce_custom_bot_grace_period() -> int:
         active_bots = list(bots_res.scalars().all())
         seen_per_shop: dict[int, int] = {}
         for cb in active_bots:
-            seen_per_shop[cb.target_id] = seen_per_shop.get(cb.target_id, 0) + 1
-            # Free tarifdagi dastlabki FREE_CUSTOM_BOT_LIMIT ta sub-bot abadiy bepul ishlaydi
-            if seen_per_shop[cb.target_id] <= settings.FREE_CUSTOM_BOT_LIMIT:
-                continue
             sub_res = await db.execute(
                 select(Subscription).where(
                     Subscription.module == "shop",
@@ -274,6 +274,13 @@ async def enforce_custom_bot_grace_period() -> int:
                 )
             )
             sub = sub_res.scalar_one_or_none()
+
+            is_joined = sub is not None and (sub.joined_at is not None or sub.pro_ends_at is not None)
+            if is_joined:
+                seen_per_shop[cb.target_id] = seen_per_shop.get(cb.target_id, 0) + 1
+                # Qo'shilish to'lovini to'lagan do'konning 1-sub-boti abadiy bepul
+                if seen_per_shop[cb.target_id] <= settings.FREE_CUSTOM_BOT_LIMIT:
+                    continue
 
             # Faol PRO yoki Trial bo'lsa tegmaymiz
             if sub is not None:
