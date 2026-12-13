@@ -1,4 +1,5 @@
 import { TextAreaField, TextField } from '@/components/constructor/controls';
+import { FaqEditor } from '@/components/constructor/FaqEditor';
 import type { Shop, ThemeConfig } from '@/types';
 
 export interface TextsTabProps {
@@ -72,6 +73,11 @@ export function TextsTab({ shop, theme, patchTexts }: TextsTabProps) {
                     placeholder="@instagram"
                   />
                 </div>
+                <FaqEditor
+                  shop={shop}
+                  faqs={theme.texts.faqs ?? []}
+                  onChange={(faqs) => patch.texts({ faqs })}
+                />
     </>
   );
 }

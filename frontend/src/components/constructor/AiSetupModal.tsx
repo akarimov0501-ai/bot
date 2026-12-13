@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { CheckIcon, CopyIcon } from '@/components/ui/icons';
-import type { LayoutMode, ThemeConfig, ThemeMode } from '@/types';
+import type { FaqItem, LayoutMode, ThemeConfig, ThemeMode } from '@/types';
 
 export interface AiSetupPayload {
   shop?: {
@@ -29,6 +29,7 @@ export interface AiSetupPayload {
     checkout_label?: string;
     footer_note?: string;
     about_text?: string;
+    faqs?: FaqItem[];
   };
   products?: Array<{
     category?: string;
@@ -48,6 +49,7 @@ QOIDALAR:
    - Ish vaqti (ochilish/yopilish) va yetkazib berish narxi (necha so'mdan bepul)?
    - Dizayn qanday bo'lsin (yorug' "light" yoki qorong'u "dark", asosiy rang)?
    - 3–8 ta asosiy mahsulotingiz (nomi, narxi so'mda, birligi/o'lchami).
+   - Xaridorlar ko'p so'raydigan savollar (yetkazib berish, to'lov, kafolat — agar aytmasam, do'kon turiga mos 3–5 ta savol-javob o'zing tuz).
 2. Men javob bergach, BARCHA matnlarni chiroyli sotuvchi uslubida yozib, oxirida FAQAT bitta yaroqli JSON blok qaytar (boshqa izohsiz):
 
 \`\`\`json
@@ -73,7 +75,10 @@ QOIDALAR:
     "add_to_cart_label": "Savatga",
     "checkout_label": "Buyurtma berish",
     "footer_note": "Pastki eslatma matni",
-    "about_text": "Biz haqimizda qisqa matn"
+    "about_text": "Biz haqimizda qisqa matn",
+    "faqs": [
+      { "q": "Buyurtma qancha vaqtda yetkaziladi?", "a": "Shahar bo'ylab 1–2 soat ichida yetkazib beramiz." }
+    ]
   },
   "products": [
     { "category": "Kategoriya", "name": "Mahsulot nomi", "price": 50000, "unit": "1 dona", "description": "Qisqa ta'rif" }
@@ -141,6 +146,14 @@ export function applyThemeFromAi(
       ...(ai.texts?.checkout_label ? { checkout_label: ai.texts.checkout_label } : {}),
       ...(ai.texts?.footer_note !== undefined ? { footer_note: ai.texts.footer_note } : {}),
       ...(ai.texts?.about_text !== undefined ? { about_text: ai.texts.about_text } : {}),
+      ...(Array.isArray(ai.texts?.faqs)
+        ? {
+            faqs: ai.texts.faqs
+              .filter((f) => f && typeof f.q === 'string' && typeof f.a === 'string' && f.q.trim() && f.a.trim())
+              .slice(0, 12)
+              .map((f) => ({ q: f.q.trim().slice(0, 240), a: f.a.trim().slice(0, 1000) })),
+          }
+        : {}),
     },
   };
 }

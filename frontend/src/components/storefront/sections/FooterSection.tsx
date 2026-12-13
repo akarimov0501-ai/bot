@@ -86,7 +86,7 @@ export function InfoSection({
     theme.texts.about_text?.trim() ||
     `${shop.name} — ${shop.district} hududida sifatli ${shop.category_type.toLowerCase()} mahsulotlarini qulay narxlarda taqdim etuvchi rasmiy onlayn do‘kon.`;
 
-  const faqs = [
+  const defaultFaqs = [
     {
       q: 'Buyurtmani qanday rasmiylashtiraman?',
       a: "Kerakli mahsulotlarni savatga qo'shing, pastdagi savat tugmasini bosing va aloqa ma'lumotlaringiz hamda yetkazib berish usulini kiriting.",
@@ -112,6 +112,9 @@ export function InfoSection({
       a: "Buyurtma tasdiqlangandan so'ng har bir bosqich (qabul qilindi, tayyorlanmoqda, yo'lda) haqida Telegram orqali xabarnoma yuboriladi.",
     },
   ];
+
+  const customFaqs = (theme.texts.faqs ?? []).filter((f) => f.q?.trim() && f.a?.trim());
+  const faqs = customFaqs.length > 0 ? customFaqs : defaultFaqs;
 
   const steps = [
     {
@@ -280,7 +283,7 @@ export function InfoSection({
           {faqs.map((item, idx) => {
             const isOpen = openFaq === idx;
             return (
-              <div key={item.q} className="py-1 first:pt-0 last:pb-0">
+              <div key={`${idx}-${item.q}`} className="py-1 first:pt-0 last:pb-0">
                 <button
                   type="button"
                   aria-expanded={isOpen}

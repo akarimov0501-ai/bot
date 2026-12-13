@@ -43,6 +43,7 @@ def default_theme_config() -> dict[str, Any]:
             "checkout_label": "Buyurtma berish",
             "footer_note": None,
             "about_text": None,
+            "faqs": [],
         },
         "sections_order": ["hero", "announcement", "promos", "categories", "products", "info", "footer"],
         "sections_hidden": [],

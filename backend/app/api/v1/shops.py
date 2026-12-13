@@ -143,6 +143,17 @@ def _normalize_theme_config(raw: Optional[dict[str, Any]]) -> dict[str, Any]:
             base["texts"]["add_to_cart_label"] = "Savatga"
         if not base["texts"].get("checkout_label"):
             base["texts"]["checkout_label"] = "Buyurtma berish"
+        raw_faqs = raw_texts.get("faqs")
+        if isinstance(raw_faqs, list):
+            cleaned_faqs: list[dict[str, str]] = []
+            for item in raw_faqs[:12]:
+                if not isinstance(item, dict):
+                    continue
+                q = str(item.get("q") or "").strip()
+                a = str(item.get("a") or "").strip()
+                if q and a:
+                    cleaned_faqs.append({"q": q[:240], "a": a[:1000]})
+            base["texts"]["faqs"] = cleaned_faqs
 
     raw_order = raw.get("sections_order")
     if isinstance(raw_order, list):

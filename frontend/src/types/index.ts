@@ -18,6 +18,11 @@ export interface PromoBanner {
   link_category_id?: number;
 }
 
+export interface FaqItem {
+  q: string;
+  a: string;
+}
+
 export interface ThemeConfig {
   theme: {
     mode: ThemeMode;
@@ -44,6 +49,7 @@ export interface ThemeConfig {
     contact_phone?: string;
     telegram_url?: string;
     instagram_url?: string;
+    faqs?: FaqItem[];
   };
   sections_order: SectionKey[];
   /** Ko'rsatilmaydigan bloklar (reja 4.1.4 — blokni yoqib/o'chirish). */
