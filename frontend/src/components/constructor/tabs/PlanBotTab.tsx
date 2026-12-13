@@ -263,11 +263,22 @@ export function PlanBotTab(props: PlanBotTabProps) {
                       {activeQrTab === 'click_qr' && (
                         <div className="space-y-2 text-center">
                           {qr.click_qr_url && (
-                            <img
-                              src={qr.click_qr_url}
-                              alt="Click QR"
-                              className="mx-auto h-44 w-44 rounded-xl bg-white p-2 object-contain"
-                            />
+                            <>
+                              <img
+                                src={qr.click_qr_url}
+                                alt="Click QR"
+                                className="mx-auto h-44 w-44 rounded-xl bg-white p-2 object-contain"
+                              />
+                              <a
+                                href={qr.click_qr_url}
+                                download="click-qr.jpg"
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-200 hover:border-sky-400"
+                              >
+                                📥 QR kodni yuklab olish
+                              </a>
+                            </>
                           )}
                           {qr.click_pay_url && (
                             <a
@@ -285,11 +296,22 @@ export function PlanBotTab(props: PlanBotTabProps) {
                       {activeQrTab === 'paynet_qr' && (
                         <div className="space-y-2 text-center">
                           {qr.paynet_qr_url && (
-                            <img
-                              src={qr.paynet_qr_url}
-                              alt="Paynet QR"
-                              className="mx-auto h-44 w-44 rounded-xl bg-white p-2 object-contain"
-                            />
+                            <>
+                              <img
+                                src={qr.paynet_qr_url}
+                                alt="Paynet QR"
+                                className="mx-auto h-44 w-44 rounded-xl bg-white p-2 object-contain"
+                              />
+                              <a
+                                href={qr.paynet_qr_url}
+                                download="paynet-qr.jpg"
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-200 hover:border-emerald-400"
+                              >
+                                📥 QR kodni yuklab olish
+                              </a>
+                            </>
                           )}
                           {qr.paynet_pay_url && (
                             <a
