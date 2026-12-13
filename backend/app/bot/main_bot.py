@@ -10,7 +10,7 @@ from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.filters import CommandStart
+from aiogram.filters import Command, CommandStart
 from aiogram.filters.command import CommandObject
 from aiogram.types import (
     CallbackQuery,
@@ -135,21 +135,30 @@ async def _get_or_create_tg_user(db: AsyncSession, tg_user: Any) -> User:
     return user
 
 
-def _main_menu_payload() -> tuple[str, InlineKeyboardMarkup]:
+def _main_menu_payload(is_admin: bool = False) -> tuple[str, InlineKeyboardMarkup]:
     text = (
         "Assalomu alaykum! <b>Do'kon va Kafe Konstruktori</b>ga xush kelibsiz.\n\n"
         "Kerakli bo'limni tanlang:\n"
         "• <b>🛒 Xaridor</b> — hududingizdagi do'konlarni topish va buyurtma berish\n"
         "• <b>🏪 Sotuvchi</b> — do'kon ochish, menyuni boshqarish va shaxsiy bot ulash"
     )
-    kb = InlineKeyboardMarkup(
-        inline_keyboard=[
+    rows: list[list[InlineKeyboardButton]] = [
+        [
+            InlineKeyboardButton(text="🛒 Xaridor", callback_data="buyer:menu"),
+            InlineKeyboardButton(text="🏪 Sotuvchi", callback_data="seller:menu"),
+        ],
+    ]
+    if is_admin:
+        text += "\n• <b>👑 Super-Admin</b> — platforma statistikasi, moderatsiya va balans to'ldirish"
+        rows.append(
             [
-                InlineKeyboardButton(text="🛒 Xaridor", callback_data="buyer:menu"),
-                InlineKeyboardButton(text="🏪 Sotuvchi", callback_data="seller:menu"),
-            ],
-        ]
-    )
+                InlineKeyboardButton(
+                    text="👑 Super-Admin paneli",
+                    web_app=WebAppInfo(url=_mini_app_url("/admin")),
+                )
+            ]
+        )
+    kb = InlineKeyboardMarkup(inline_keyboard=rows)
     return text, kb
 
 
@@ -604,7 +613,8 @@ async def handle_start(
                 )
                 return
 
-        text, kb = _main_menu_payload()
+        is_admin = message.from_user.id in settings.admin_telegram_ids
+        text, kb = _main_menu_payload(is_admin=is_admin)
         await message.answer(text, reply_markup=kb)
 
         if not user.phone:
@@ -647,12 +657,36 @@ async def handle_noop(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
+@router.message(Command("admin"))
+async def handle_admin_command(message: Message) -> None:
+    if not message.from_user:
+        return
+    if message.from_user.id not in settings.admin_telegram_ids:
+        await message.answer("⛔ Bu bo'lim faqat platforma super-admini uchun.")
+        return
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="👑 Super-Admin panelini ochish",
+                    web_app=WebAppInfo(url=_mini_app_url("/admin")),
+                )
+            ]
+        ]
+    )
+    await message.answer(
+        "👑 <b>Super-Admin paneli</b>\n\nStatistika, do'konlar moderatsiyasi va balans to'ldirish uchun tugmani bosing:",
+        reply_markup=kb,
+    )
+
+
 @router.callback_query(F.data == "start:menu")
 async def handle_start_menu(callback: CallbackQuery) -> None:
     if not callback.from_user:
         return
     await clear_bot_state(callback.from_user.id, ["fsm", "draft"])
-    text, kb = _main_menu_payload()
+    is_admin = callback.from_user.id in settings.admin_telegram_ids
+    text, kb = _main_menu_payload(is_admin=is_admin)
     await _safe_edit(callback, text, kb)
     await callback.answer()
 
