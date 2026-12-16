@@ -5,7 +5,7 @@ import logging
 from aiogram import Bot
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.types import MenuButtonWebApp, WebAppInfo
+from aiogram.types import BotCommand, MenuButtonWebApp, WebAppInfo
 
 from app.core.config import settings
 
@@ -32,6 +32,13 @@ async def register_main_webhook() -> None:
             secret_token=settings.WEBHOOK_SECRET or None,
             allowed_updates=["message", "callback_query"],
             drop_pending_updates=False,
+        )
+        await bot.set_my_commands(
+            commands=[
+                BotCommand(command="start", description="🏠 Bosh menyu"),
+                BotCommand(command="tutorial", description="📖 Qo'llanma (14 ta asosiy funksiya)"),
+                BotCommand(command="help", description="❓ Yordam va qo'llanma"),
+            ]
         )
         await bot.set_chat_menu_button(
             menu_button=MenuButtonWebApp(

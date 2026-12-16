@@ -9,7 +9,6 @@ from typing import Any, Optional
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
 from aiogram.filters.command import CommandObject
 from aiogram.types import (
@@ -29,6 +28,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.bot.state import clear_bot_state, get_bot_state, patch_bot_state
+from app.bot.tutorial import build_tutorial_intro_payload, tutorial_router
+from app.bot.utils import (
+    chunk_buttons as _chunk_buttons,
+    mini_app_url as _mini_app_url,
+    safe_edit as _safe_edit,
+)
 from app.core.config import settings
 from app.core.uz_geo import UZ_REGIONS, UZ_REGIONS_DISTRICTS, normalize_district
 from app.db.session import AsyncSessionLocal
@@ -77,43 +82,10 @@ UNIT_PRESETS = ["1 dona", "1 kg", "0.5 kg", "1 porsiya"]
 MENU_PAGE_SIZE = 8
 
 
-def _mini_app_url(path: str = "") -> str:
-    base = settings.WEBHOOK_BASE_URL.rstrip("/")
-    return base if not path else f"{base}{path}"
-
-
 def _slugify(value: str) -> str:
     cleaned = re.sub(r"['‘’`ʻ]+", "", value.lower())
     slug = re.sub(r"[^a-z0-9]+", "-", cleaned).strip("-")
     return slug or f"shop-{uuid.uuid4().hex[:6]}"
-
-
-def _chunk_buttons(buttons: list[InlineKeyboardButton], cols: int = 2) -> list[list[InlineKeyboardButton]]:
-    return [buttons[i : i + cols] for i in range(0, len(buttons), cols)]
-
-
-async def _safe_edit(
-    callback: CallbackQuery,
-    text: str,
-    reply_markup: Optional[InlineKeyboardMarkup] = None,
-) -> None:
-    if callback.message is None:
-        return
-    try:
-        await callback.message.edit_text(
-            text=text,
-            reply_markup=reply_markup,
-            disable_web_page_preview=True,
-        )
-    except TelegramBadRequest as exc:
-        msg = str(exc).lower()
-        if "message is not modified" in msg:
-            return
-        await callback.message.answer(
-            text=text,
-            reply_markup=reply_markup,
-            disable_web_page_preview=True,
-        )
 
 
 async def _get_or_create_tg_user(db: AsyncSession, tg_user: Any) -> User:
@@ -140,12 +112,19 @@ def _main_menu_payload(is_admin: bool = False) -> tuple[str, InlineKeyboardMarku
         "Assalomu alaykum! <b>Do'kon va Kafe Konstruktori</b>ga xush kelibsiz.\n\n"
         "Kerakli bo'limni tanlang:\n"
         "• <b>🛒 Xaridor</b> — hududingizdagi do'konlarni topish va buyurtma berish\n"
-        "• <b>🏪 Sotuvchi</b> — do'kon ochish, menyuni boshqarish va shaxsiy bot ulash"
+        "• <b>🏪 Sotuvchi</b> — do'kon ochish, menyuni boshqarish va shaxsiy bot ulash\n"
+        "• <b>📖 Tutorial (Qo'llanma)</b> — ✨ AI bilan to'ldirish va 14 ta asosiy funksiya"
     )
     rows: list[list[InlineKeyboardButton]] = [
         [
             InlineKeyboardButton(text="🛒 Xaridor", callback_data="buyer:menu"),
             InlineKeyboardButton(text="🏪 Sotuvchi", callback_data="seller:menu"),
+        ],
+        [
+            InlineKeyboardButton(
+                text="📖 Tutorial (14 ta asosiy funksiya)",
+                callback_data="tutorial:home",
+            )
         ],
     ]
     if is_admin:
@@ -182,7 +161,10 @@ def _buyer_menu_payload() -> tuple[str, InlineKeyboardMarkup]:
                     callback_data="buyer:regions",
                 )
             ],
-            [InlineKeyboardButton(text="⬅️ Bosh menyu", callback_data="start:menu")],
+            [
+                InlineKeyboardButton(text="📖 Tutorial", callback_data="tutorial:home"),
+                InlineKeyboardButton(text="⬅️ Bosh menyu", callback_data="start:menu"),
+            ],
         ]
     )
     return text, kb
@@ -263,6 +245,7 @@ async def _seller_dashboard_payload(
                         web_app=WebAppInfo(url=_mini_app_url("/constructor?new=1&role=seller")),
                     )
                 ],
+                [InlineKeyboardButton(text="📖 Tutorial (✨ AI va 14 funksiya)", callback_data="tutorial:home")],
                 [InlineKeyboardButton(text="⬅️ Bosh menyu", callback_data="start:menu")],
             ]
         )
@@ -327,7 +310,12 @@ async def _seller_dashboard_payload(
     ]
     if len(shops) > 1:
         rows.append([InlineKeyboardButton(text="🔄 Boshqa do'kon tanlash", callback_data="seller:switch")])
-    rows.append([InlineKeyboardButton(text="⬅️ Bosh menyu", callback_data="start:menu")])
+    rows.append(
+        [
+            InlineKeyboardButton(text="📖 Tutorial", callback_data="tutorial:home"),
+            InlineKeyboardButton(text="⬅️ Bosh menyu", callback_data="start:menu"),
+        ]
+    )
 
     return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -616,6 +604,12 @@ async def handle_start(
         is_admin = message.from_user.id in settings.admin_telegram_ids
         text, kb = _main_menu_payload(is_admin=is_admin)
         await message.answer(text, reply_markup=kb)
+
+        state = await get_bot_state(message.from_user.id)
+        if not state.get("tutorial_intro_shown"):
+            await patch_bot_state(message.from_user.id, tutorial_intro_shown=True)
+            tut_text, tut_kb = build_tutorial_intro_payload()
+            await message.answer(tut_text, reply_markup=tut_kb, disable_web_page_preview=True)
 
         if not user.phone:
             contact_kb = ReplyKeyboardMarkup(
@@ -2460,6 +2454,7 @@ async def handle_order_status_callback(callback: CallbackQuery) -> None:
 
 def create_dispatcher() -> Dispatcher:
     dp = Dispatcher()
+    dp.include_router(tutorial_router)
     dp.include_router(router)
     return dp
 
