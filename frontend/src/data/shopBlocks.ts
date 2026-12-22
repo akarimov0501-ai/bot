@@ -6,6 +6,7 @@ import type {
   SectionId,
   SectionKey,
   ShopBlock,
+  ThemeConfig,
 } from '@/types';
 
 /**
@@ -108,6 +109,18 @@ export function insertBlock(order: SectionId[], block: ShopBlock): SectionId[] {
   const next = [...order];
   next.splice(at === -1 ? next.length : at, 0, blockSectionId(block.id));
   return next;
+}
+
+/** Bloklarni ro'yxatga ham, tartibga ham qo'shadi (jami MAX_BLOCKS gacha). */
+export function addBlocks(config: ThemeConfig, added: ShopBlock[]): ThemeConfig {
+  const blocks = [...(config.blocks ?? [])];
+  let order = config.sections_order;
+  for (const block of added) {
+    if (blocks.length >= MAX_BLOCKS) break;
+    blocks.push(block);
+    order = insertBlock(order, block);
+  }
+  return { ...config, blocks, sections_order: order };
 }
 
 export function getFeaturedProducts(block: ShopBlock, products: Product[]): Product[] {

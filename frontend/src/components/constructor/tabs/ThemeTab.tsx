@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { ColorField, Field, SegmentedControl } from '@/components/constructor/controls';
 import { CheckIcon } from '@/components/ui/icons';
-import { ensureStyleFonts, shopStyles, type ShopStyleDef } from '@/data/shopStyles';
+import { ensureStyleFonts, getShopStyle, shopStyles, type ShopStyleDef } from '@/data/shopStyles';
+import { getTemplateFor, shopTemplates, type ShopTemplate } from '@/data/shopTemplates';
 import type { ShopStyle, ThemeConfig, ThemeMode } from '@/types';
 
 const themePresets: {
@@ -102,8 +103,103 @@ function StyleThumb({ def }: { def: ShopStyleDef }) {
   );
 }
 
+function TemplatePicker({
+  categoryType,
+  applied,
+  onApply,
+  onUndo,
+}: {
+  categoryType: string;
+  applied: string | null;
+  onApply: (template: ShopTemplate) => void;
+  onUndo: () => void;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  const own = getTemplateFor(categoryType);
+  const appliedTemplate = shopTemplates.find((t) => t.categoryType === applied);
+
+  return (
+    <section
+      aria-label="Soha shabloni"
+      className="space-y-3 rounded-xl border border-[#2AA3AD]/50 bg-[#1A6B72]/15 p-3.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-48">
+          <div className="text-sm font-bold text-zinc-100">
+            {appliedTemplate ? `"${appliedTemplate.name}" qo'yildi` : `"${own.name}" shabloni`}
+          </div>
+          <p className="mt-0.5 text-xs leading-relaxed text-zinc-300">
+            {appliedTemplate
+              ? "Endi \"Bloklar\" bo'limida rasm va matnlarni to'ldiring, so'ng saqlang."
+              : "Sohangizga mos uslub va bloklarni birdan qo'yadi. Yozgan matnlaringiz saqlanadi."}
+          </p>
+        </div>
+        {appliedTemplate ? (
+          <button
+            type="button"
+            onClick={onUndo}
+            className="min-h-[44px] rounded-xl border border-white/20 px-4 text-xs font-bold text-zinc-100 transition hover:bg-white/5"
+          >
+            Shablonni bekor qilish
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onApply(own)}
+            className="min-h-[44px] rounded-xl bg-[#1A6B72] px-4 text-xs font-bold text-white transition hover:brightness-110"
+          >
+            Shablonni qo&apos;yish
+          </button>
+        )}
+      </div>
+      <button
+        type="button"
+        aria-expanded={showAll}
+        onClick={() => setShowAll((v) => !v)}
+        className="min-h-[36px] text-xs font-semibold text-zinc-200 underline underline-offset-4"
+      >
+        {showAll ? 'Yopish' : 'Boshqa soha shablonlari'}
+      </button>
+      {showAll && (
+        <div className="grid grid-cols-2 gap-2">
+          {shopTemplates.map((t) => (
+            <button
+              key={t.categoryType}
+              type="button"
+              aria-pressed={t.categoryType === applied}
+              onClick={() => onApply(t)}
+              className={`flex min-h-[52px] items-center gap-2.5 rounded-xl border bg-zinc-950/60 px-3 py-2 text-left transition ${
+                t.categoryType === applied
+                  ? 'border-[#2AA3AD] ring-2 ring-[#2AA3AD]/30'
+                  : 'border-white/10 hover:border-white/30'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className="h-4 w-4 shrink-0 rounded-full"
+                style={{
+                  background: t.theme?.primary_color ?? getShopStyle(t.style).theme.primary_color,
+                }}
+              />
+              <span className="min-w-0">
+                <span className="block text-xs font-bold leading-snug text-zinc-100">{t.name}</span>
+                <span className="block text-xs text-zinc-400">{getShopStyle(t.style).name}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export interface ThemeTabProps {
   theme: ThemeConfig;
+  categoryType: string;
+  /** Hozirgina qo'llangan va hali tahrirlanmagan shablon sohasi. */
+  appliedTemplate: string | null;
+  onApplyTemplate: (template: ShopTemplate) => void;
+  onUndoTemplate: () => void;
   patchTheme: (p: Partial<ThemeConfig['theme']>) => void;
   onModeChange: (mode: ThemeMode) => void;
   onBackgroundColorChange: (bg: string) => void;
@@ -111,6 +207,10 @@ export interface ThemeTabProps {
 
 export function ThemeTab({
   theme,
+  categoryType,
+  appliedTemplate,
+  onApplyTemplate,
+  onUndoTemplate,
   patchTheme,
   onModeChange,
   onBackgroundColorChange,
@@ -131,6 +231,13 @@ export function ThemeTab({
   const handleBackgroundColorChange = onBackgroundColorChange;
   return (
     <>
+                <TemplatePicker
+                  categoryType={categoryType}
+                  applied={appliedTemplate}
+                  onApply={onApplyTemplate}
+                  onUndo={onUndoTemplate}
+                />
+
                 <div role="group" aria-label="Vitrina uslubi">
                   <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-zinc-300">
                     Vitrina uslubi
