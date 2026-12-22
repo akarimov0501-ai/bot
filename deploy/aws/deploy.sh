@@ -30,5 +30,6 @@ $COMPOSE exec -T nginx nginx -s reload || $COMPOSE restart nginx
 
 echo "🤖 Asosiy Telegram bot webhook o'rnatilmoqda..."
 $COMPOSE exec -T backend python -m app.bot.setup_webhook
+$COMPOSE exec -T backend python -m app.bot.refresh_custom_webhooks || echo "⚠️ Shaxsiy botlar webhook'i yangilanmadi (deploy davom etadi)"
 
 echo "✅ Deploy muvaffaqiyatli yakunlandi!"

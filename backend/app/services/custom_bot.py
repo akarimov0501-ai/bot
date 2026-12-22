@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Any, Optional
 
 import httpx
 from fastapi import HTTPException, status
@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.core.security import decrypt_token, derive_custom_webhook_secret, encrypt_token
 from app.models.core import CustomBot, User
 from app.models.shop import Shop
+from app.services.notify import ALLOWED_UPDATES
 from app.services.subscription import get_effective_plan
 
 
@@ -66,6 +67,18 @@ async def _ensure_target_access(
     return slug
 
 
+def custom_webhook_config(tg_bot_id: int) -> dict[str, Any]:
+    config: dict[str, Any] = {
+        "url": f"{settings.WEBHOOK_BASE_URL.rstrip('/')}/webhook/custom/{tg_bot_id}",
+        "allowed_updates": ALLOWED_UPDATES,
+        "drop_pending_updates": False,
+    }
+    secret_token = derive_custom_webhook_secret(tg_bot_id)
+    if secret_token:
+        config["secret_token"] = secret_token
+    return config
+
+
 async def register_custom_bot_service(
     db: AsyncSession,
     user: User,
@@ -106,19 +119,10 @@ async def register_custom_bot_service(
         tg_bot_id = int(bot_info["id"])
         tg_bot_username = str(bot_info.get("username") or f"bot_{tg_bot_id}")
 
-        webhook_url = f"{base_url}/webhook/custom/{tg_bot_id}"
-        webhook_payload = {
-            "url": webhook_url,
-            "allowed_updates": ["message", "callback_query"],
-            "drop_pending_updates": False,
-        }
-        secret_token = derive_custom_webhook_secret(tg_bot_id)
-        if secret_token:
-            webhook_payload["secret_token"] = secret_token
         try:
             wh_resp = await client.post(
                 f"https://api.telegram.org/bot{clean_token}/setWebhook",
-                json=webhook_payload,
+                json=custom_webhook_config(tg_bot_id),
             )
         except httpx.HTTPError as exc:
             raise HTTPException(

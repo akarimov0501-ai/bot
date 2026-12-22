@@ -168,6 +168,9 @@ class ShopOrder(Base):
         String(32), default="new", index=True
     )  # new | accepted | preparing | on_the_way | completed | cancelled
     channel_message_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    receipt_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    first_response_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    reminded_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
