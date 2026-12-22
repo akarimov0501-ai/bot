@@ -22,6 +22,7 @@ Har bir funksiya faqat bitta bo'limda turadi: holati o'zgarsa, keyingi bo'limga 
 |---|---|---|---|---|---|
 | F-003 | O'z domenini ulasa, do'kon alohida saytga aylanadi | sotuvchi | O'z brendi bilan sotish, Telegramsiz xaridorlar | | 2026-12-22 |
 | F-004 | Tahrirxona: Tilda kabi, lekin kengroq sayt muharriri | sotuvchi | Dasturchisiz o'z sahifasini erkin yig'ish | | 2026-12-22 |
+| F-005 | Nasiya daftari: kim, qancha, qachongacha qarz | sotuvchi | Qog'oz daftar o'rniga, qarzlar unutilmaydi va vaqtida qaytadi | | 2026-12-22 |
 
 ### F-003 bo'yicha eslatmalar (kod ko'rib chiqildi)
 
@@ -68,6 +69,31 @@ bosilsa o'zgarish darhol xaridorlarga chiqadi (qoralama yo'q).
 **Bog'liqlik:** 2-bosqich F-003 (o'z domeni) bilan birga eng foydali bo'ladi.
 
 **Hal qilinadigan savol:** qaysi bloklar bepul, qaysilari PRO.
+
+### F-005 bo'yicha eslatmalar (kod ko'rib chiqildi)
+
+**Tayyor:** mijozlar ro'yxati (ism, telefon, xaridlar), xodim rollari, Telegram xabarlari va
+har kuni 21:00 dagi hisobot. Nasiya hisobi hozir umuman yo'q: to'lov turi faqat naqd yoki karta.
+
+**1-bosqich: daftar**
+- [ ] Mijoz qo'shish (ism, telefon); buyurtma bermagan mijozni ham qo'lda kiritish mumkin
+- [ ] Nasiya yozish: summa, izoh, qaytarish muddati
+- [ ] To'lovni yozish: to'liq yoki qisman, qoldiq o'zi hisoblanadi
+- [ ] Umumiy ko'rinish: jami qarz, muddati o'tganlar, mijoz bo'yicha tarix
+- [ ] Yozuv o'chirilmaydi, faqat bekor qilinadi; kim va qachon yozgani saqlanadi
+- [ ] Bot ichida tez yozish (ilovani ochmasdan)
+
+**2-bosqich: eslatma va bog'lanish**
+- [ ] Mijoz o'z qarzini Telegramda ko'radi va tasdiqlaydi
+- [ ] Muddat yaqinlashganda mijozga, muddat o'tganda sotuvchiga eslatma
+- [ ] Yakunlangan buyurtmani bir bosishda nasiyaga o'tkazish
+- [ ] Har bir mijozga nasiya chegarasi
+- [ ] Kechki hisobotga nasiya qatori, Excelga yuklab olish
+
+**Chegaralar:** Telegram xabari faqat botni ochgan mijozga boradi. Mijoz qarzini faqat o'z do'koni
+ko'radi, do'konlar o'rtasida "qarzdorlar ro'yxati" qilinmaydi (shaxsiy ma'lumot).
+
+**Hal qilinadigan savol:** tarif (taklif: 1-bosqich hammaga bepul, 2-bosqich PRO).
 
 ## 🔨 Ishlanmoqda
 
