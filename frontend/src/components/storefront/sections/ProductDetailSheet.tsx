@@ -157,7 +157,7 @@ export function ProductDetailSheet({
             {product.name}
           </h2>
           <div className="shrink-0 text-right">
-            <span className="inline-block whitespace-nowrap rounded-xl bg-[var(--shop-primary-soft)] px-2.5 py-1 text-base font-extrabold tabular-nums text-[var(--shop-primary)]">
+            <span className="inline-block whitespace-nowrap rounded-xl bg-[var(--shop-primary-soft)] px-2.5 py-1 text-base font-extrabold tabular-nums text-[var(--shop-primary-text)]">
               {formatPrice(product.price)}
             </span>
             {product.compare_at_price != null && Number(product.compare_at_price) > product.price && (
@@ -205,7 +205,7 @@ export function ProductDetailSheet({
                   <div className="text-sm font-extrabold tabular-nums">
                     {inCart.quantity} ta savatda
                   </div>
-                  <div className="text-xs font-bold tabular-nums text-[var(--shop-primary)]">
+                  <div className="text-xs font-bold tabular-nums text-[var(--shop-primary-text)]">
                     {formatPrice(product.price * inCart.quantity)}
                   </div>
                 </div>

@@ -14,6 +14,7 @@ import { useCart } from '@/context/CartContext';
 import { formatPrice } from '@/data/mock';
 import { saveOrder } from '@/data/shopStore';
 import { getCurrentUser, haptic, requestContact } from '@/sdk/telegram';
+import { ClosedNotice } from '@/components/cart/ClosedNotice';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Button } from '@/components/ui/Button';
 import {
@@ -410,6 +411,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
         ) : (
           <div className="flex-1 overflow-y-auto px-5">
             <div className="space-y-4 pb-4">
+              <ClosedNotice shop={shop} />
               <Section title="Qabul turi">
                 <div className="grid grid-cols-2 gap-2.5">
                   <OptionCard
@@ -438,13 +440,13 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                     {remainingForFree > 0 ? (
                       <>
                         🚚 Bepul yetkazib berish uchun yana{' '}
-                        <span className="font-extrabold text-[var(--shop-primary)]">
+                        <span className="font-extrabold text-[var(--shop-primary-text)]">
                           {formatPrice(remainingForFree)}
                         </span>{' '}
                         qo&apos;shing
                       </>
                     ) : (
-                      <span className="text-[var(--shop-primary)]">
+                      <span className="text-[var(--shop-primary-text)]">
                         🎉 Buyurtmangiz bepul yetkazib beriladi!
                       </span>
                     )}
@@ -570,7 +572,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                       </button>
                     </div>
                     {copied && (
-                      <p className="mt-2 text-xs font-semibold text-[var(--shop-primary)]">
+                      <p className="mt-2 text-xs font-semibold text-[var(--shop-primary-text)]">
                         Karta raqami nusxalandi
                       </p>
                     )}
@@ -588,7 +590,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                           <button
                             type="button"
                             onClick={() => setReceiptUrl('')}
-                            className="text-xs font-semibold text-[var(--shop-primary)]"
+                            className="text-xs font-semibold text-[var(--shop-primary-text)]"
                           >
                             O'chirish
                           </button>
@@ -632,7 +634,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                     type="button"
                     onClick={handleShareContact}
                     disabled={contactLoading}
-                    className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[var(--shop-radius)] border border-[var(--shop-primary)] bg-[var(--shop-primary-soft)] px-3.5 text-xs font-bold text-[var(--shop-primary)] disabled:opacity-50"
+                    className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[var(--shop-radius)] border border-[var(--shop-primary)] bg-[var(--shop-primary-soft)] px-3.5 text-xs font-bold text-[var(--shop-primary-text)] disabled:opacity-50"
                   >
                     <PhoneIcon />
                     {contactLoading ? '...' : 'Ulashish'}
@@ -677,7 +679,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                 {promoResult && (
                   <p
                     className={`mt-1.5 text-xs font-semibold ${
-                      promoResult.valid ? 'text-[var(--shop-primary)]' : 'text-[var(--shop-danger)]'
+                      promoResult.valid ? 'text-[var(--shop-primary-text)]' : 'text-[var(--shop-danger)]'
                     }`}
                   >
                     {promoResult.message}
@@ -716,7 +718,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                   <span className="tabular-nums">{formatPrice(totalPrice)}</span>
                 </div>
                 {discountAmount > 0 && (
-                  <div className="flex items-center justify-between font-semibold text-[var(--shop-primary)]">
+                  <div className="flex items-center justify-between font-semibold text-[var(--shop-primary-text)]">
                     <span>Chegirma ({promoResult?.code})</span>
                     <span className="tabular-nums">-{formatPrice(discountAmount)}</span>
                   </div>
@@ -733,7 +735,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
               <span className="text-xs font-medium text-[var(--shop-muted)]">
                 {items.length} ta mahsulot · Jami
               </span>
-              <span className="text-lg font-extrabold tabular-nums text-[var(--shop-primary)]">
+              <span className="text-lg font-extrabold tabular-nums text-[var(--shop-primary-text)]">
                 {formatPrice(finalTotal)}
               </span>
             </div>
@@ -788,7 +790,7 @@ function OptionCard({
           : 'border-[var(--shop-border)] bg-[var(--shop-card)]'
       }`}
     >
-      <span className={`text-lg ${active ? 'text-[var(--shop-primary)]' : 'text-[var(--shop-muted)]'}`}>
+      <span className={`text-lg ${active ? 'text-[var(--shop-primary-text)]' : 'text-[var(--shop-muted)]'}`}>
         {icon}
       </span>
       <span className="text-sm font-bold leading-tight">{title}</span>
@@ -811,7 +813,7 @@ function Row({
       <span className="text-xs text-[var(--shop-muted)]">{label}</span>
       <span
         className={`font-bold tabular-nums ${
-          highlight ? 'text-[var(--shop-primary)]' : ''
+          highlight ? 'text-[var(--shop-primary-text)]' : ''
         }`}
       >
         {value}

@@ -4,6 +4,7 @@ import { formatPrice } from '@/data/mock';
 import { haptic } from '@/sdk/telegram';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Button } from '@/components/ui/Button';
+import { ClosedNotice } from '@/components/cart/ClosedNotice';
 import type { Shop } from '@/types';
 import {
   CartIcon,
@@ -41,7 +42,7 @@ export function CartSheet({ onCheckout, shop }: { onCheckout: () => void; shop?:
           <h2 id="cart-sheet-title" className="text-lg font-extrabold tracking-tight">
             Savat
           </h2>
-          <span className="rounded-full bg-[var(--shop-primary-soft)] px-2.5 py-0.5 text-xs font-bold tabular-nums text-[var(--shop-primary)]">
+          <span className="rounded-full bg-[var(--shop-primary-soft)] px-2.5 py-0.5 text-xs font-bold tabular-nums text-[var(--shop-primary-text)]">
             {totalItems} ta
           </span>
         </div>
@@ -95,13 +96,13 @@ export function CartSheet({ onCheckout, shop }: { onCheckout: () => void; shop?:
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    <StoreIcon className="text-xl text-[var(--shop-primary)]" />
+                    <StoreIcon className="text-xl text-[var(--shop-primary-text)]" />
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
                   <h3 className="truncate text-sm font-bold">{product.name}</h3>
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs">
-                    <span className="font-extrabold tabular-nums text-[var(--shop-primary)]">
+                    <span className="font-extrabold tabular-nums text-[var(--shop-primary-text)]">
                       {formatPrice(product.price * quantity)}
                     </span>
                     {quantity > 1 && (
@@ -150,19 +151,20 @@ export function CartSheet({ onCheckout, shop }: { onCheckout: () => void; shop?:
 
       {items.length > 0 && (
         <div className="border-t border-[var(--shop-border)] bg-[var(--shop-card)] px-5 py-4">
+          <ClosedNotice shop={shop} className="mb-3" />
           {showFreeDeliveryBar && (
             <div className="mb-3 rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-bg)] px-3 py-2">
               <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
                 {remainingForFree > 0 ? (
                   <span className="text-[var(--shop-text)]">
                     🚚 Bepul yetkazishga yana{' '}
-                    <span className="font-extrabold text-[var(--shop-primary)]">
+                    <span className="font-extrabold text-[var(--shop-primary-text)]">
                       {formatPrice(remainingForFree)}
                     </span>{' '}
                     qoldi
                   </span>
                 ) : (
-                  <span className="text-[var(--shop-primary)]">
+                  <span className="text-[var(--shop-primary-text)]">
                     🎉 Bepul yetkazib berish ochildi!
                   </span>
                 )}
@@ -178,7 +180,7 @@ export function CartSheet({ onCheckout, shop }: { onCheckout: () => void; shop?:
           )}
           <div className="mb-3 flex items-center justify-between">
             <span className="text-xs font-medium text-[var(--shop-muted)]">Jami summa</span>
-            <span className="text-lg font-extrabold tabular-nums text-[var(--shop-primary)]">
+            <span className="text-lg font-extrabold tabular-nums text-[var(--shop-primary-text)]">
               {formatPrice(totalPrice)}
             </span>
           </div>

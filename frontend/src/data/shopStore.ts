@@ -2,6 +2,7 @@ import { defaultTheme, demoCategories, demoProducts, demoShop } from './mock';
 import type {
   BorderRadius,
   Category,
+  FaqItem,
   LayoutMode,
   Order,
   OrderStatus,
@@ -55,8 +56,34 @@ export function setActiveShopSlug(slug: string): void {
   }
 }
 
-export function normalizeThemeConfig(raw?: Partial<ThemeConfig> | null): ThemeConfig {
+/**
+ * Yangi do'kon uchun neytral shablon: ko'rinish standart, lekin demo do'konning
+ * matnlari va rasmlari YO'Q — aks holda ular haqiqiy do'konlarda chiqib qoladi.
+ */
+function blankThemeConfig(): ThemeConfig {
   const base = structuredClone(defaultTheme);
+  return {
+    ...base,
+    branding: { promo_banners: [] },
+    texts: { add_to_cart_label: 'Savatga', checkout_label: 'Buyurtma berish' },
+  };
+}
+
+const MAX_FAQS = 12;
+
+function normalizeFaqs(raw: unknown): FaqItem[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  return raw
+    .filter(
+      (f): f is FaqItem =>
+        Boolean(f) && typeof f === 'object' && typeof f.q === 'string' && typeof f.a === 'string',
+    )
+    .slice(0, MAX_FAQS)
+    .map((f) => ({ q: f.q, a: f.a }));
+}
+
+export function normalizeThemeConfig(raw?: Partial<ThemeConfig> | null): ThemeConfig {
+  const base = blankThemeConfig();
   if (!raw || typeof raw !== 'object') {
     return { ...base, sections_hidden: [] };
   }
@@ -100,16 +127,17 @@ export function normalizeThemeConfig(raw?: Partial<ThemeConfig> | null): ThemeCo
   const rawTexts = raw.texts;
   if (rawTexts && typeof rawTexts === 'object') {
     base.texts = {
-      hero_title: rawTexts.hero_title ?? base.texts.hero_title,
-      hero_subtitle: rawTexts.hero_subtitle ?? base.texts.hero_subtitle,
-      announcement: rawTexts.announcement ?? base.texts.announcement,
-      add_to_cart_label: rawTexts.add_to_cart_label ?? base.texts.add_to_cart_label,
-      checkout_label: rawTexts.checkout_label ?? base.texts.checkout_label,
-      footer_note: rawTexts.footer_note ?? base.texts.footer_note,
+      hero_title: rawTexts.hero_title ?? undefined,
+      hero_subtitle: rawTexts.hero_subtitle ?? undefined,
+      announcement: rawTexts.announcement ?? undefined,
+      add_to_cart_label: rawTexts.add_to_cart_label || base.texts.add_to_cart_label,
+      checkout_label: rawTexts.checkout_label || base.texts.checkout_label,
+      footer_note: rawTexts.footer_note ?? undefined,
       about_text: rawTexts.about_text ?? undefined,
       contact_phone: rawTexts.contact_phone ?? undefined,
       telegram_url: rawTexts.telegram_url ?? undefined,
       instagram_url: rawTexts.instagram_url ?? undefined,
+      faqs: normalizeFaqs(rawTexts.faqs),
     };
   }
 

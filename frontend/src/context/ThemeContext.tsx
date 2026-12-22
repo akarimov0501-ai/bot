@@ -106,6 +106,35 @@ function computeAccessibleMuted(textHex: string, cardHex: string): string {
   return textHex;
 }
 
+/**
+ * Brend rangidagi MATN (narx, havola, soft tugma) uchun rang. Brend rangi fonlardan
+ * birortasida 4.5:1 dan past bo'lsa, u matn rangi tomon faqat yetarlicha siljitiladi.
+ */
+function computeAccessiblePrimaryText(
+  primaryHex: string,
+  textHex: string,
+  surfaces: string[],
+): string {
+  const primaryRgb = parseHex(primaryHex);
+  const textRgb = parseHex(textHex);
+  if (!primaryRgb || !textRgb) return primaryHex;
+
+  const passes = (hex: string) => surfaces.every((s) => contrastRatio(hex, s) >= 4.5);
+  for (let step = 20; step >= 0; step -= 1) {
+    const candidate = toHex(mixRgb(primaryRgb, textRgb, step / 20));
+    if (passes(candidate)) return candidate;
+  }
+  return textHex;
+}
+
+/** Yarim shaffof `--shop-primary-soft` berilgan fon ustida qanday ko'rinishini hisoblaydi. */
+function blendOver(topHex: string, bottomHex: string, alpha: number): string {
+  const top = parseHex(topHex);
+  const bottom = parseHex(bottomHex);
+  if (!top || !bottom) return bottomHex;
+  return toHex(mixRgb(top, bottom, alpha));
+}
+
 function computeSurface2(textHex: string, cardHex: string, lightBg: boolean): string {
   const textRgb = parseHex(textHex);
   const cardRgb = parseHex(cardHex);
@@ -116,6 +145,7 @@ function computeSurface2(textHex: string, cardHex: string, lightBg: boolean): st
 export type ShopCssVars = React.CSSProperties & {
   '--shop-primary'?: string;
   '--shop-on-primary'?: string;
+  '--shop-primary-text'?: string;
   '--shop-primary-soft'?: string;
   '--shop-primary-glow'?: string;
   '--shop-bg'?: string;
@@ -181,14 +211,23 @@ function resolveEffectivePalette(theme: ThemeConfig, systemDark: boolean) {
 
 export function buildCssVars(theme: ThemeConfig, systemDark = readSystemPrefersDark()): ShopCssVars {
   const p = resolveEffectivePalette(theme, systemDark);
+  const softAlpha = p.lightBg ? 0.12 : 0.18;
+  const surface2 = computeSurface2(p.text, p.card, p.lightBg);
   return {
     '--shop-primary': p.primary,
     '--shop-on-primary': p.onPrimary,
-    '--shop-primary-soft': rgbaFromHex(p.primary, p.lightBg ? 0.12 : 0.18),
+    '--shop-primary-text': computeAccessiblePrimaryText(p.primary, p.text, [
+      p.card,
+      p.bg,
+      surface2,
+      blendOver(p.primary, p.card, softAlpha),
+      blendOver(p.primary, p.bg, softAlpha),
+    ]),
+    '--shop-primary-soft': rgbaFromHex(p.primary, softAlpha),
     '--shop-primary-glow': rgbaFromHex(p.primary, 0.28),
     '--shop-bg': p.bg,
     '--shop-card': p.card,
-    '--shop-surface-2': computeSurface2(p.text, p.card, p.lightBg),
+    '--shop-surface-2': surface2,
     '--shop-text': p.text,
     '--shop-muted': computeAccessibleMuted(p.text, p.card),
     '--shop-border': rgbaFromHex(p.text, p.lightBg ? 0.12 : 0.14),

@@ -25,6 +25,7 @@ export default {
         shop: {
           primary: 'var(--shop-primary)',
           'on-primary': 'var(--shop-on-primary)',
+          'primary-text': 'var(--shop-primary-text)',
           'primary-soft': 'var(--shop-primary-soft)',
           bg: 'var(--shop-bg)',
           card: 'var(--shop-card)',

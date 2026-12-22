@@ -52,7 +52,7 @@ export function ProductSection({
           <button
             type="button"
             onClick={onResetFilters}
-            className="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--shop-primary)] transition hover:bg-[var(--shop-primary-soft)]"
+            className="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--shop-primary-text)] transition hover:bg-[var(--shop-primary-soft)]"
           >
             Hammasi
           </button>
@@ -122,7 +122,7 @@ export function ProductImage({
           'linear-gradient(135deg, color-mix(in srgb, var(--shop-primary) 30%, var(--shop-card)), var(--shop-surface-2))',
       }}
     >
-      <StoreIcon className="text-3xl text-[var(--shop-primary)] opacity-75" />
+      <StoreIcon className="text-3xl text-[var(--shop-primary-text)] opacity-75" />
     </div>
   );
 }
@@ -346,7 +346,7 @@ function ProductCard({
             <div className="flex flex-wrap items-baseline gap-1.5">
               <span
                 className={`whitespace-nowrap text-sm font-extrabold tabular-nums ${
-                  unavailable ? 'line-through text-[var(--shop-muted)]' : 'text-[var(--shop-primary)]'
+                  unavailable ? 'line-through text-[var(--shop-muted)]' : 'text-[var(--shop-primary-text)]'
                 }`}
               >
                 {formatPrice(product.price)}
@@ -415,7 +415,7 @@ function ProductCard({
             <div className="flex flex-wrap items-baseline gap-2">
               <span
                 className={`whitespace-nowrap text-base font-extrabold tabular-nums ${
-                  unavailable ? 'line-through text-[var(--shop-muted)]' : 'text-[var(--shop-primary)]'
+                  unavailable ? 'line-through text-[var(--shop-muted)]' : 'text-[var(--shop-primary-text)]'
                 }`}
               >
                 {formatPrice(product.price)}
@@ -500,7 +500,7 @@ function ProductCard({
           ) : inCart ? (
             <div className="space-y-2">
               <div className="flex flex-wrap items-baseline gap-1.5">
-                <span className="whitespace-nowrap text-[13px] font-extrabold tabular-nums text-[var(--shop-primary)] sm:text-sm">
+                <span className="whitespace-nowrap text-[13px] font-extrabold tabular-nums text-[var(--shop-primary-text)] sm:text-sm">
                   {formatPrice(product.price)}
                 </span>
                 {hasDiscount && (
@@ -514,7 +514,7 @@ function ProductCard({
           ) : (
             <div className="flex items-center justify-between gap-1.5">
               <div className="min-w-0">
-                <span className="block whitespace-nowrap text-[12.5px] font-extrabold tracking-tight tabular-nums text-[var(--shop-primary)] min-[375px]:text-[13.5px]">
+                <span className="block whitespace-nowrap text-[12.5px] font-extrabold tracking-tight tabular-nums text-[var(--shop-primary-text)] min-[375px]:text-[13.5px]">
                   {formatPrice(product.price)}
                 </span>
                 {hasDiscount && (

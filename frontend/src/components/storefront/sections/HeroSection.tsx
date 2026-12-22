@@ -1,59 +1,7 @@
 import type { Shop } from '@/types';
 import { useTheme } from '@/context/ThemeContext';
+import { getShopOpenStatus } from '@/utils/workHours';
 import { ClockIcon, MapPinIcon, MegaphoneIcon, StoreIcon, TagIcon } from '@/components/ui/icons';
-
-function parseHHMM(val?: string): number | null {
-  if (!val) return null;
-  const parts = val.split(':');
-  if (parts.length !== 2) return null;
-  const h = Number(parts[0]);
-  const m = Number(parts[1]);
-  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
-  return h * 60 + m;
-}
-
-function getTashkentOpenStatus(
-  workHours?: Shop['work_hours_json'],
-): { isOpen: boolean; scheduleLabel: string } | null {
-  if (!workHours?.enabled) return null;
-  const openMin = parseHHMM(workHours.open);
-  const closeMin = parseHHMM(workHours.close);
-  const scheduleLabel = `${workHours.open}–${workHours.close}`;
-  if (openMin === null || closeMin === null) return null;
-
-  const now = new Date();
-  const fmt = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Tashkent',
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-  const parts = fmt.formatToParts(now);
-  const weekdayMap: Record<string, number> = {
-    Mon: 1,
-    Tue: 2,
-    Wed: 3,
-    Thu: 4,
-    Fri: 5,
-    Sat: 6,
-    Sun: 7,
-  };
-  const wdStr = parts.find((p) => p.type === 'weekday')?.value ?? 'Mon';
-  const curDay = weekdayMap[wdStr] ?? 1;
-  const curHour = Number(parts.find((p) => p.type === 'hour')?.value ?? '0') % 24;
-  const curMin = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
-  const curTotal = curHour * 60 + curMin;
-
-  const days = Array.isArray(workHours.days) && workHours.days.length > 0 ? workHours.days : [1, 2, 3, 4, 5, 6, 7];
-  const dayMatches = days.includes(curDay);
-  const timeMatches =
-    closeMin >= openMin
-      ? curTotal >= openMin && curTotal < closeMin
-      : curTotal >= openMin || curTotal < closeMin;
-
-  return { isOpen: dayMatches && timeMatches, scheduleLabel };
-}
 
 export function HeroSection({
   shop,
@@ -66,6 +14,7 @@ export function HeroSection({
   const texts = theme.texts;
   const branding = theme.branding;
   const title = texts.hero_title || shop.name;
+  const openStatus = getShopOpenStatus(shop.work_hours_json);
 
   return (
     <header className="px-4 pt-3.5 sm:pt-4">
@@ -113,7 +62,22 @@ export function HeroSection({
         <div className="relative flex flex-1 flex-col justify-between p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-md border border-white/20 bg-[#102542]/70 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
-              Buyurtmalar ochiq
+              {openStatus ? (
+                <>
+                  <span
+                    aria-hidden="true"
+                    className={`h-2 w-2 shrink-0 rounded-full ${
+                      openStatus.isOpen ? 'bg-emerald-400' : 'bg-amber-400'
+                    }`}
+                  />
+                  {openStatus.isOpen ? 'Ochiq' : 'Hozir yopiq'}
+                  <span className="font-medium tabular-nums text-white/85">
+                    {openStatus.scheduleLabel}
+                  </span>
+                </>
+              ) : (
+                'Buyurtmalar ochiq'
+              )}
             </span>
             {shop.min_prep_hours != null && shop.min_prep_hours > 0 && (
               <span className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-[#102542]/70 px-2.5 py-1 text-[11px] font-medium text-white/95 backdrop-blur-sm">
@@ -155,31 +119,13 @@ export function HeroSection({
 
       <div className="no-scrollbar scroll-x-strip mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[11px] font-medium">
         <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--shop-border)] bg-[var(--shop-card)] px-2.5 py-1.5 text-[var(--shop-muted)]">
-          <MapPinIcon className="text-[var(--shop-primary)]" />
+          <MapPinIcon className="text-[var(--shop-primary-text)]" />
           <span className="text-[var(--shop-text)]">{shop.district}</span>
         </span>
         <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--shop-border)] bg-[var(--shop-card)] px-2.5 py-1.5 text-[var(--shop-muted)]">
-          <TagIcon className="text-[var(--shop-primary)]" />
+          <TagIcon className="text-[var(--shop-primary-text)]" />
           <span className="text-[var(--shop-text)]">{shop.category_type}</span>
         </span>
-        {shop.work_hours_json?.enabled && (() => {
-          const st = getTashkentOpenStatus(shop.work_hours_json);
-          return (
-            <span
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 ${
-                st?.isOpen
-                  ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700'
-                  : 'border-amber-500/35 bg-amber-500/10 text-amber-800'
-              }`}
-            >
-              <ClockIcon className={st?.isOpen ? 'text-emerald-600' : 'text-amber-600'} />
-              <span className="font-semibold">{st?.isOpen ? 'Ochiq' : 'Hozir yopiq'}</span>
-              <span className="tabular-nums opacity-85">
-                · {shop.work_hours_json.open}–{shop.work_hours_json.close}
-              </span>
-            </span>
-          );
-        })()}
       </div>
     </header>
   );

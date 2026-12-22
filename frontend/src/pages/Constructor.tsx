@@ -37,7 +37,7 @@ import { ShopSettingsTab } from '@/components/constructor/tabs/ShopSettingsTab';
 import { ProductsTab } from '@/components/constructor/tabs/ProductsTab';
 import { PlanBotTab } from '@/components/constructor/tabs/PlanBotTab';
 import { SHOP_CATEGORY_TYPES, UZ_REGIONS, getDistrictsForRegion } from '@/data/constants';
-import { defaultTheme, demoShop, formatPrice } from '@/data/mock';
+import { demoShop, formatPrice } from '@/data/mock';
 import {
   clearShopConfig,
   getActiveShopSlug,
@@ -596,13 +596,11 @@ function ConstructorContent() {
 
   const handleReset = () => {
     clearShopConfig(shop.slug);
-    const resetTheme = normalizeThemeConfig({
-      ...structuredClone(defaultTheme),
-      texts: {
-        ...structuredClone(defaultTheme.texts),
-        hero_title: shop.name,
-      },
-    });
+    const resetTheme = normalizeThemeConfig(
+      shop.slug === demoShop.slug
+        ? structuredClone(demoShop.theme_config)
+        : { texts: { hero_title: shop.name } },
+    );
     setShop((s) => ({ ...s, theme_config: resetTheme }));
     setSaveError('');
   };

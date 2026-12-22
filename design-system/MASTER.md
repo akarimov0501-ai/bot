@@ -46,6 +46,7 @@ The frontend operates on two clearly separated visual layers:
 
 ### Dynamic Storefront Tokens (`ThemeContext.tsx`)
 - `--shop-on-primary`: Computed using exact **WCAG 2.1 contrast ratio** comparing `#09090B` vs `#FFFFFF` against `--shop-primary` (picks whichever yields higher contrast; avoids the broken `luminance > 0.45` threshold).
+- `--shop-primary-text`: Brand color for **text and icons** (prices, links, soft buttons), shifted toward `--shop-text` only as far as needed for ≥ 4.5:1 on card, page, surface-2 and soft backgrounds. Never use `text-[var(--shop-primary)]` for text; `--shop-primary` is for fills and borders.
 - `--shop-muted`: Computed opaque/blended color guaranteed to maintain ≥ 4.5:1 contrast against `--shop-card` and `--shop-bg` in both light and dark modes.
 - `--shop-danger`, `--shop-success`, `--shop-warning`: Mode-aware semantic status tokens (never hardcode `text-rose-400` or `text-emerald-400` on arbitrary shop backgrounds).
 - `mode: 'auto'`: Reactively subscribes to `window.matchMedia('(prefers-color-scheme: dark)')` and Telegram `themeChanged` events.
