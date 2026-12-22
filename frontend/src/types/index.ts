@@ -2,6 +2,8 @@ export type ThemeMode = 'light' | 'dark' | 'auto';
 export type BorderRadius = 'none' | 'sm' | 'md' | 'lg' | 'xl';
 export type LayoutMode = 'grid_2' | 'list_1' | 'banner';
 
+export type ShopStyle = 'classic' | 'minimal' | 'sweet' | 'premium' | 'bazaar';
+
 export type SectionKey =
   | 'hero'
   | 'announcement'
@@ -25,6 +27,8 @@ export interface FaqItem {
 
 export interface ThemeConfig {
   theme: {
+    /** Vitrina uslubi: shrift, hero va kartochka ko'rinishi. */
+    style: ShopStyle;
     mode: ThemeMode;
     primary_color: string;
     background_color: string;

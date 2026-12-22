@@ -2,6 +2,7 @@ import type { Category, Product, Shop, ThemeConfig } from '@/types';
 
 export const defaultTheme: ThemeConfig = {
   theme: {
+    style: 'classic',
     mode: 'light',
     primary_color: '#1A6B72',
     background_color: '#EEF2F5',

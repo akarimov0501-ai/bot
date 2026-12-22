@@ -75,6 +75,7 @@ router = APIRouter(tags=["Modul A: Do'kon va Konstruktor"])
 
 
 _VALID_SECTIONS = ("hero", "announcement", "promos", "categories", "products", "info", "footer")
+_VALID_STYLES = {"classic", "minimal", "sweet", "premium", "bazaar"}
 _VALID_MODES = {"light", "dark", "auto"}
 _VALID_LAYOUTS = {"grid_2", "list_1", "banner"}
 _VALID_RADII = {"none", "sm", "md", "lg", "xl"}
@@ -91,6 +92,8 @@ def _normalize_theme_config(raw: Optional[dict[str, Any]]) -> dict[str, Any]:
             val = raw_theme.get(key)
             if isinstance(val, str) and val.strip():
                 base["theme"][key] = val.strip()
+        if raw_theme.get("style") in _VALID_STYLES:
+            base["theme"]["style"] = raw_theme["style"]
         if raw_theme.get("mode") in _VALID_MODES:
             base["theme"]["mode"] = raw_theme["mode"]
         if raw_theme.get("layout") in _VALID_LAYOUTS:

@@ -1,4 +1,4 @@
-import type { Shop } from '@/types';
+import type { Shop, ShopStyle } from '@/types';
 import { useTheme } from '@/context/ThemeContext';
 import { ClockIcon, MapPinIcon, MegaphoneIcon, StoreIcon, TagIcon } from '@/components/ui/icons';
 
@@ -55,13 +55,94 @@ function getTashkentOpenStatus(
   return { isOpen: dayMatches && timeMatches, scheduleLabel };
 }
 
-export function HeroSection({
-  shop,
-  responsiveDesktop,
-}: {
+interface HeroProps {
   shop: Shop;
   responsiveDesktop: boolean;
+}
+
+function getOrderStatusLabel(shop: Shop): string {
+  const status = getTashkentOpenStatus(shop.work_hours_json);
+  return status && !status.isOpen ? 'Hozir yopiq' : 'Buyurtmalar ochiq';
+}
+
+/** Tuman, soha, ish vaqti — hero ostidagi gorizontal belgilar. */
+function ShopMeta({
+  shop,
+  className = '',
+  showPrep = false,
+}: {
+  shop: Shop;
+  className?: string;
+  showPrep?: boolean;
 }) {
+  const status = getTashkentOpenStatus(shop.work_hours_json);
+  const chip =
+    'inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--shop-border)] bg-[var(--shop-card)] px-2.5 py-1.5 text-[var(--shop-muted)]';
+  return (
+    <div
+      className={`no-scrollbar scroll-x-strip flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[11px] font-medium ${className}`}
+    >
+      <span className={chip}>
+        <MapPinIcon className="text-[var(--shop-primary)]" />
+        <span className="text-[var(--shop-text)]">{shop.district}</span>
+      </span>
+      <span className={chip}>
+        <TagIcon className="text-[var(--shop-primary)]" />
+        <span className="text-[var(--shop-text)]">{shop.category_type}</span>
+      </span>
+      {status && (
+        <span
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[color-mix(in_srgb,currentColor_35%,transparent)] px-2.5 py-1.5 ${
+            status.isOpen
+              ? 'bg-[var(--shop-success-soft)] text-[var(--shop-success)]'
+              : 'bg-[var(--shop-warning-soft)] text-[var(--shop-warning)]'
+          }`}
+        >
+          <ClockIcon />
+          <span className="font-semibold">{status.isOpen ? 'Ochiq' : 'Hozir yopiq'}</span>
+          <span className="tabular-nums opacity-85">· {status.scheduleLabel}</span>
+        </span>
+      )}
+      {showPrep && shop.min_prep_hours != null && shop.min_prep_hours > 0 && (
+        <span className={chip}>
+          <ClockIcon className="text-[var(--shop-primary)]" />
+          <span className="text-[var(--shop-text)]">{shop.min_prep_hours} soat oldin</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Logo yoki uning o'rniga do'kon belgisi. O'lcham va shakl `className` orqali beriladi. */
+function HeroLogo({ title, className }: { title: string; className: string }) {
+  const { theme } = useTheme();
+  const logo = theme.branding.logo_url;
+  return (
+    <div className={`grid shrink-0 place-items-center overflow-hidden ${className}`}>
+      {logo ? (
+        <img src={logo} alt={title} className="h-full w-full object-cover" />
+      ) : (
+        <StoreIcon className="text-2xl" />
+      )}
+    </div>
+  );
+}
+
+const heroByStyle: Record<ShopStyle, (props: HeroProps) => JSX.Element> = {
+  classic: ClassicHero,
+  minimal: MinimalHero,
+  sweet: SweetHero,
+  premium: PremiumHero,
+  bazaar: BazaarHero,
+};
+
+export function HeroSection(props: HeroProps) {
+  const { theme } = useTheme();
+  const Hero = heroByStyle[theme.theme.style] ?? ClassicHero;
+  return <Hero {...props} />;
+}
+
+function ClassicHero({ shop, responsiveDesktop }: HeroProps) {
   const { theme } = useTheme();
   const texts = theme.texts;
   const branding = theme.branding;
@@ -113,7 +194,7 @@ export function HeroSection({
         <div className="relative flex flex-1 flex-col justify-between p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-md border border-white/20 bg-[#102542]/70 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-sm">
-              Buyurtmalar ochiq
+              {getOrderStatusLabel(shop)}
             </span>
             {shop.min_prep_hours != null && shop.min_prep_hours > 0 && (
               <span className="inline-flex items-center gap-1 rounded-md border border-white/20 bg-[#102542]/70 px-2.5 py-1 text-[11px] font-medium text-white/95 backdrop-blur-sm">
@@ -153,34 +234,180 @@ export function HeroSection({
         </div>
       </div>
 
-      <div className="no-scrollbar scroll-x-strip mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[11px] font-medium">
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--shop-border)] bg-[var(--shop-card)] px-2.5 py-1.5 text-[var(--shop-muted)]">
-          <MapPinIcon className="text-[var(--shop-primary)]" />
-          <span className="text-[var(--shop-text)]">{shop.district}</span>
-        </span>
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--shop-border)] bg-[var(--shop-card)] px-2.5 py-1.5 text-[var(--shop-muted)]">
-          <TagIcon className="text-[var(--shop-primary)]" />
-          <span className="text-[var(--shop-text)]">{shop.category_type}</span>
-        </span>
-        {shop.work_hours_json?.enabled && (() => {
-          const st = getTashkentOpenStatus(shop.work_hours_json);
-          return (
-            <span
-              className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 ${
-                st?.isOpen
-                  ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-700'
-                  : 'border-amber-500/35 bg-amber-500/10 text-amber-800'
-              }`}
-            >
-              <ClockIcon className={st?.isOpen ? 'text-emerald-600' : 'text-amber-600'} />
-              <span className="font-semibold">{st?.isOpen ? 'Ochiq' : 'Hozir yopiq'}</span>
-              <span className="tabular-nums opacity-85">
-                · {shop.work_hours_json.open}–{shop.work_hours_json.close}
-              </span>
-            </span>
-          );
-        })()}
+      <ShopMeta shop={shop} className="mt-2.5" />
+    </header>
+  );
+}
+
+/** Minimal: rasm ustida matn yo'q, sarlavha katta, bo'sh joy ko'p. */
+function MinimalHero({ shop, responsiveDesktop }: HeroProps) {
+  const { theme } = useTheme();
+  const { texts, branding } = theme;
+  const title = texts.hero_title || shop.name;
+  return (
+    <header className="px-4 pt-6">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1
+            className={`font-display font-extrabold leading-[1.08] tracking-tight ${
+              responsiveDesktop ? 'text-3xl md:text-5xl' : 'text-3xl'
+            } line-clamp-3`}
+          >
+            {title}
+          </h1>
+          {texts.hero_subtitle && (
+            <p className="mt-2 line-clamp-3 max-w-prose text-sm leading-relaxed text-[var(--shop-muted)]">
+              {texts.hero_subtitle}
+            </p>
+          )}
+        </div>
+        <HeroLogo
+          title={title}
+          className="h-12 w-12 rounded-full border border-[var(--shop-border)] text-[var(--shop-primary)]"
+        />
       </div>
+      {branding.hero_banner_url && (
+        <img
+          src={branding.hero_banner_url}
+          alt=""
+          className={`mt-5 aspect-[16/10] w-full rounded-[var(--shop-radius)] object-cover ${
+            responsiveDesktop ? 'md:aspect-[5/2]' : ''
+          }`}
+        />
+      )}
+      <ShopMeta shop={shop} showPrep className="mt-4" />
+    </header>
+  );
+}
+
+/** Shirin: yumshoq to'lqin rasm, ustiga chiqqan dumaloq logo, markazda matn. */
+function SweetHero({ shop, responsiveDesktop }: HeroProps) {
+  const { theme } = useTheme();
+  const { texts, branding } = theme;
+  const title = texts.hero_title || shop.name;
+  return (
+    <header className="text-center">
+      <div
+        className={`w-full overflow-hidden rounded-b-[2.5rem] bg-[var(--shop-primary-soft)] ${
+          branding.hero_banner_url
+            ? responsiveDesktop
+              ? 'h-48 md:h-64'
+              : 'h-48'
+            : 'h-24'
+        }`}
+      >
+        {branding.hero_banner_url && (
+          <img src={branding.hero_banner_url} alt="" className="h-full w-full object-cover" />
+        )}
+      </div>
+      <div className="px-4">
+        <HeroLogo
+          title={title}
+          className="relative mx-auto -mt-12 h-24 w-24 rounded-full border-4 border-[var(--shop-bg)] bg-[var(--shop-card)] text-[var(--shop-primary)] shadow-[0_10px_24px_-10px_var(--shop-primary-glow)]"
+        />
+        <h1
+          className={`mt-3 font-display font-black leading-tight text-[var(--shop-primary)] ${
+            responsiveDesktop ? 'text-[1.75rem] md:text-4xl' : 'text-[1.75rem]'
+          } line-clamp-2`}
+        >
+          {title}
+        </h1>
+        {texts.hero_subtitle && (
+          <p className="mx-auto mt-1 line-clamp-2 max-w-md text-sm font-semibold leading-relaxed text-[var(--shop-muted)]">
+            {texts.hero_subtitle}
+          </p>
+        )}
+        <ShopMeta shop={shop} showPrep className="mt-4" />
+      </div>
+    </header>
+  );
+}
+
+/** Premium: to'liq kenglikdagi baland rasm va serif sarlavha. */
+function PremiumHero({ shop, responsiveDesktop }: HeroProps) {
+  const { theme } = useTheme();
+  const { texts, branding } = theme;
+  const title = texts.hero_title || shop.name;
+  const hasImage = Boolean(branding.hero_banner_url);
+  return (
+    <header>
+      <div
+        className={`relative flex flex-col items-center justify-end overflow-hidden px-6 pb-8 pt-10 text-center ${
+          hasImage
+            ? `text-white ${responsiveDesktop ? 'min-h-[380px] md:min-h-[440px]' : 'min-h-[360px]'}`
+            : 'border-b border-[var(--shop-border)] bg-[var(--shop-card)]'
+        }`}
+      >
+        {hasImage && (
+          <>
+            <img
+              src={branding.hero_banner_url}
+              alt=""
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/45 to-black/15" />
+          </>
+        )}
+        <HeroLogo
+          title={title}
+          className={`relative h-16 w-16 rounded-full border ${
+            hasImage
+              ? 'border-white/50 bg-black/40'
+              : 'border-[var(--shop-primary)] text-[var(--shop-primary)]'
+          }`}
+        />
+        <h1
+          className={`relative mt-4 font-display font-semibold leading-[1.15] ${
+            responsiveDesktop ? 'text-[2.1rem] md:text-5xl' : 'text-[2.1rem]'
+          } line-clamp-3`}
+        >
+          {title}
+        </h1>
+        <span aria-hidden="true" className="relative mt-4 h-px w-12 bg-[var(--shop-primary)]" />
+        {texts.hero_subtitle && (
+          <p
+            className={`relative mt-4 line-clamp-3 max-w-md text-sm leading-relaxed ${
+              hasImage ? 'text-white/85' : 'text-[var(--shop-muted)]'
+            }`}
+          >
+            {texts.hero_subtitle}
+          </p>
+        )}
+      </div>
+      <ShopMeta shop={shop} showPrep className="px-4 pt-3.5" />
+    </header>
+  );
+}
+
+/** Bozor: ixcham rangli sarlavha — mahsulotlar birinchi ekranda ko'rinadi. */
+function BazaarHero({ shop, responsiveDesktop }: HeroProps) {
+  const { theme } = useTheme();
+  const { texts, branding } = theme;
+  const title = texts.hero_title || shop.name;
+  return (
+    <header>
+      <div className="flex items-center gap-3 bg-[var(--shop-primary)] px-4 py-3.5 text-[var(--shop-on-primary)]">
+        <HeroLogo
+          title={title}
+          className="h-12 w-12 rounded-[var(--shop-radius)] bg-[var(--shop-card)] text-[var(--shop-primary)]"
+        />
+        <div className="min-w-0 flex-1">
+          <h1 className="line-clamp-2 font-display text-xl font-extrabold leading-tight">
+            {title}
+          </h1>
+          {texts.hero_subtitle && (
+            <p className="mt-0.5 line-clamp-1 text-xs font-medium">{texts.hero_subtitle}</p>
+          )}
+        </div>
+      </div>
+      {branding.hero_banner_url && (
+        <img
+          src={branding.hero_banner_url}
+          alt=""
+          className={`w-full object-cover ${responsiveDesktop ? 'h-28 md:h-44' : 'h-28'}`}
+        />
+      )}
+      <ShopMeta shop={shop} showPrep className="px-4 pt-2.5" />
     </header>
   );
 }

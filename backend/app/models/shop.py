@@ -22,6 +22,7 @@ from app.db.base import Base, JSONBType, PKBigInt, utcnow
 def default_theme_config() -> dict[str, Any]:
     return {
         "theme": {
+            "style": "classic",
             "mode": "light",
             "primary_color": "#1A6B72",
             "background_color": "#EEF2F5",

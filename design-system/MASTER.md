@@ -15,6 +15,11 @@ The frontend operates on two clearly separated visual layers:
    - Driven by merchant `ThemeConfig` via `ThemeProvider`.
    - All derived colors (`--shop-on-primary`, `--shop-muted`, `--shop-surface-2`, `--shop-border`, `--shop-primary-soft`, `--shop-primary-glow`) are computed safely in JS with WCAG contrast guarantees and no unguarded `color-mix()` dependencies.
 
+### Storefront styles (`theme.style`)
+- Defined in `src/data/shopStyles.ts`: `classic`, `minimal`, `sweet`, `premium`, `bazaar`. A style sets fonts, hero, product card and category chip look; merchants can still override colors, radius and layout.
+- Variants live in lookup maps: `heroByStyle`, `cardSkins`, `chipSkins`. Use `.shop-heading` for storefront headings so they follow the style's font.
+- New styles must also be added to `_VALID_STYLES` in `backend/app/api/v1/shops.py`, otherwise the backend silently falls back to `classic`.
+
 ### Shared UI Primitives (`src/components/ui/`)
 - `Button.tsx` — Primary, outline, ghost, soft variants with `min-h-[44px]` default touch ergonomics.
 - `BottomSheet.tsx` — Unified accessible dialog/sheet primitive (`role="dialog"`, `aria-modal="true"`, `aria-labelledby`, focus trap, Escape close, focus restoration, `100dvh`, `safe-area-inset-bottom`, responsive desktop centering).

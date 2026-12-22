@@ -419,7 +419,7 @@ def test_shop_constructor_validation_and_category_cleanup():
                 headers=owner_headers,
                 json={
                     "theme_config": {
-                        "theme": {"mode": "light", "primary_color": "#0284C7"},
+                        "theme": {"mode": "light", "primary_color": "#0284C7", "style": "premium"},
                         "branding": {
                             "promo_banners": [
                                 {"id": 1, "title": "Aksiya", "link_category_id": cat_id}
@@ -431,6 +431,7 @@ def test_shop_constructor_validation_and_category_cleanup():
             )
             assert norm_theme.status_code == 200
             tc = norm_theme.json()["theme_config"]
+            assert tc["theme"]["style"] == "premium"
             assert tc["sections_order"] == [
                 "hero",
                 "announcement",
@@ -2095,3 +2096,23 @@ def test_mvp_readiness_regressions_unpaid_owner_multibot_qr_idempotency() -> Non
             settings.TOPUP_CLICK_QR_URL = prev_click_qr
 
     anyio.run(scenario)
+
+
+def test_theme_style_defaults_to_classic():
+    from app.api.v1.shops import _normalize_theme_config
+
+    # Eski do'konlarda "style" yo'q — ko'rinishi o'zgarmasligi kerak
+    assert _normalize_theme_config({"theme": {"mode": "dark"}})["theme"]["style"] == "classic"
+    assert _normalize_theme_config({"theme": {"style": "nomalum"}})["theme"]["style"] == "classic"
+
+
+def test_frontend_and_backend_styles_match():
+    import re
+    from pathlib import Path
+
+    from app.api.v1.shops import _VALID_STYLES
+
+    source = Path(__file__).resolve().parents[2] / "frontend/src/data/shopStyles.ts"
+    if not source.exists():
+        pytest.skip("frontend manba kodi mavjud emas")
+    assert set(re.findall(r"^    id: '(\w+)'", source.read_text("utf-8"), re.M)) == _VALID_STYLES

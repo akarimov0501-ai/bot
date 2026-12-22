@@ -1,3 +1,4 @@
+import { isShopStyle } from './shopStyles';
 import { defaultTheme, demoCategories, demoProducts, demoShop } from './mock';
 import type {
   BorderRadius,
@@ -63,6 +64,7 @@ export function normalizeThemeConfig(raw?: Partial<ThemeConfig> | null): ThemeCo
 
   const rawTheme = raw.theme;
   if (rawTheme && typeof rawTheme === 'object') {
+    if (isShopStyle(rawTheme.style)) base.theme.style = rawTheme.style;
     if (VALID_MODES.has(rawTheme.mode)) base.theme.mode = rawTheme.mode;
     if (VALID_LAYOUTS.has(rawTheme.layout)) base.theme.layout = rawTheme.layout;
     if (VALID_RADII.has(rawTheme.border_radius)) base.theme.border_radius = rawTheme.border_radius;
