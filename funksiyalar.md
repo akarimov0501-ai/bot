@@ -21,6 +21,7 @@ Har bir funksiya faqat bitta bo'limda turadi: holati o'zgarsa, keyingi bo'limga 
 | № | Funksiya | Kimga (sotuvchi / xaridor / admin) | Nega kerak | Muhimligi (1–3) | Sana |
 |---|---|---|---|---|---|
 | F-003 | O'z domenini ulasa, do'kon alohida saytga aylanadi | sotuvchi | O'z brendi bilan sotish, Telegramsiz xaridorlar | | 2026-12-22 |
+| F-004 | Tahrirxona: Tilda kabi, lekin kengroq sayt muharriri | sotuvchi | Dasturchisiz o'z sahifasini erkin yig'ish | | 2026-12-22 |
 
 ### F-003 bo'yicha eslatmalar (kod ko'rib chiqildi)
 
@@ -38,6 +39,35 @@ buyurtma sotuvchining kanaliga tushadi.
 - [ ] Spam buyurtmalardan himoya (IP bo'yicha cheklov)
 
 **Hal qilinadigan savol:** qaysi tarifda beriladi (taklif: faqat PRO).
+
+### F-004 bo'yicha eslatmalar (kod ko'rib chiqildi)
+
+**Tayyor:** ranglar, logo, muqova, matnlar, FAQ, jonli ko'rish; 7 ta tayyor blokni yoqish-o'chirish
+va tartibini o'zgartirish.
+
+**Yetishmaydi:** yangi blok qo'shib bo'lmaydi, har bir blok faqat bitta, sahifa ham bitta. "Saqlash"
+bosilsa o'zgarish darhol xaridorlarga chiqadi (qoralama yo'q).
+
+**1-bosqich: blokli muharrir**
+- [ ] Bloklar kutubxonasi: matn, rasm, galereya, video, tugma, afzalliklar, mijozlar fikri, xarita, taymer
+- [ ] Blok qo'shish, nusxalash, o'chirish, surib joylashtirish; bitta blokni bir necha marta ishlatish
+- [ ] Matn va rasmni sahifaning o'zida bosib tahrirlash
+- [ ] Qoralama va "Chop etish" tugmasi, orqaga qaytarish
+- [ ] Eski do'konlar dizayni o'zgarmasdan yangi muharrirga o'tadi
+
+**2-bosqich: to'liq sayt**
+- [ ] Bir nechta sahifa va menyu ("Biz haqimizda", "Yetkazib berish")
+- [ ] Soha bo'yicha tayyor shablonlar
+- [ ] Ariza formalari (javoblar Telegramga keladi)
+- [ ] Versiyalar tarixi
+
+**3-bosqich: Tildadan kengroq**
+- [ ] AI: biznes tavsifidan butun sahifani yig'ib berish
+- [ ] Erkin joylashtirish, animatsiya, telefon va kompyuter uchun alohida ko'rinish
+
+**Bog'liqlik:** 2-bosqich F-003 (o'z domeni) bilan birga eng foydali bo'ladi.
+
+**Hal qilinadigan savol:** qaysi bloklar bepul, qaysilari PRO.
 
 ## 🔨 Ishlanmoqda
 
