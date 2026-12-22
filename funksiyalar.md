@@ -24,6 +24,7 @@ Har bir funksiya faqat bitta bo'limda turadi: holati o'zgarsa, keyingi bo'limga 
 | F-004 | Tahrirxona: Tilda kabi, lekin kengroq sayt muharriri | sotuvchi | Dasturchisiz o'z sahifasini erkin yig'ish | | 2026-12-22 |
 | F-005 | Nasiya daftari: kim, qancha, qachongacha qarz | sotuvchi | Qog'oz daftar o'rniga, qarzlar unutilmaydi va vaqtida qaytadi | | 2026-12-22 |
 | F-006 | Umumiy bozor: OLX kabi, hamma mahsulot va e'lonlar bir joyda | xaridor, sotuvchi | Xaridor mahsulotni topadi, do'konlarga bepul mijoz keladi | | 2026-12-22 |
+| F-007 | Arzonlashtirilgan mahsulotlar, sababi yozilgan holda | sotuvchi, xaridor | Qolib ketgan mol sotiladi, xaridor nega arzonligini biladi va ishonadi | | 2026-12-22 |
 
 ### F-003 bo'yicha eslatmalar (kod ko'rib chiqildi)
 
@@ -125,6 +126,26 @@ Do'koni yo'q odam hech narsa sota olmaydi.
 (1-bosqich do'konlar soni yetarli bo'lganda ma'noga ega). 2-bosqich uchun oferta yangilanadi.
 
 **Hal qilinadigan savol:** e'lon berish bepulmi va kuniga nechta.
+
+### F-007 bo'yicha eslatmalar (kod ko'rib chiqildi)
+
+**Tayyor:** mahsulotda eski narx va yangi narx bor, vitrinada chegirma foizi ko'rinadi.
+**Yetishmaydi:** arzonlashtirish sababi, muddati va alohida bo'limi yo'q.
+
+**1-bosqich: do'kon ichida**
+- [ ] Sababni tanlash: muddati yaqin, mavsum oxiri, oxirgi donalar, kichik nuqson, qadoq shikastlangan,
+      vitrinada turgan, boshqa (o'zi yozadi)
+- [ ] Sabab mahsulot kartasida va ichida ko'rinadi; nuqson bo'lsa, izoh majburiy
+- [ ] "Muddati yaqin" tanlansa, yaroqlilik sanasi majburiy; sana o'tsa, mahsulot sotuvdan o'zi olinadi
+- [ ] Chegirma tugash sanasi: vaqti kelganda eski narx o'zi qaytadi
+- [ ] Vitrinada "Arzonlashtirilgan" bo'limi
+- [ ] Sabab buyurtma va chekka ham yoziladi (keyin bahs chiqmasligi uchun)
+
+**2-bosqich: umumiy bozorda (F-006 dan keyin)**
+- [ ] Hamma do'konlarning arzonlashtirilgan mahsulotlari bitta bo'limda, sabab va hudud bo'yicha filtr
+- [ ] Xaridorga yaqin atrofdagi yangi chegirmalar haqida xabar
+
+**Hal qilinadigan savol:** tarif (taklif: hammaga bepul).
 
 ## 🔨 Ishlanmoqda
 
