@@ -1,0 +1,8 @@
+{
+  "name": "reklama-video",
+  "private": true,
+  "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.0.0",
+    "@fontsource-variable/onest": "^5.0.0"
+  }
+}

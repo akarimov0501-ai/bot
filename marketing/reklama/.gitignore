@@ -1,0 +1,7 @@
+node_modules/
+package-lock.json
+shots/
+fr/
+prev/
+built.html
+a.wav
