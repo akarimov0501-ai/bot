@@ -4,15 +4,22 @@
 
 **Boshlang'ich holat (2026-12-22):** backendda 17 ta test o'tadi, frontend xatosiz yig'iladi. Quyidagi muammolar kodni o'qib topilgan, jonli botda hali takrorlanmagan. Shuning uchun har bir tuzatish avval muammoni ko'rsatadigan testdan boshlanadi.
 
+**Holat:** 0, 1 va 2-ishlar kodda tayyor (2026-12-22), haqiqiy botda hali sinalmagan. 3–6-ishlar boshlanmagan.
+
+**Ish davomida topilgan va tuzatilgan qo'shimcha xatolar:**
+- Kanal ulangan do'konda buyurtma berish 500 xato bilan tugardi: buyurtma bazaga yozilar, lekin xaridor xato ko'rar va chek kanalga bormas edi. Mavjud testlar soxta token bilan ishlagani uchun buni ko'rmagan.
+- Shaxsiy bot ulanganda uning tokeni server logiga ochiq yozilardi. **Eski loglarda tokenlar qolgan bo'lishi mumkin.**
+- Juda uzun buyurtma cheki Telegramning 4096 belgilik chegarasidan oshib, umuman yuborilmasdi.
+
 **Bu rejaga kirmaydi:** cashback, referal, savat eslatmasi, rus tili. Ular shu ishlar tugagach boshlanadi.
 
 ## Umumiy ko'rinish
 
 | # | Ish | Nima o'zgaradi | Hajmi | Bog'liqlik |
 |---|---|---|---|---|
-| 0 | Avtomatik testlar (CI) | Har bir push tekshiriladi | Kichik | yo'q |
-| 1 | Ishonchli yuborish | Xabar yetadigan bot orqali ketadi | O'rta | 0 |
-| 2 | Sotuvchiga buyurtma xabari | Kanalsiz do'kon ham buyurtmani ko'radi | O'rta | 1 |
+| 0 ✅ | Avtomatik testlar (CI) | Har bir push tekshiriladi | Kichik | yo'q |
+| 1 ✅ | Ishonchli yuborish | Xabar yetadigan bot orqali ketadi | O'rta | 0 |
+| 2 ✅ | Sotuvchiga buyurtma xabari | Kanalsiz do'kon ham buyurtmani ko'radi | O'rta | 1 |
 | 3 | Xaridorga tasdiq va ruxsat | Mijoz buyurtma o'tganini biladi | Kichik | 1 |
 | 4 | Savollarni sotuvchiga yetkazish | Botga yozgan mijoz javob oladi | O'rta | 1 |
 | 5 | Broadcastni fonga o'tkazish | Katta bazada ham uzilmaydi | Katta | 1 |
@@ -62,8 +69,8 @@ Tartib: 0 → 1 → 2 → 3 → 4 → 5. 6-ish 0-ishdan keyin istalgan vaqtda qi
 2. Kanalga yuborib bo'lmasa, egaga sababi ham yoziladi: "Bot kanalda admin emas" (kuniga ko'pi bilan 1 marta).
 3. Status qayerda bosilsa ham, barcha chek nusxalari yangilanadi. Bir xil statusni qayta bosish mijozga takror xabar yubormaydi.
 4. Workerda har 5 daqiqada nazorat:
-   - 2 daqiqadan oshgan, cheki hech qayerga bormagan buyurtma qayta yuboriladi;
-   - 15 daqiqa "Yangi" holatida qolgan buyurtma uchun ega 1 marta eslatma oladi, ish vaqtidan tashqarida emas.
+   - cheki hech qayerga bormagan buyurtma qayta yuboriladi (2, 4, 8... daqiqa oralatib);
+   - 15 daqiqa "Yangi" holatida qolgan buyurtma uchun ega 1 marta eslatma oladi, ish vaqtidan tashqarida emas. Ish vaqti sozlanmagan do'konda 08:00–22:00 deb olinadi.
    - Faqat oxirgi 24 soatdagi buyurtmalar olinadi, deploydan keyin eski buyurtmalar yog'ilib ketmasin.
 5. Konstruktorga "Kanalni tekshirish" tugmasi: sinov xabarini yuboradi va natijani ko'rsatadi.
 
@@ -77,7 +84,7 @@ Tartib: 0 → 1 → 2 → 3 → 4 → 5. 6-ish 0-ishdan keyin istalgan vaqtda qi
 
 **Qilinadi:**
 1. `create_order` dan keyin xaridorga: buyurtma raqami, tarkibi, jami summa, qabul turi va "Mening buyurtmalarim" tugmasi.
-2. Xabarlar fonda (`BackgroundTasks`) yuboriladi, Telegram sekin bo'lsa ham checkout kutib qolmaydi. Yo'qolgan sotuvchi chekini 2.4-banddagi nazorat ushlaydi.
+2. Tasdiq ham sotuvchi cheki kabi fonda (`BackgroundTasks`) yuboriladi, checkout Telegramni kutmaydi.
 3. `frontend/src/sdk/telegram.ts` ga `requestWriteAccess` qo'shiladi. Buyurtma yuborilishidan oldin so'raladi. Rad etilsa yoki Telegram eski bo'lsa, buyurtma baribir o'tadi.
 4. Ruxsat `bot_contacts` ga yoziladi. Qaysi bot ekanini server tekshirilgan `initData` dan oladi, frontendga ishonilmaydi.
 5. Ruxsat bo'lmasa, yakuniy ekranda "Status xabarlarini olish uchun botni oching" tugmasi chiqadi.
@@ -145,7 +152,7 @@ Tartib: 0 → 1 → 2 → 3 → 4 → 5. 6-ish 0-ishdan keyin istalgan vaqtda qi
 | Tasdiq xabarini olgan xaridorlar | 90% dan yuqori |
 | Holati noma'lum broadcast xabarlari | 0 |
 
-Birinchi javob vaqtini o'lchash uchun `shop_orders` ga `accepted_at` ustuni 2-ishda qo'shiladi (migratsiya `0008` ichida).
+Birinchi javob vaqti `shop_orders.first_response_at` ustuniga yoziladi (migratsiya `0008`).
 
 ## Siz hal qiladigan savollar
 
