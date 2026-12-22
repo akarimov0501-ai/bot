@@ -11,6 +11,8 @@ Har bir funksiya faqat bitta bo'limda turadi: holati o'zgarsa, keyingi bo'limga 
 2. Raqam (F-001, F-002 ...) o'zgarmaydi va qayta ishlatilmaydi.
 3. Har bir funksiya alohida git branchda qilinadi (`f-001-qisqa-nom`), `main`ga faqat chiqarish vaqtida qo'shiladi.
 4. Bir vaqtda bitta funksiya chiqariladi: muammo chiqsa, sababi darhol ma'lum bo'ladi.
+5. Yangi funksiya `backend/app/core/features.py` ro'yxatiga qo'shiladi. Deploydan keyin u faqat adminga
+   ko'rinadi, hammaga yoqish yoki o'chirish **Super-Admin paneli → Funksiyalar** bo'limidan qilinadi.
 
 ---
 
@@ -25,7 +27,16 @@ _Hozircha bo'sh. Pastdagi shablondan nusxa oling._
 
 ## 🧪 Sinovda
 
-_Hozircha bo'sh._
+### F-001: Funksiyalarni yoqib-o'chirish tugmasi
+- **Kimga:** admin
+- **Nima qiladi:** har bir yangi funksiyani "O'chiq / Faqat admin / Hammaga" holatiga o'tkazadi
+- **Branch:** `claude/optimistic-galileo-6uzdec`
+
+**Sinov**
+- [x] Backend testlari o'tdi
+- [x] Frontend yig'ildi
+- [x] Panel brauzerda sinaldi
+- [ ] Haqiqiy botda (Telegramda) admin sifatida sinaldi
 
 ## ✅ Tayyor, chiqarish navbatida
 
@@ -58,6 +69,7 @@ _Hozircha bo'sh._
 - [ ] Frontend yig'ildi (`cd frontend && npm run build`)
 - [ ] Telegramda sotuvchi sifatida sinaldi
 - [ ] Telegramda xaridor sifatida sinaldi
+- [ ] "O'chiq" holatida funksiya hech kimga ko'rinmaydi
 - [ ] Eski funksiyalar buzilmadi (buyurtma, to'lov, konstruktor)
 
 **Topilgan kamchiliklar:**

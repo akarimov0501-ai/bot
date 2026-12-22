@@ -9,10 +9,12 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.features import FEATURES, FeatureMode
 from app.core.security import get_current_user
 from app.db.session import get_db
 from app.models.core import CustomBot, Subscription, User, WalletTransaction
 from app.models.shop import Shop, ShopOrder, ShopProduct
+from app.services.features import get_feature_modes, set_feature_mode
 from app.services.subscription import get_effective_plan
 
 logger = logging.getLogger(__name__)
@@ -77,6 +79,17 @@ class AdminAuditTxOut(BaseModel):
     description: str
     reference_id: Optional[str] = None
     created_at: datetime
+
+
+class AdminFeatureOut(BaseModel):
+    key: str
+    name: str
+    description: str
+    mode: FeatureMode
+
+
+class AdminFeatureModeIn(BaseModel):
+    mode: FeatureMode
 
 
 @router.get("/stats", response_model=AdminStatsOut)
@@ -305,3 +318,32 @@ async def admin_audit_logs(
         )
         for tx, u in rows
     ]
+
+
+@router.get("/features", response_model=list[AdminFeatureOut])
+async def admin_list_features(
+    _: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    modes = await get_feature_modes(db)
+    return [
+        AdminFeatureOut(key=f.key, name=f.name, description=f.description, mode=modes[f.key])
+        for f in FEATURES.values()
+    ]
+
+
+@router.put("/features/{key}", response_model=AdminFeatureOut)
+async def admin_set_feature_mode(
+    key: str,
+    payload: AdminFeatureModeIn,
+    admin: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    feature = FEATURES.get(key)
+    if feature is None:
+        raise HTTPException(status_code=404, detail="Funksiya topilmadi")
+    await set_feature_mode(db, key, payload.mode, admin.telegram_id)
+    logger.info("ADMIN_AUDIT feature key=%s mode=%s by_tg=%s", key, payload.mode, admin.telegram_id)
+    return AdminFeatureOut(
+        key=feature.key, name=feature.name, description=feature.description, mode=payload.mode
+    )

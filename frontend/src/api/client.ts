@@ -673,3 +673,29 @@ export function adminManualTopupApi(payload: {
 export function fetchAdminAuditLogsApi(): Promise<AdminAuditTx[]> {
   return request<AdminAuditTx[]>('/admin/audit-logs');
 }
+
+/* ---------------- Funksiyalarni yoqish / o'chirish ---------------- */
+
+export type FeatureMode = 'off' | 'admin' | 'all';
+
+export interface AdminFeatureRow {
+  key: string;
+  name: string;
+  description: string;
+  mode: FeatureMode;
+}
+
+export function fetchEnabledFeaturesApi(): Promise<string[]> {
+  return request<string[]>('/features');
+}
+
+export function fetchAdminFeaturesApi(): Promise<AdminFeatureRow[]> {
+  return request<AdminFeatureRow[]>('/admin/features');
+}
+
+export function adminSetFeatureModeApi(key: string, mode: FeatureMode): Promise<AdminFeatureRow> {
+  return request<AdminFeatureRow>(`/admin/features/${encodeURIComponent(key)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ mode }),
+  });
+}

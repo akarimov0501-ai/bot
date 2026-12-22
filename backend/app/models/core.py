@@ -108,3 +108,16 @@ class PaymentInvoice(Base):
     paid_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped["User"] = relationship(back_populates="payment_invoices")
+
+
+class FeatureFlag(Base):
+    """Funksiya holati. Yozuv bo'lmasa, `DEFAULT_FEATURE_MODE` amal qiladi."""
+
+    __tablename__ = "feature_flags"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(16))  # off | admin | all
+    updated_by: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)  # admin telegram_id
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )

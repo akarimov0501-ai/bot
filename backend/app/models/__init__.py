@@ -1,4 +1,11 @@
-from app.models.core import CustomBot, PaymentInvoice, Subscription, User, WalletTransaction
+from app.models.core import (
+    CustomBot,
+    FeatureFlag,
+    PaymentInvoice,
+    Subscription,
+    User,
+    WalletTransaction,
+)
 from app.models.shop import (
     Shop,
     ShopCategory,
@@ -15,6 +22,7 @@ __all__ = [
     "CustomBot",
     "Subscription",
     "PaymentInvoice",
+    "FeatureFlag",
     "Shop",
     "ShopCategory",
     "ShopProduct",

@@ -3,21 +3,34 @@ import { Link } from 'react-router-dom';
 import {
   ApiError,
   adminManualTopupApi,
+  adminSetFeatureModeApi,
   adminSetShopVisibilityApi,
   fetchAdminAuditLogsApi,
+  fetchAdminFeaturesApi,
   fetchAdminShopsApi,
   fetchAdminStatsApi,
   type AdminAuditTx,
+  type AdminFeatureRow,
   type AdminShopRow,
   type AdminStatsOut,
+  type FeatureMode,
 } from '@/api/client';
 import { formatPrice } from '@/data/mock';
 import { ArrowLeftIcon, RotateCcwIcon, SearchIcon } from '@/components/ui/icons';
+import { resetFeatureCache } from '@/utils/features';
+
+const FEATURE_MODE_LABELS: { mode: FeatureMode; label: string }[] = [
+  { mode: 'off', label: "O'chiq" },
+  { mode: 'admin', label: 'Faqat admin' },
+  { mode: 'all', label: 'Hammaga' },
+];
 
 export default function Admin() {
   const [stats, setStats] = useState<AdminStatsOut | null>(null);
   const [shops, setShops] = useState<AdminShopRow[]>([]);
   const [auditLogs, setAuditLogs] = useState<AdminAuditTx[]>([]);
+  const [features, setFeatures] = useState<AdminFeatureRow[] | null>(null);
+  const [featureBusy, setFeatureBusy] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -33,14 +46,16 @@ export default function Admin() {
     setLoading(true);
     setError('');
     try {
-      const [st, sh, logs] = await Promise.all([
+      const [st, sh, logs, feats] = await Promise.all([
         fetchAdminStatsApi(),
         fetchAdminShopsApi(query),
         fetchAdminAuditLogsApi(),
+        fetchAdminFeaturesApi(),
       ]);
       setStats(st);
       setShops(sh);
       setAuditLogs(logs);
+      setFeatures(feats);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Admin ma'lumotlarini yuklab bo'lmadi");
     } finally {
@@ -69,6 +84,24 @@ export default function Admin() {
       );
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Holatni o'zgartirib bo'lmadi");
+    }
+  };
+
+  const handleFeatureMode = async (row: AdminFeatureRow, mode: FeatureMode) => {
+    if (row.mode === mode) return;
+    setFeatureBusy(row.key);
+    setError('');
+    setNotice('');
+    try {
+      const updated = await adminSetFeatureModeApi(row.key, mode);
+      resetFeatureCache();
+      setFeatures((prev) => prev?.map((f) => (f.key === row.key ? updated : f)) ?? prev);
+      const label = FEATURE_MODE_LABELS.find((m) => m.mode === updated.mode)?.label;
+      setNotice(`${updated.name}: ${label}`);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Funksiya holatini o'zgartirib bo'lmadi");
+    } finally {
+      setFeatureBusy(null);
     }
   };
 
@@ -167,6 +200,57 @@ export default function Admin() {
               sub={`${stats.total_orders} ta buyurtma`}
               accent
             />
+          </section>
+        )}
+
+        {/* Funksiyalarni yoqish / o'chirish */}
+        {features && (
+          <section className="rounded-lg border border-platform-border bg-white p-4">
+            <h2 className="font-display text-sm font-bold text-[#102542]">Funksiyalar</h2>
+            {features.length === 0 ? (
+              <p className="mt-2 text-xs text-[#465A73]">
+                Sinovdagi funksiya yo&apos;q. Yangi funksiya qo&apos;shilganda shu yerda chiqadi va
+                avval faqat sizga ko&apos;rinadi.
+              </p>
+            ) : (
+              <div className="mt-3 divide-y divide-[#102542]/10">
+                {features.map((f) => (
+                  <div
+                    key={f.key}
+                    className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs"
+                  >
+                    <div className="min-w-0 flex-1 basis-48">
+                      <div className="font-bold text-[#102542]">{f.name}</div>
+                      {f.description && (
+                        <div className="mt-0.5 text-[11px] text-[#465A73]">{f.description}</div>
+                      )}
+                    </div>
+                    <div
+                      role="group"
+                      aria-label={`${f.name} holati`}
+                      className="flex shrink-0 overflow-hidden rounded-md border border-platform-border"
+                    >
+                      {FEATURE_MODE_LABELS.map(({ mode, label }) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          aria-pressed={f.mode === mode}
+                          disabled={featureBusy !== null}
+                          onClick={() => handleFeatureMode(f, mode)}
+                          className={`min-h-10 px-3 text-xs font-semibold transition disabled:opacity-60 ${
+                            f.mode === mode
+                              ? 'bg-[#102542] text-white'
+                              : 'bg-white text-[#465A73] hover:bg-[#EEF2F5]'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         )}
 
