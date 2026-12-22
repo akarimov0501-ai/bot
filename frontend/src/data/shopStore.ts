@@ -103,13 +103,14 @@ export function normalizeThemeConfig(raw?: Partial<ThemeConfig> | null): ThemeCo
 
   const rawTexts = raw.texts;
   if (rawTexts && typeof rawTexts === 'object') {
+    // Bo'sh matnlar bo'shligicha qoladi: `base` — demo do'kon, uning matni boshqa do'konga chiqmasin
     base.texts = {
-      hero_title: rawTexts.hero_title ?? base.texts.hero_title,
-      hero_subtitle: rawTexts.hero_subtitle ?? base.texts.hero_subtitle,
-      announcement: rawTexts.announcement ?? base.texts.announcement,
+      hero_title: rawTexts.hero_title ?? undefined,
+      hero_subtitle: rawTexts.hero_subtitle ?? undefined,
+      announcement: rawTexts.announcement ?? undefined,
       add_to_cart_label: rawTexts.add_to_cart_label ?? base.texts.add_to_cart_label,
       checkout_label: rawTexts.checkout_label ?? base.texts.checkout_label,
-      footer_note: rawTexts.footer_note ?? base.texts.footer_note,
+      footer_note: rawTexts.footer_note ?? undefined,
       about_text: rawTexts.about_text ?? undefined,
       contact_phone: rawTexts.contact_phone ?? undefined,
       telegram_url: rawTexts.telegram_url ?? undefined,
