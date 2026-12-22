@@ -23,6 +23,7 @@ Har bir funksiya faqat bitta bo'limda turadi: holati o'zgarsa, keyingi bo'limga 
 | F-003 | O'z domenini ulasa, do'kon alohida saytga aylanadi | sotuvchi | O'z brendi bilan sotish, Telegramsiz xaridorlar | | 2026-12-22 |
 | F-004 | Tahrirxona: Tilda kabi, lekin kengroq sayt muharriri | sotuvchi | Dasturchisiz o'z sahifasini erkin yig'ish | | 2026-12-22 |
 | F-005 | Nasiya daftari: kim, qancha, qachongacha qarz | sotuvchi | Qog'oz daftar o'rniga, qarzlar unutilmaydi va vaqtida qaytadi | | 2026-12-22 |
+| F-006 | Umumiy bozor: OLX kabi, hamma mahsulot va e'lonlar bir joyda | xaridor, sotuvchi | Xaridor mahsulotni topadi, do'konlarga bepul mijoz keladi | | 2026-12-22 |
 
 ### F-003 bo'yicha eslatmalar (kod ko'rib chiqildi)
 
@@ -94,6 +95,36 @@ har kuni 21:00 dagi hisobot. Nasiya hisobi hozir umuman yo'q: to'lov turi faqat 
 ko'radi, do'konlar o'rtasida "qarzdorlar ro'yxati" qilinmaydi (shaxsiy ma'lumot).
 
 **Hal qilinadigan savol:** tarif (taklif: 1-bosqich hammaga bepul, 2-bosqich PRO).
+
+### F-006 bo'yicha eslatmalar (kod ko'rib chiqildi)
+
+**Tayyor:** ochiq do'konlar katalogi, viloyat, tuman va soha bo'yicha filtr, admin do'konni
+katalogdan yashira oladi, ofertada taqiqlangan tovarlar bandi bor.
+
+**Yetishmaydi:** qidiruv faqat do'kon nomi va sohasi bo'yicha, mahsulotni topib bo'lmaydi.
+Do'koni yo'q odam hech narsa sota olmaydi.
+
+**1-bosqich: do'konlar mahsulotlari bitta bozorda**
+- [ ] Hamma ochiq do'konlar mahsulotlari bo'yicha qidiruv ("napoleon tort")
+- [ ] Mahsulot kategoriyalari, narx va hudud filtri, saralash, sahifalab yuklash
+- [ ] Mahsulotdan do'konga o'tish va odatdagidek buyurtma berish
+- [ ] Faqat katalogga chiqishga rozi (ochiq) do'konlar ko'rinadi
+
+**2-bosqich: oddiy odamlar e'loni**
+- [ ] Do'konsiz e'lon: rasm, narx, hudud, yangi yoki ishlatilgan, 30 kundan keyin yopiladi
+- [ ] Sotuvchi bilan Telegramda bog'lanish, telefon raqami faqat rozilik bilan ko'rinadi
+- [ ] Chop etishdan oldin moderatsiya, shikoyat tugmasi, bloklash, kunlik e'lon chegarasi
+- [ ] Sevimlilar va "sotildi" belgisi
+
+**3-bosqich: daromad va ishonch**
+- [ ] Pullik: e'lonni tepaga ko'tarish, VIP
+- [ ] Sotuvchi reytingi va tasdiqlangan sotuvchi belgisi
+- [ ] Yangi mos e'lon chiqsa Telegramga xabar
+
+**Xavflar:** firibgarlik va taqiqlangan tovarlar (2-bosqich moderatsiyasiz chiqarilmaydi); bo'sh bozor
+(1-bosqich do'konlar soni yetarli bo'lganda ma'noga ega). 2-bosqich uchun oferta yangilanadi.
+
+**Hal qilinadigan savol:** e'lon berish bepulmi va kuniga nechta.
 
 ## 🔨 Ishlanmoqda
 
