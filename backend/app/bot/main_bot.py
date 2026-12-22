@@ -28,6 +28,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
+from app.bot.debts import debts_router
 from app.bot.state import clear_bot_state, get_bot_state, patch_bot_state
 from app.bot.tutorial import build_tutorial_intro_payload, tutorial_router
 from app.bot.utils import (
@@ -41,6 +42,8 @@ from app.db.session import AsyncSessionLocal
 from app.models.core import CustomBot, PaymentInvoice, User, WalletTransaction
 from app.models.shop import Shop, ShopCategory, ShopOrder, ShopOrderItem, ShopProduct, ShopStaff, default_theme_config
 from app.services.custom_bot import disconnect_custom_bot_service, register_custom_bot_service
+from app.services.debts import FEATURE_KEY as DEBT_LEDGER_FEATURE
+from app.services.features import is_feature_enabled
 from app.services.media import process_and_store_image
 from app.services.payments import (
     build_checkout_url,
@@ -315,6 +318,10 @@ async def _seller_dashboard_payload(
             ),
         ],
     ]
+    if await is_feature_enabled(db, DEBT_LEDGER_FEATURE, user.telegram_id):
+        rows.append(
+            [InlineKeyboardButton(text="📒 Nasiya daftari", callback_data=f"debt:menu:{shop.id}")]
+        )
     if len(shops) > 1:
         rows.append([InlineKeyboardButton(text="🔄 Boshqa do'kon tanlash", callback_data="seller:switch")])
     rows.append(
@@ -2462,6 +2469,7 @@ async def handle_order_status_callback(callback: CallbackQuery) -> None:
 def create_dispatcher() -> Dispatcher:
     dp = Dispatcher()
     dp.include_router(tutorial_router)
+    dp.include_router(debts_router)
     dp.include_router(router)
     return dp
 

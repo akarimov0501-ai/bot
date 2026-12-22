@@ -1,0 +1,267 @@
+import re
+from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Optional
+from zoneinfo import ZoneInfo
+
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from app.db.base import utcnow
+from app.models.core import User
+from app.models.shop import ShopDebtEntry, ShopDebtor
+from app.schemas.debts import DebtEntryOut, DebtorDetailOut, DebtorOut, DebtSummaryOut, EntryKind
+
+FEATURE_KEY = "debt_ledger"
+TASHKENT_TZ = ZoneInfo("Asia/Tashkent")
+ZERO = Decimal("0.00")
+
+
+def today_tashkent() -> date:
+    return datetime.now(TASHKENT_TZ).date()
+
+
+def format_som(amount: Decimal) -> str:
+    text = f"{amount:,.2f}".replace(",", " ")
+    return f"{text.removesuffix('.00')} so'm"
+
+
+@dataclass
+class DebtState:
+    balance: Decimal
+    overdue_amount: Decimal
+    next_due_date: Optional[date]
+
+
+def calculate_debt_state(entries: Iterable[ShopDebtEntry], today: date) -> DebtState:
+    """Bekor qilinmagan yozuvlardan qoldiqni hisoblaydi.
+
+    To'lovlar muddati eng yaqin nasiyadan boshlab yopib boriladi, muddatsizlari oxirida.
+    """
+    active = [e for e in entries if e.cancelled_at is None]
+    paid = sum((Decimal(e.amount) for e in active if e.kind == "payment"), ZERO)
+    debts = sorted(
+        (e for e in active if e.kind == "debt"), key=lambda e: (e.due_date or date.max, e.id)
+    )
+
+    balance = -paid
+    overdue = ZERO
+    next_due: Optional[date] = None
+    for entry in debts:
+        amount = Decimal(entry.amount)
+        balance += amount
+        covered = min(paid, amount)
+        paid -= covered
+        unpaid = amount - covered
+        if unpaid <= 0 or entry.due_date is None:
+            continue
+        if next_due is None:
+            next_due = entry.due_date
+        if entry.due_date < today:
+            overdue += unpaid
+    return DebtState(balance=balance, overdue_amount=overdue, next_due_date=next_due)
+
+
+def normalize_phone(raw: Optional[str]) -> Optional[str]:
+    if raw is None or not raw.strip():
+        return None
+    digits = re.sub(r"\D", "", raw)
+    if len(digits) == 9:
+        digits = f"998{digits}"
+    if not 10 <= len(digits) <= 15:
+        raise HTTPException(status_code=400, detail="Telefon raqami noto'g'ri")
+    return f"+{digits}"
+
+
+def _clean_name(raw: str) -> str:
+    name = " ".join(raw.split())
+    if not name:
+        raise HTTPException(status_code=400, detail="Mijoz ismini yozing")
+    return name
+
+
+def _debtor_out(debtor: ShopDebtor, entries: list[ShopDebtEntry]) -> DebtorOut:
+    state = calculate_debt_state(entries, today_tashkent())
+    return DebtorOut(
+        id=debtor.id,
+        name=debtor.name,
+        phone=debtor.phone,
+        balance=state.balance,
+        overdue_amount=state.overdue_amount,
+        next_due_date=state.next_due_date,
+        last_entry_at=max((e.created_at for e in entries), default=None),
+    )
+
+
+async def get_summary(db: AsyncSession, shop_id: int) -> DebtSummaryOut:
+    debtors = (
+        (await db.execute(select(ShopDebtor).where(ShopDebtor.shop_id == shop_id))).scalars().all()
+    )
+    entries_by_debtor: dict[int, list[ShopDebtEntry]] = defaultdict(list)
+    rows = await db.execute(
+        select(ShopDebtEntry)
+        .join(ShopDebtor, ShopDebtor.id == ShopDebtEntry.debtor_id)
+        .where(ShopDebtor.shop_id == shop_id)
+    )
+    for entry in rows.scalars().all():
+        entries_by_debtor[entry.debtor_id].append(entry)
+
+    items = [_debtor_out(d, entries_by_debtor[d.id]) for d in debtors]
+    # Avval muddati o'tganlar, keyin eng katta qarzlar
+    items.sort(key=lambda d: (-d.overdue_amount, -d.balance, d.name.lower()))
+    return DebtSummaryOut(
+        total_balance=sum((d.balance for d in items), ZERO),
+        overdue_amount=sum((d.overdue_amount for d in items), ZERO),
+        active_debtors=sum(1 for d in items if d.balance > 0),
+        debtors=items,
+    )
+
+
+async def _get_debtor(
+    db: AsyncSession, shop_id: int, debtor_id: int, lock: bool = False
+) -> ShopDebtor:
+    stmt = select(ShopDebtor).where(ShopDebtor.id == debtor_id, ShopDebtor.shop_id == shop_id)
+    if lock:
+        stmt = stmt.with_for_update()
+    debtor = (await db.execute(stmt)).scalar_one_or_none()
+    if debtor is None:
+        raise HTTPException(status_code=404, detail="Mijoz topilmadi")
+    return debtor
+
+
+async def _get_entries(db: AsyncSession, debtor_id: int) -> list[ShopDebtEntry]:
+    res = await db.execute(select(ShopDebtEntry).where(ShopDebtEntry.debtor_id == debtor_id))
+    return list(res.scalars().all())
+
+
+async def get_debtor_detail(db: AsyncSession, shop_id: int, debtor_id: int) -> DebtorDetailOut:
+    debtor = await _get_debtor(db, shop_id, debtor_id)
+    author, canceller = aliased(User), aliased(User)
+    rows = (
+        await db.execute(
+            select(ShopDebtEntry, author.full_name, canceller.full_name)
+            .outerjoin(author, author.id == ShopDebtEntry.created_by_id)
+            .outerjoin(canceller, canceller.id == ShopDebtEntry.cancelled_by_id)
+            .where(ShopDebtEntry.debtor_id == debtor.id)
+            .order_by(ShopDebtEntry.id.desc())
+        )
+    ).all()
+    return DebtorDetailOut(
+        debtor=_debtor_out(debtor, [entry for entry, _, _ in rows]),
+        entries=[
+            DebtEntryOut(
+                id=entry.id,
+                kind=entry.kind,
+                amount=entry.amount,
+                note=entry.note,
+                due_date=entry.due_date,
+                created_at=entry.created_at,
+                created_by=created_by,
+                cancelled_at=entry.cancelled_at,
+                cancelled_by=cancelled_by,
+            )
+            for entry, created_by, cancelled_by in rows
+        ],
+    )
+
+
+async def _commit_debtor(db: AsyncSession) -> None:
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409, detail="Bu telefon raqamli mijoz daftarda bor"
+        ) from exc
+
+
+async def create_debtor(
+    db: AsyncSession, shop_id: int, name: str, phone: Optional[str]
+) -> ShopDebtor:
+    debtor = ShopDebtor(shop_id=shop_id, name=_clean_name(name), phone=normalize_phone(phone))
+    db.add(debtor)
+    await _commit_debtor(db)
+    return debtor
+
+
+async def update_debtor(
+    db: AsyncSession, shop_id: int, debtor_id: int, name: str, phone: Optional[str]
+) -> None:
+    debtor = await _get_debtor(db, shop_id, debtor_id)
+    debtor.name = _clean_name(name)
+    debtor.phone = normalize_phone(phone)
+    await _commit_debtor(db)
+
+
+async def add_entry(
+    db: AsyncSession,
+    *,
+    shop_id: int,
+    debtor_id: int,
+    user_id: int,
+    kind: EntryKind,
+    amount: Decimal,
+    note: Optional[str],
+    due_date: Optional[date],
+    request_id: str,
+) -> None:
+    # Mijoz qatori qulflanadi: bir vaqtdagi ikki to'lov qoldiqdan oshib ketmaydi
+    debtor = await _get_debtor(db, shop_id, debtor_id, lock=True)
+    entries = await _get_entries(db, debtor.id)
+    if any(e.request_id == request_id for e in entries):
+        return
+
+    if kind == "payment":
+        due_date = None
+        balance = calculate_debt_state(entries, today_tashkent()).balance
+        if amount > balance:
+            raise HTTPException(
+                status_code=400,
+                detail=f"To'lov qarzdan katta: qoldiq {format_som(balance)}",
+            )
+    elif due_date is not None and due_date < today_tashkent():
+        raise HTTPException(status_code=400, detail="Qaytarish muddati o'tgan sana bo'lmasligi kerak")
+
+    db.add(
+        ShopDebtEntry(
+            debtor_id=debtor.id,
+            kind=kind,
+            amount=amount,
+            note=(note or "").strip() or None,
+            due_date=due_date,
+            request_id=request_id,
+            created_by_id=user_id,
+        )
+    )
+    await db.commit()
+
+
+async def cancel_entry(db: AsyncSession, *, shop_id: int, entry_id: int, user_id: int) -> int:
+    """Yozuvni bekor qiladi va mijoz ID sini qaytaradi."""
+    debtor_id = (
+        await db.execute(select(ShopDebtEntry.debtor_id).where(ShopDebtEntry.id == entry_id))
+    ).scalar_one_or_none()
+    if debtor_id is None:
+        raise HTTPException(status_code=404, detail="Yozuv topilmadi")
+    await _get_debtor(db, shop_id, debtor_id, lock=True)
+    entries = await _get_entries(db, debtor_id)
+    entry = next(e for e in entries if e.id == entry_id)
+    if entry.cancelled_at is not None:
+        return debtor_id
+
+    entry.cancelled_at = utcnow()
+    entry.cancelled_by_id = user_id
+    if calculate_debt_state(entries, today_tashkent()).balance < 0:
+        await db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail="Bu nasiya bo'yicha to'lov qilingan. Avval to'lovni bekor qiling",
+        )
+    await db.commit()
+    return debtor_id

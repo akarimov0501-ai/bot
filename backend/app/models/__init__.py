@@ -9,6 +9,8 @@ from app.models.core import (
 from app.models.shop import (
     Shop,
     ShopCategory,
+    ShopDebtEntry,
+    ShopDebtor,
     ShopOrder,
     ShopOrderItem,
     ShopProduct,
@@ -30,4 +32,6 @@ __all__ = [
     "ShopOrderItem",
     "ShopPromocode",
     "ShopStaff",
+    "ShopDebtor",
+    "ShopDebtEntry",
 ]

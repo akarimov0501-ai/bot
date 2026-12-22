@@ -699,3 +699,83 @@ export function adminSetFeatureModeApi(key: string, mode: FeatureMode): Promise<
     body: JSON.stringify({ mode }),
   });
 }
+
+/* ---------------- Nasiya daftari ---------------- */
+
+export type DebtEntryKind = 'debt' | 'payment';
+
+export interface DebtorItem {
+  id: number;
+  name: string;
+  phone?: string | null;
+  balance: string | number;
+  overdue_amount: string | number;
+  next_due_date?: string | null;
+  last_entry_at?: string | null;
+}
+
+export interface DebtEntryItem {
+  id: number;
+  kind: DebtEntryKind;
+  amount: string | number;
+  note?: string | null;
+  due_date?: string | null;
+  created_at: string;
+  created_by?: string | null;
+  cancelled_at?: string | null;
+  cancelled_by?: string | null;
+}
+
+export interface DebtSummary {
+  total_balance: string | number;
+  overdue_amount: string | number;
+  active_debtors: number;
+  debtors: DebtorItem[];
+}
+
+export interface DebtorDetail {
+  debtor: DebtorItem;
+  entries: DebtEntryItem[];
+}
+
+const debtsPath = (slug: string) => `/shops/${encodeURIComponent(slug)}/debts`;
+
+export function fetchDebtsApi(slug: string): Promise<DebtSummary> {
+  return request<DebtSummary>(debtsPath(slug));
+}
+
+export function fetchDebtorApi(slug: string, debtorId: number): Promise<DebtorDetail> {
+  return request<DebtorDetail>(`${debtsPath(slug)}/debtors/${debtorId}`);
+}
+
+export function saveDebtorApi(
+  slug: string,
+  payload: { name: string; phone: string | null },
+  debtorId?: number,
+): Promise<DebtorDetail> {
+  return request<DebtorDetail>(
+    `${debtsPath(slug)}/debtors${debtorId === undefined ? '' : `/${debtorId}`}`,
+    { method: debtorId === undefined ? 'POST' : 'PUT', body: JSON.stringify(payload) },
+  );
+}
+
+export function addDebtEntryApi(
+  slug: string,
+  debtorId: number,
+  payload: {
+    kind: DebtEntryKind;
+    amount: number;
+    note: string | null;
+    due_date: string | null;
+    request_id: string;
+  },
+): Promise<DebtorDetail> {
+  return request<DebtorDetail>(`${debtsPath(slug)}/debtors/${debtorId}/entries`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function cancelDebtEntryApi(slug: string, entryId: number): Promise<DebtorDetail> {
+  return request<DebtorDetail>(`${debtsPath(slug)}/entries/${entryId}/cancel`, { method: 'POST' });
+}

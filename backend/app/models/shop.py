@@ -1,10 +1,11 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Optional
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -228,3 +229,44 @@ class ShopStaff(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     shop: Mapped["Shop"] = relationship(back_populates="staff")
+
+
+class ShopDebtor(Base):
+    """Nasiya oluvchi mijoz. Telegram foydalanuvchisi bo'lishi shart emas."""
+
+    __tablename__ = "shop_debtors"
+    __table_args__ = (UniqueConstraint("shop_id", "phone", name="uq_shop_debtors_shop_phone"),)
+
+    id: Mapped[int] = mapped_column(PKBigInt, primary_key=True, autoincrement=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    phone: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ShopDebtEntry(Base):
+    """Nasiya yoki to'lov yozuvi. O'chirilmaydi, faqat bekor qilinadi."""
+
+    __tablename__ = "shop_debt_entries"
+    __table_args__ = (
+        # Tarmoq uzilib qayta yuborilganda yoki tugma ikki marta bosilganda takror yozilmasligi uchun
+        UniqueConstraint("debtor_id", "request_id", name="uq_shop_debt_entries_request"),
+    )
+
+    id: Mapped[int] = mapped_column(PKBigInt, primary_key=True, autoincrement=True)
+    debtor_id: Mapped[int] = mapped_column(
+        ForeignKey("shop_debtors.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(16))  # debt | payment
+    amount: Mapped[Decimal] = mapped_column(Numeric(15, 2))
+    note: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    request_id: Mapped[str] = mapped_column(String(64))
+    created_by_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    cancelled_by_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    cancelled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

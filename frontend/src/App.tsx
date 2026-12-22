@@ -4,6 +4,7 @@ import { CartProvider } from './context/CartContext';
 import Admin from './pages/Admin';
 import Catalog from './pages/Catalog';
 import Constructor from './pages/Constructor';
+import Debts from './pages/Debts';
 import MyOrders from './pages/MyOrders';
 import Orders from './pages/Orders';
 import Storefront from './pages/Storefront';
@@ -61,6 +62,7 @@ export default function App() {
         <Route path="/constructor/:slug" element={<Constructor />} />
         <Route path="/orders" element={<Orders />} />
         <Route path="/orders/:slug" element={<Orders />} />
+        <Route path="/debts/:slug" element={<Debts />} />
         <Route path="/admin" element={<Admin />} />
         <Route path="*" element={<RootRedirect />} />
       </Routes>

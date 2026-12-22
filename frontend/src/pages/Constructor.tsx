@@ -36,6 +36,7 @@ import { SectionsTab } from '@/components/constructor/tabs/SectionsTab';
 import { ShopSettingsTab } from '@/components/constructor/tabs/ShopSettingsTab';
 import { ProductsTab } from '@/components/constructor/tabs/ProductsTab';
 import { PlanBotTab } from '@/components/constructor/tabs/PlanBotTab';
+import { useFeature } from '@/utils/features';
 import { SHOP_CATEGORY_TYPES, UZ_REGIONS, getDistrictsForRegion } from '@/data/constants';
 import { defaultTheme, demoShop, formatPrice } from '@/data/mock';
 import {
@@ -61,6 +62,7 @@ import {
 } from '@/components/constructor/controls';
 import {
   ArrowLeftIcon,
+  BookIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronUpIcon,
@@ -178,6 +180,7 @@ function ConstructorContent() {
   const [myShops, setMyShops] = useState<Shop[]>([]);
   const [onlineLoaded, setOnlineLoaded] = useState(false);
   const [isOwner, setIsOwner] = useState(true);
+  const debtLedgerEnabled = useFeature('debt_ledger');
   const [authWarning, setAuthWarning] = useState('');
 
   const [categories, setCategories] = useState<Category[]>(initialCatalog.categories);
@@ -1211,6 +1214,17 @@ function ConstructorContent() {
                 </span>
               )}
             </Link>
+            {debtLedgerEnabled && (
+              <Link
+                to={`/debts/${shop.slug}`}
+                className="hidden items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-white/20 hover:text-white sm:inline-flex"
+                aria-label="Nasiya daftari"
+                title="Nasiya daftari"
+              >
+                <BookIcon className="text-sm text-indigo-400" />
+                <span className="hidden lg:inline">Nasiya</span>
+              </Link>
+            )}
             <Link
               to={`/shop/${shop.slug}`}
               className="hidden items-center gap-1.5 rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-300 transition hover:border-white/20 hover:text-white sm:inline-flex"

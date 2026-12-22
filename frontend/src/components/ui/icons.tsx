@@ -194,6 +194,13 @@ export const PackageIcon = (p: P) => (
   </Svg>
 );
 
+export const BookIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5" />
+    <path d="M8.5 7h7M8.5 11h5" />
+  </Svg>
+);
+
 export const RotateCcwIcon = (p: P) => (
   <Svg {...p}>
     <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />

@@ -13,6 +13,7 @@ import { demoShop, formatPrice } from '@/data/mock';
 import { haptic } from '@/sdk/telegram';
 import {
   ArrowLeftIcon,
+  BookIcon,
   CardIcon,
   CashIcon,
   CheckIcon,
@@ -27,6 +28,7 @@ import {
   StoreIcon,
   XIcon,
 } from '@/components/ui/icons';
+import { useFeature } from '@/utils/features';
 import { resolveAppRole } from '@/utils/role';
 import type { Order, OrderStatus } from '@/types';
 
@@ -87,6 +89,7 @@ export default function Orders() {
     resolveAppRole(location.search, 'seller');
   }, [location.search]);
   const activeSlug = slug || getActiveShopSlug() || demoShop.slug;
+  const debtLedgerEnabled = useFeature('debt_ledger');
   const [orders, setOrders] = useState<Order[]>(() => loadOrders(activeSlug));
   const [viewMode, setViewMode] = useState<'orders' | 'analytics'>('orders');
   const [analyticsPeriod, setAnalyticsPeriod] = useState<'7d' | '30d'>('7d');
@@ -210,6 +213,16 @@ export default function Orders() {
             >
               <RotateCcwIcon className={`text-sm ${refreshing ? 'animate-spin' : ''}`} />
             </button>
+            {debtLedgerEnabled && (
+              <Link
+                to={`/debts/${activeSlug}`}
+                className="grid h-11 w-11 place-items-center rounded-md border border-platform-border bg-platform-surface text-platform-ink transition hover:border-platform-ink"
+                aria-label="Nasiya daftari"
+                title="Nasiya daftari"
+              >
+                <BookIcon className="text-sm" />
+              </Link>
+            )}
             <Link
               to={`/constructor/${activeSlug}`}
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md bg-platform-ink px-3.5 py-2 text-xs font-semibold text-platform-bg transition hover:bg-platform-brand"
