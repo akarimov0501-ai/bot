@@ -20,6 +20,24 @@ Har bir funksiya faqat bitta bo'limda turadi: holati o'zgarsa, keyingi bo'limga 
 
 | № | Funksiya | Kimga (sotuvchi / xaridor / admin) | Nega kerak | Muhimligi (1–3) | Sana |
 |---|---|---|---|---|---|
+| F-003 | O'z domenini ulasa, do'kon alohida saytga aylanadi | sotuvchi | O'z brendi bilan sotish, Telegramsiz xaridorlar | | 2026-12-22 |
+
+### F-003 bo'yicha eslatmalar (kod ko'rib chiqildi)
+
+**Tayyor:** vitrina brauzerda ochiladi, buyurtmani Telegramsiz ham (ism va telefon bilan) berish mumkin,
+buyurtma sotuvchining kanaliga tushadi.
+
+**Qilish kerak:**
+- [ ] Konstruktorda domen kiritish va u sotuvchiniki ekanini DNS orqali tekshirish
+- [ ] Har bir domenga avtomatik SSL (hozir server faqat bitta domen sertifikati bilan ishlaydi)
+- [ ] Domen ochilganda faqat shu do'kon ko'rinadi: umumiy katalog, konstruktor va admin sahifalarisiz
+- [ ] Sayt nomi, tavsifi va rasmi do'konniki bo'ladi (Google va havola ulashish uchun)
+- [ ] Chek rasmini Telegramsiz yuklash (hozir faqat Telegram orqali kirganlarga ishlaydi)
+- [ ] Brauzerda soxta "Aziz" ismi va +998 90 123-45-67 raqami chiqishini tuzatish
+- [ ] Telegramsiz xaridorga buyurtma holatini ko'rsatadigan havola
+- [ ] Spam buyurtmalardan himoya (IP bo'yicha cheklov)
+
+**Hal qilinadigan savol:** qaysi tarifda beriladi (taklif: faqat PRO).
 
 ## 🔨 Ishlanmoqda
 
