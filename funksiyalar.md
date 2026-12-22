@@ -38,6 +38,18 @@ _Hozircha bo'sh. Pastdagi shablondan nusxa oling._
 - [x] Panel brauzerda sinaldi
 - [ ] Haqiqiy botda (Telegramda) admin sifatida sinaldi
 
+### F-002: Kirish xavfsizligi (sub-bot orqali soxta kirishni yopish)
+- **Kimga:** hammaga
+- **Nima qiladi:** sub-bot orqali kirganda Telegram imzosi tekshiriladi; sub-botda faqat xaridor amallari
+  ishlaydi, sotuvchi, hamyon va admin bo'limlari faqat asosiy botda ochiladi
+- **Branch:** `claude/optimistic-galileo-6uzdec`
+
+**Sinov**
+- [x] Backend testlari o'tdi (soxta kirish, sub-bot xaridori, yangi foydalanuvchi)
+- [x] Frontend yig'ildi
+- [ ] Haqiqiy sub-botda xaridor sifatida buyurtma berildi
+- [ ] Asosiy botda sotuvchi va admin sifatida kirildi
+
 ## ✅ Tayyor, chiqarish navbatida
 
 | Navbat | № | Funksiya | Qachon chiqariladi (sana yoki shart) |

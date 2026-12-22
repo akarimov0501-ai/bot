@@ -14,7 +14,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.redis import check_rate_limit
-from app.core.security import get_current_user, get_optional_user
+from app.core.security import get_buyer_user, get_current_user, get_optional_user
 from app.core.uz_geo import normalize_district, normalize_region
 from app.db.base import utcnow
 from app.db.session import get_db
@@ -882,7 +882,7 @@ async def list_shop_orders(
 
 @router.get("/my-orders", response_model=list[OrderOut])
 async def list_my_orders(
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_buyer_user),
     db: AsyncSession = Depends(get_db),
 ):
     res = await db.execute(

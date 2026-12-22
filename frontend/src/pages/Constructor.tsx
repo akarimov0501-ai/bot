@@ -263,6 +263,8 @@ function ConstructorContent() {
           if (e.status === 401) {
             authErrMsg =
               "Avtorizatsiya topilmadi: o'zgarishlar serverga saqlanishi uchun konstruktorni Telegram bot ichidan oching.";
+          } else if (e.status === 403) {
+            authErrMsg = e.message;
           }
         }
       }

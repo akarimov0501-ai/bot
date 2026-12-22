@@ -7,14 +7,19 @@ from dataclasses import dataclass
 from typing import Any, Optional
 from urllib.parse import parse_qsl
 
+from aiogram.utils.web_app_signature import PRODUCTION_PUBLIC_KEY, check_webapp_signature
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.core import CustomBot, User
+
+# Telegram'ning ochiq kaliti: sub-bot initData'sini aynan Telegram imzolaganini tekshiradi
+TELEGRAM_PUBLIC_KEY = PRODUCTION_PUBLIC_KEY
 
 
 def _get_fernet() -> Fernet:
@@ -121,6 +126,18 @@ def verify_telegram_init_data(
     )
 
 
+def _has_telegram_signature(bot_id: int, init_data: str) -> bool:
+    """initData'dagi `signature` (Ed25519) maydonini tekshiradi.
+
+    `hash` bot tokeni bilan yasaladi, token esa sub-bot egasida bor. Shu sababli sub-botlar uchun
+    faqat `hash` yetarli emas: egasi istalgan odam nomidan initData yasay olardi.
+    """
+    try:
+        return check_webapp_signature(bot_id, init_data, TELEGRAM_PUBLIC_KEY)
+    except ValueError:  # signature base64 formatida emas
+        return False
+
+
 async def _verify_with_all_bots(
     db: AsyncSession,
     init_data: str,
@@ -143,7 +160,7 @@ async def _verify_with_all_bots(
         except ValueError:
             continue
         verified = verify_telegram_init_data(init_data, token)
-        if verified:
+        if verified and _has_telegram_signature(custom_bot.bot_id, init_data):
             verified.bot_id = custom_bot.bot_id
             return verified
 
@@ -184,7 +201,15 @@ async def _upsert_user(db: AsyncSession, verified: VerifiedInitData) -> User:
             username=verified.username,
         )
         db.add(user)
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError:
+            # Ilova ilk bor ochilganda bir nechta so'rov birga keladi: boshqasi ulgurib yozgan
+            await db.rollback()
+            result = await db.execute(
+                select(User).where(User.telegram_id == verified.telegram_id)
+            )
+            return result.scalar_one()
         await db.refresh(user)
     else:
         changed = False
@@ -201,6 +226,7 @@ async def _upsert_user(db: AsyncSession, verified: VerifiedInitData) -> User:
 
 
 async def get_optional_user(
+    request: Request,
     authorization: Optional[str] = Header(default=None),
     x_bot_id: Optional[int] = Header(default=None, alias="X-Bot-Id"),
     db: AsyncSession = Depends(get_db),
@@ -223,15 +249,34 @@ async def get_optional_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Telegram initData imzosi yaroqsiz yoki muddati tugagan",
         )
+    request.state.sub_bot_id = verified.bot_id
     return await _upsert_user(db, verified)
 
 
-async def get_current_user(
+async def get_buyer_user(
     user: Optional[User] = Depends(get_optional_user),
 ) -> User:
+    """Xaridor amallari uchun: asosiy botdan ham, sotuvchining sub-botidan ham kirish mumkin."""
     if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Avtorizatsiya talab qilinadi (Authorization: tma <initData>)",
+        )
+    return user
+
+
+async def get_current_user(
+    request: Request,
+    user: User = Depends(get_buyer_user),
+) -> User:
+    """Sotuvchi, hamyon va admin amallari uchun: faqat asosiy bot orqali kirish mumkin.
+
+    Sub-bot egasi o'z botida ochilgan sahifadan boshqa odamning haqiqiy initData'sini qo'lga
+    kiritishi mumkin, shuning uchun sub-bot sessiyasiga muhim amallar berilmaydi.
+    """
+    if getattr(request.state, "sub_bot_id", None) is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Bu bo'lim faqat asosiy bot orqali ochiladi: @{settings.BOT_USERNAME}",
         )
     return user

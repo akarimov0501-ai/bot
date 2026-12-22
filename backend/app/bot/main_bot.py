@@ -24,6 +24,7 @@ from aiogram.types import (
 )
 from fastapi import HTTPException
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
@@ -102,7 +103,13 @@ async def _get_or_create_tg_user(db: AsyncSession, tg_user: Any) -> User:
             username=tg_user.username,
         )
         db.add(user)
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError:
+            # Mini App so'rovi shu foydalanuvchini bir vaqtda yaratib ulgurgan
+            await db.rollback()
+            res = await db.execute(select(User).where(User.telegram_id == tg_user.id))
+            return res.scalar_one()
         await db.refresh(user)
     return user
 

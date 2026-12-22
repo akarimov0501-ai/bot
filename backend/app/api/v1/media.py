@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from starlette.concurrency import run_in_threadpool
 
 from app.core.redis import check_rate_limit
-from app.core.security import get_current_user
+from app.core.security import get_buyer_user
 from app.models.core import User
 from app.services.media import process_and_store_image
 
@@ -15,7 +15,7 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB kiruvchi rasm limiti
 async def upload_image(
     file: UploadFile = File(...),
     folder: str = Form(default="shops"),
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_buyer_user),
 ) -> dict:
     await check_rate_limit(f"upload:{user.id}", limit=20, window_seconds=60)
 

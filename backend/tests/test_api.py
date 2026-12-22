@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import hmac
 import io
@@ -10,6 +11,7 @@ from urllib.parse import urlencode
 import anyio
 import httpx
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from PIL import Image
 from sqlalchemy import select
 
@@ -35,12 +37,24 @@ from app.services.media import compress_to_webp
 from app.services.receipt import build_order_keyboard, format_order_receipt_html
 
 
-def _build_signed_init_data(bot_token: str, user_obj: dict, auth_date: int | None = None) -> str:
+def _build_signed_init_data(
+    bot_token: str,
+    user_obj: dict,
+    auth_date: int | None = None,
+    telegram_key: Ed25519PrivateKey | None = None,
+) -> str:
+    """`telegram_key` berilsa, Telegram kabi Ed25519 `signature` maydonini ham qo'shadi."""
     payload = {
         "auth_date": str(auth_date if auth_date is not None else int(time.time())),
         "query_id": "AAHdF6IQAAAAAN0XohDhrOrc",
         "user": json.dumps(user_obj, separators=(",", ":")),
     }
+    if telegram_key is not None:
+        signed_text = f"{bot_token.split(':')[0]}:WebAppData\n" + "\n".join(
+            f"{k}={v}" for k, v in sorted(payload.items())
+        )
+        signature = telegram_key.sign(signed_text.encode())
+        payload["signature"] = base64.urlsafe_b64encode(signature).decode().rstrip("=")
     data_check_string = "\n".join(f"{k}={v}" for k, v in sorted(payload.items()))
     secret_key = hmac.new(b"WebAppData", bot_token.encode(), hashlib.sha256).digest()
     sig = hmac.new(secret_key, data_check_string.encode(), hashlib.sha256).hexdigest()
@@ -91,7 +105,12 @@ def test_pillow_webp_compression_under_150kb():
         assert out_img.format == "WEBP"
 
 
-def test_full_ecosystem_api_flows():
+def test_full_ecosystem_api_flows(monkeypatch):
+    telegram_key = Ed25519PrivateKey.generate()
+    monkeypatch.setattr(
+        "app.core.security.TELEGRAM_PUBLIC_KEY", telegram_key.public_key().public_bytes_raw()
+    )
+
     async def scenario():
         await _reset_db()
         transport = httpx.ASGITransport(app=app)
@@ -322,7 +341,7 @@ def test_full_ecosystem_api_flows():
                 await db.commit()
 
             custom_init_data = _build_signed_init_data(
-                custom_token, {"id": 40004, "first_name": "SubBotBuyer"}
+                custom_token, {"id": 40004, "first_name": "SubBotBuyer"}, telegram_key=telegram_key
             )
             me_custom = await client.get(
                 "/api/v1/me",

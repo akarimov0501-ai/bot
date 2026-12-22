@@ -106,7 +106,7 @@ export default function Orders() {
         setOrders(list.map(mapApiOrderToUi));
         setErrorMsg('');
       } catch (e) {
-        if (e instanceof ApiError && !silent) {
+        if (e instanceof ApiError && (!silent || e.status === 403)) {
           setErrorMsg(e.message);
         }
       } finally {

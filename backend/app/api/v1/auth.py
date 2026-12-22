@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.security import get_current_user
+from app.core.security import get_buyer_user, get_current_user
 from app.core.uz_geo import normalize_district, normalize_region
 from app.db.session import get_db
 from app.models.core import CustomBot, User, WalletTransaction
@@ -26,14 +26,14 @@ router = APIRouter(tags=["Core & Auth"])
 
 
 @router.get("/me", response_model=UserOut)
-async def get_me(user: User = Depends(get_current_user)) -> User:
+async def get_me(user: User = Depends(get_buyer_user)) -> User:
     return user
 
 
 @router.post("/auth/contact", response_model=UserOut)
 async def save_contact(
     payload: ContactSaveIn,
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_buyer_user),
     db: AsyncSession = Depends(get_db),
 ) -> User:
     user.phone = payload.phone.strip()
