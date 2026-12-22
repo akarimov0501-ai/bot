@@ -110,6 +110,12 @@ export function normalizeThemeConfig(raw?: Partial<ThemeConfig> | null): ThemeCo
       contact_phone: rawTexts.contact_phone ?? undefined,
       telegram_url: rawTexts.telegram_url ?? undefined,
       instagram_url: rawTexts.instagram_url ?? undefined,
+      faqs: Array.isArray(rawTexts.faqs)
+        ? rawTexts.faqs
+            .filter((f) => f && typeof f.q === 'string' && typeof f.a === 'string')
+            .slice(0, 12)
+            .map((f) => ({ q: f.q, a: f.a }))
+        : undefined,
     };
   }
 
