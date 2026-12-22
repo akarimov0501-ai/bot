@@ -38,6 +38,7 @@ import { ProductsTab } from '@/components/constructor/tabs/ProductsTab';
 import { PlanBotTab } from '@/components/constructor/tabs/PlanBotTab';
 import { SHOP_CATEGORY_TYPES, UZ_REGIONS, getDistrictsForRegion } from '@/data/constants';
 import { defaultTheme, demoShop, formatPrice } from '@/data/mock';
+import { blockSectionId, createBlock, insertBlock } from '@/data/shopBlocks';
 import {
   clearShopConfig,
   getActiveShopSlug,
@@ -77,24 +78,16 @@ import {
 } from '@/components/ui/icons';
 import { resolveAppRole } from '@/utils/role';
 import type {
+  BlockType,
   Category,
   Product,
   PromoBanner,
-  SectionKey,
+  SectionId,
+  ShopBlock,
   Shop,
   ThemeConfig,
   ThemeMode,
 } from '@/types';
-
-const sectionLabels: Record<SectionKey, string> = {
-  hero: 'Sarlavha (Hero)',
-  announcement: "E'lon",
-  promos: 'Aksiyalar',
-  categories: 'Kategoriyalar',
-  products: 'Mahsulotlar',
-  info: "Ma'lumotnoma",
-  footer: 'Footer',
-};
 
 const REGION_OPTIONS = UZ_REGIONS;
 
@@ -444,7 +437,44 @@ function ConstructorContent() {
     });
   };
 
-  const toggleSection = (key: SectionKey) => {
+  const addBlock = (type: BlockType): string => {
+    const block = createBlock(type, theme.blocks ?? []);
+    setShop((s) => ({
+      ...s,
+      theme_config: {
+        ...s.theme_config,
+        blocks: [...(s.theme_config.blocks ?? []), block],
+        sections_order: insertBlock(s.theme_config.sections_order, block),
+      },
+    }));
+    return block.id;
+  };
+
+  const patchBlock = (id: string, update: (block: ShopBlock) => Partial<ShopBlock>) =>
+    setShop((s) => ({
+      ...s,
+      theme_config: {
+        ...s.theme_config,
+        blocks: s.theme_config.blocks?.map((b) => (b.id === id ? { ...b, ...update(b) } : b)),
+      },
+    }));
+
+  const removeBlock = (id: string) =>
+    setShop((s) => {
+      const section = blockSectionId(id);
+      const { blocks, sections_order, sections_hidden } = s.theme_config;
+      return {
+        ...s,
+        theme_config: {
+          ...s.theme_config,
+          blocks: blocks?.filter((b) => b.id !== id),
+          sections_order: sections_order.filter((k) => k !== section),
+          sections_hidden: sections_hidden?.filter((k) => k !== section),
+        },
+      };
+    });
+
+  const toggleSection = (key: SectionId) => {
     setShop((s) => {
       const hidden = s.theme_config.sections_hidden ?? [];
       const next = hidden.includes(key)
@@ -1434,8 +1464,13 @@ function ConstructorContent() {
             {tab === 'sections' && (
               <SectionsTab
                 theme={theme}
+                categories={categories}
+                products={products}
                 toggleSection={toggleSection}
                 moveSection={moveSection}
+                addBlock={addBlock}
+                patchBlock={patchBlock}
+                removeBlock={removeBlock}
               />
             )}
 

@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react';
 import type { Category, Product, Shop } from '@/types';
 import { useTheme } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
+import { findBlock } from '@/data/shopBlocks';
 import { AnnouncementSection, HeroSection } from './sections/HeroSection';
 import { PromoSection } from './sections/PromoSection';
 import { CategorySection } from './sections/CategorySection';
 import { ProductSection } from './sections/ProductSection';
 import { ProductDetailSheet } from './sections/ProductDetailSheet';
+import { BlockSection } from './sections/BlockSections';
 import { FooterSection, InfoSection } from './sections/FooterSection';
 
 interface StorefrontViewProps {
@@ -59,7 +61,12 @@ export function StorefrontView({
 
   const handlePromoClick = (categoryId?: number) => {
     if (categoryId == null) return;
-    setActiveCategory(categoryId);
+    goToProducts(categoryId);
+  };
+
+  const goToProducts = (categoryId?: number) => {
+    // O'chirilgan kategoriyaga havola qolgan bo'lsa — hamma mahsulot ko'rinadi
+    setActiveCategory(categories.some((c) => c.id === categoryId) ? categoryId! : null);
     document
       .getElementById('products-section')
       ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -147,8 +154,21 @@ export function StorefrontView({
                   note={texts.footer_note}
                 />
               );
-            default:
-              return null;
+            default: {
+              const block = findBlock(theme.blocks, section);
+              return block ? (
+                <BlockSection
+                  key={section}
+                  block={block}
+                  products={products}
+                  addLabel={texts.add_to_cart_label}
+                  interactive={interactive}
+                  responsiveDesktop={responsiveDesktop}
+                  onInspect={interactive ? setSelectedProduct : undefined}
+                  onGoToProducts={goToProducts}
+                />
+              ) : null;
+            }
           }
         })}
 

@@ -20,6 +20,10 @@ The frontend operates on two clearly separated visual layers:
 - Variants live in lookup maps: `heroByStyle`, `cardSkins`, `chipSkins`. Use `.shop-heading` for storefront headings so they follow the style's font.
 - New styles must also be added to `_VALID_STYLES` in `backend/app/api/v1/shops.py`, otherwise the backend silently falls back to `classic`.
 
+### Storefront blocks (`theme_config.blocks`)
+- Merchant-added blocks are placed in `sections_order` / `sections_hidden` as `block:<id>`. Types and limits live in `src/data/shopBlocks.ts` and must match `backend/app/services/shop_blocks.py`.
+- Incomplete or expired blocks are hidden from buyers; `getBlockIssue` supplies the reason shown in the Constructor.
+
 ### Shared UI Primitives (`src/components/ui/`)
 - `Button.tsx` — Primary, outline, ghost, soft variants with `min-h-[44px]` default touch ergonomics.
 - `BottomSheet.tsx` — Unified accessible dialog/sheet primitive (`role="dialog"`, `aria-modal="true"`, `aria-labelledby`, focus trap, Escape close, focus restoration, `100dvh`, `safe-area-inset-bottom`, responsive desktop centering).

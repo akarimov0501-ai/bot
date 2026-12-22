@@ -345,7 +345,7 @@ export function ProductQtyControl({
   );
 }
 
-function ProductCard({
+export function ProductCard({
   product,
   layout,
   addLabel,

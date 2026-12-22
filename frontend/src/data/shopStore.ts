@@ -1,3 +1,4 @@
+import { blockSectionId, insertBlock, normalizeBlocks } from './shopBlocks';
 import { isShopStyle } from './shopStyles';
 import { defaultTheme, demoCategories, demoProducts, demoShop } from './mock';
 import type {
@@ -7,6 +8,7 @@ import type {
   Order,
   OrderStatus,
   Product,
+  SectionId,
   SectionKey,
   Shop,
   ThemeConfig,
@@ -121,10 +123,17 @@ export function normalizeThemeConfig(raw?: Partial<ThemeConfig> | null): ThemeCo
     };
   }
 
-  const order: SectionKey[] = [];
+  const blocks = normalizeBlocks(raw.blocks);
+  base.blocks = blocks;
+  const validSections = new Set<SectionId>([
+    ...ALL_SECTIONS,
+    ...blocks.map((b) => blockSectionId(b.id)),
+  ]);
+
+  let order: SectionId[] = [];
   if (Array.isArray(raw.sections_order)) {
     for (const s of raw.sections_order) {
-      if (ALL_SECTIONS.includes(s) && !order.includes(s)) {
+      if (validSections.has(s) && !order.includes(s)) {
         order.push(s);
       }
     }
@@ -138,12 +147,15 @@ export function normalizeThemeConfig(raw?: Partial<ThemeConfig> | null): ThemeCo
       }
     }
   }
+  for (const b of blocks) {
+    if (!order.includes(blockSectionId(b.id))) order = insertBlock(order, b);
+  }
   base.sections_order = order;
 
-  const hidden: SectionKey[] = [];
+  const hidden: SectionId[] = [];
   if (Array.isArray(raw.sections_hidden)) {
     for (const s of raw.sections_hidden) {
-      if (ALL_SECTIONS.includes(s) && !hidden.includes(s)) {
+      if (validSections.has(s) && !hidden.includes(s)) {
         hidden.push(s);
       }
     }

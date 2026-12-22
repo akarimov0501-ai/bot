@@ -46,6 +46,7 @@ def default_theme_config() -> dict[str, Any]:
             "about_text": None,
             "faqs": [],
         },
+        "blocks": [],
         "sections_order": ["hero", "announcement", "promos", "categories", "products", "info", "footer"],
         "sections_hidden": [],
     }

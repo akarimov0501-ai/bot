@@ -13,6 +13,57 @@ export type SectionKey =
   | 'info'
   | 'footer';
 
+export type BlockSectionId = `block:${string}`;
+/** Doimiy bo'lim yoki sotuvchi qo'shgan blok (`block:<id>`). */
+export type SectionId = SectionKey | BlockSectionId;
+
+export type BlockType =
+  | 'featured'
+  | 'countdown'
+  | 'benefits'
+  | 'image_text'
+  | 'gallery'
+  | 'reviews';
+
+export type BenefitIcon =
+  | 'truck'
+  | 'shield'
+  | 'clock'
+  | 'card'
+  | 'spark'
+  | 'tag'
+  | 'package'
+  | 'phone';
+
+export interface ReviewItem {
+  name: string;
+  text: string;
+  rating: number;
+}
+
+export interface BenefitItem {
+  icon: BenefitIcon;
+  title: string;
+  text?: string;
+}
+
+/** Qaysi maydonlar ishlatilishi `type` ga bog'liq (data/shopBlocks.ts). */
+export interface ShopBlock {
+  id: string;
+  type: BlockType;
+  title?: string;
+  text?: string;
+  image_url?: string;
+  button_label?: string;
+  link_category_id?: number;
+  product_ids?: number[];
+  images?: string[];
+  reviews?: ReviewItem[];
+  benefits?: BenefitItem[];
+  /** Toshkent vaqti bilan: 2026-12-31T23:59:00+05:00 */
+  ends_at?: string;
+}
+
 export interface PromoBanner {
   id: number;
   image_url?: string;
@@ -55,9 +106,10 @@ export interface ThemeConfig {
     instagram_url?: string;
     faqs?: FaqItem[];
   };
-  sections_order: SectionKey[];
+  blocks?: ShopBlock[];
+  sections_order: SectionId[];
   /** Ko'rsatilmaydigan bloklar (reja 4.1.4 — blokni yoqib/o'chirish). */
-  sections_hidden?: SectionKey[];
+  sections_hidden?: SectionId[];
 }
 
 export interface Category {

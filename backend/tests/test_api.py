@@ -425,6 +425,9 @@ def test_shop_constructor_validation_and_category_cleanup():
                                 {"id": 1, "title": "Aksiya", "link_category_id": cat_id}
                             ]
                         },
+                        "blocks": [
+                            {"id": "it1", "type": "image_text", "text": "Matn", "link_category_id": cat_id}
+                        ],
                         "sections_order": ["hero", "invalid_section"],
                     }
                 },
@@ -438,9 +441,11 @@ def test_shop_constructor_validation_and_category_cleanup():
                 "promos",
                 "categories",
                 "products",
+                "block:it1",
                 "info",
                 "footer",
             ]
+            assert tc["blocks"][0]["link_category_id"] == cat_id
 
             # Kategoriya o'chirilganda mahsulot category_id=None va promo link_category_id tozalanishi kerak
             del_cat = await client.delete(
@@ -452,6 +457,7 @@ def test_shop_constructor_validation_and_category_cleanup():
             sf = (await client.get("/api/v1/shops/test-konstruktor")).json()
             assert sf["products"][0]["category_id"] is None
             assert "link_category_id" not in sf["shop"]["theme_config"]["branding"]["promo_banners"][0]
+            assert "link_category_id" not in sf["shop"]["theme_config"]["blocks"][0]
             assert "pro_ends_at" in sf
 
             # O'zbekcha tutuq belgisi bilan slug yaratish + footer kontaktlarini saqlash + o'chirish
@@ -2116,3 +2122,63 @@ def test_frontend_and_backend_styles_match():
     if not source.exists():
         pytest.skip("frontend manba kodi mavjud emas")
     assert set(re.findall(r"^    id: '(\w+)'", source.read_text("utf-8"), re.M)) == _VALID_STYLES
+
+
+def test_blocks_are_normalized():
+    from app.api.v1.shops import _normalize_theme_config
+
+    result = _normalize_theme_config(
+        {
+            "blocks": [
+                {"id": "a1", "type": "featured", "title": " Xit ", "product_ids": [3, 3, "x", True, 5]},
+                {"id": "a1", "type": "gallery", "images": ["/takror-id.webp"]},
+                {"id": "BAD ID", "type": "gallery"},
+                {"id": "zz", "type": "nomalum"},
+                {"id": "c1", "type": "countdown", "ends_at": "2026-12-31T23:59", "link_category_id": 7},
+                {"id": "c2", "type": "countdown", "ends_at": "ertaga"},
+                {
+                    "id": "r1",
+                    "type": "reviews",
+                    "reviews": [{"text": "Zo'r", "rating": 99}, {"name": "Matnsiz"}, "x"],
+                },
+                {"id": "b1", "type": "benefits", "benefits": [{"icon": "hack", "title": "Kafolat"}, {}]},
+                {"id": "g1", "type": "gallery", "images": [f"/{i}.webp" for i in range(20)]},
+            ],
+            "sections_order": ["hero", "block:c1", "block:yoq", "products"],
+            "sections_hidden": ["block:c1", "block:yoq"],
+        }
+    )
+    blocks = {b["id"]: b for b in result["blocks"]}
+    assert list(blocks) == ["a1", "c1", "c2", "r1", "b1", "g1"]
+    assert blocks["a1"] == {"id": "a1", "type": "featured", "title": "Xit", "product_ids": [3, 5]}
+    assert blocks["c1"]["ends_at"] == "2026-12-31T23:59:00+05:00"
+    assert "ends_at" not in blocks["c2"]
+    assert blocks["r1"]["reviews"] == [{"name": "", "text": "Zo'r", "rating": 5}]
+    assert blocks["b1"]["benefits"] == [{"icon": "spark", "title": "Kafolat"}]
+    assert len(blocks["g1"]["images"]) == 9
+
+    order = result["sections_order"]
+    assert order[:3] == ["hero", "block:c1", "products"]
+    assert "block:yoq" not in order and len(order) == len(set(order)) == 7 + 6
+    assert order.index("block:g1") < order.index("info")
+    assert result["sections_hidden"] == ["block:c1"]
+    # Qayta saqlash natijani o'zgartirmaydi
+    assert _normalize_theme_config(result) == result
+    # Eski do'kon konfiguratsiyasi bloklarsiz ishlaydi
+    assert _normalize_theme_config({})["blocks"] == []
+
+
+def test_frontend_and_backend_blocks_match():
+    import re
+    from pathlib import Path
+
+    from app.services import shop_blocks
+
+    source = Path(__file__).resolve().parents[2] / "frontend/src/data/shopBlocks.ts"
+    if not source.exists():
+        pytest.skip("frontend manba kodi mavjud emas")
+    text = source.read_text("utf-8")
+    assert set(re.findall(r"^    type: '(\w+)'", text, re.M)) == set(shop_blocks.BLOCK_TYPES)
+    assert set(re.findall(r"\{ value: '(\w+)'", text)) == set(shop_blocks.BENEFIT_ICONS)
+    limits = dict(re.findall(r"export const (MAX_\w+) = (\d+)", text))
+    assert limits and all(getattr(shop_blocks, k) == int(v) for k, v in limits.items())

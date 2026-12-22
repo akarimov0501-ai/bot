@@ -63,6 +63,7 @@ from app.services.receipt import (
     send_order_receipt_to_channel,
     sync_channel_order_message,
 )
+from app.services.shop_blocks import block_section_id, normalize_blocks
 from app.services.subscription import (
     create_initial_trial,
     enforce_shop_active_or_joined,
@@ -159,11 +160,15 @@ def _normalize_theme_config(raw: Optional[dict[str, Any]]) -> dict[str, Any]:
                     cleaned_faqs.append({"q": q[:240], "a": a[:1000]})
             base["texts"]["faqs"] = cleaned_faqs
 
+    base["blocks"] = normalize_blocks(raw.get("blocks"))
+    block_sections = [block_section_id(b) for b in base["blocks"]]
+    valid_sections = {*_VALID_SECTIONS, *block_sections}
+
     raw_order = raw.get("sections_order")
     if isinstance(raw_order, list):
         order: list[str] = []
         for s in raw_order:
-            if isinstance(s, str) and s in _VALID_SECTIONS and s not in order:
+            if isinstance(s, str) and s in valid_sections and s not in order:
                 order.append(s)
         for s in _VALID_SECTIONS:
             if s not in order:
@@ -173,11 +178,17 @@ def _normalize_theme_config(raw: Optional[dict[str, Any]]) -> dict[str, Any]:
                     order.append(s)
         base["sections_order"] = order
 
+    # Tartibda ko'rsatilmagan blok yo'qolib qolmasin — "info"dan oldin qo'yiladi
+    order = base["sections_order"]
+    for s in block_sections:
+        if s not in order:
+            order.insert(order.index("info"), s)
+
     raw_hidden = raw.get("sections_hidden")
     if isinstance(raw_hidden, list):
         hidden: list[str] = []
         for s in raw_hidden:
-            if isinstance(s, str) and s in _VALID_SECTIONS and s not in hidden:
+            if isinstance(s, str) and s in valid_sections and s not in hidden:
                 hidden.append(s)
         base["sections_hidden"] = hidden
 
@@ -551,6 +562,9 @@ async def delete_category(
             for b in promos
         ]
         theme_copy["branding"]["promo_banners"] = cleaned
+        for block in theme_copy["blocks"]:
+            if block.get("link_category_id") == category_id:
+                del block["link_category_id"]
         shop.theme_config = theme_copy
     await db.delete(cat)
     await db.commit()
