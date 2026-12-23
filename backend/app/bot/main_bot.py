@@ -24,15 +24,16 @@ from aiogram.types import (
 )
 from fastapi import HTTPException
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
+from app.bot.debt_customer import debt_customer_router
 from app.bot.debts import debts_router
 from app.bot.state import clear_bot_state, get_bot_state, patch_bot_state
 from app.bot.tutorial import build_tutorial_intro_payload, tutorial_router
 from app.bot.utils import (
     chunk_buttons as _chunk_buttons,
+    get_or_create_tg_user as _get_or_create_tg_user,
     mini_app_url as _mini_app_url,
     safe_edit as _safe_edit,
 )
@@ -42,6 +43,7 @@ from app.db.session import AsyncSessionLocal
 from app.models.core import CustomBot, PaymentInvoice, User, WalletTransaction
 from app.models.shop import Shop, ShopCategory, ShopOrder, ShopOrderItem, ShopProduct, ShopStaff, default_theme_config
 from app.services.custom_bot import disconnect_custom_bot_service, register_custom_bot_service
+from app.services.debt_customers import list_customer_debts
 from app.services.debts import FEATURE_KEY as DEBT_LEDGER_FEATURE
 from app.services.features import is_feature_enabled
 from app.services.media import process_and_store_image
@@ -92,31 +94,6 @@ def _slugify(value: str) -> str:
     return slug or f"shop-{uuid.uuid4().hex[:6]}"
 
 
-async def _get_or_create_tg_user(db: AsyncSession, tg_user: Any) -> User:
-    res = await db.execute(select(User).where(User.telegram_id == tg_user.id))
-    user = res.scalar_one_or_none()
-    if user is None:
-        full_name = (
-            f"{tg_user.first_name or ''} {tg_user.last_name or ''}".strip()
-            or f"User {tg_user.id}"
-        )
-        user = User(
-            telegram_id=tg_user.id,
-            full_name=full_name,
-            username=tg_user.username,
-        )
-        db.add(user)
-        try:
-            await db.commit()
-        except IntegrityError:
-            # Mini App so'rovi shu foydalanuvchini bir vaqtda yaratib ulgurgan
-            await db.rollback()
-            res = await db.execute(select(User).where(User.telegram_id == tg_user.id))
-            return res.scalar_one()
-        await db.refresh(user)
-    return user
-
-
 def _main_menu_payload(is_admin: bool = False) -> tuple[str, InlineKeyboardMarkup]:
     text = (
         "Assalomu alaykum! <b>Do'kon va Kafe Konstruktori</b>ga xush kelibsiz.\n\n"
@@ -151,11 +128,14 @@ def _main_menu_payload(is_admin: bool = False) -> tuple[str, InlineKeyboardMarku
     return text, kb
 
 
-def _buyer_menu_payload() -> tuple[str, InlineKeyboardMarkup]:
+def _buyer_menu_payload(has_debts: bool = False) -> tuple[str, InlineKeyboardMarkup]:
     text = (
         "🛒 <b>Xaridor bo'limi</b>\n\n"
         "Mini do'kon katalogini ochishingiz yoki saytga kirmasdan botning o'zidan "
         "<b>Viloyat → Shahar → Soha</b> orqali mavjud do'konlarni topishingiz mumkin."
+    )
+    debt_rows = (
+        [[InlineKeyboardButton(text="📒 Nasiyalarim", callback_data="mydebt:list")]] if has_debts else []
     )
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
@@ -171,6 +151,7 @@ def _buyer_menu_payload() -> tuple[str, InlineKeyboardMarkup]:
                     callback_data="buyer:regions",
                 )
             ],
+            *debt_rows,
             [
                 InlineKeyboardButton(text="📖 Tutorial", callback_data="tutorial:home"),
                 InlineKeyboardButton(text="⬅️ Bosh menyu", callback_data="start:menu"),
@@ -706,7 +687,10 @@ async def handle_start_menu(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data == "buyer:menu")
 async def handle_buyer_menu(callback: CallbackQuery) -> None:
-    text, kb = _buyer_menu_payload()
+    async with AsyncSessionLocal() as db:
+        user = await _get_or_create_tg_user(db, callback.from_user)
+        has_debts = bool(await list_customer_debts(db, user.id))
+    text, kb = _buyer_menu_payload(has_debts)
     await _safe_edit(callback, text, kb)
     await callback.answer()
 
@@ -2470,6 +2454,7 @@ def create_dispatcher() -> Dispatcher:
     dp = Dispatcher()
     dp.include_router(tutorial_router)
     dp.include_router(debts_router)
+    dp.include_router(debt_customer_router)
     dp.include_router(router)
     return dp
 

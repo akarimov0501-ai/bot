@@ -712,6 +712,9 @@ export interface DebtorItem {
   overdue_amount: string | number;
   next_due_date?: string | null;
   last_entry_at?: string | null;
+  credit_limit?: string | number | null;
+  /** Mijoz havola orqali ulanib, qarzini Telegramda ko'rayaptimi. */
+  linked: boolean;
 }
 
 export interface DebtEntryItem {
@@ -722,6 +725,7 @@ export interface DebtEntryItem {
   due_date?: string | null;
   created_at: string;
   created_by?: string | null;
+  customer_status?: 'confirmed' | 'disputed' | null;
   cancelled_at?: string | null;
   cancelled_by?: string | null;
 }
@@ -730,6 +734,7 @@ export interface DebtSummary {
   total_balance: string | number;
   overdue_amount: string | number;
   active_debtors: number;
+  pro: boolean;
   debtors: DebtorItem[];
 }
 
@@ -750,7 +755,7 @@ export function fetchDebtorApi(slug: string, debtorId: number): Promise<DebtorDe
 
 export function saveDebtorApi(
   slug: string,
-  payload: { name: string; phone: string | null },
+  payload: { name: string; phone: string | null; credit_limit?: number | null },
   debtorId?: number,
 ): Promise<DebtorDetail> {
   return request<DebtorDetail>(
@@ -778,6 +783,34 @@ export function addDebtEntryApi(
 
 export function cancelDebtEntryApi(slug: string, entryId: number): Promise<DebtorDetail> {
   return request<DebtorDetail>(`${debtsPath(slug)}/entries/${entryId}/cancel`, { method: 'POST' });
+}
+
+export function inviteDebtorApi(slug: string, debtorId: number): Promise<{ url: string }> {
+  return request<{ url: string }>(`${debtsPath(slug)}/debtors/${debtorId}/invite`, { method: 'POST' });
+}
+
+export function unlinkDebtorApi(slug: string, debtorId: number): Promise<DebtorDetail> {
+  return request<DebtorDetail>(`${debtsPath(slug)}/debtors/${debtorId}/customer`, { method: 'DELETE' });
+}
+
+/** Excel fayl brauzerga emas, so'ragan odamning Telegramiga boradi. */
+export function exportDebtsApi(slug: string): Promise<void> {
+  return request<void>(`${debtsPath(slug)}/export`, { method: 'POST' });
+}
+
+export function fetchLedgerOrderIdsApi(slug: string): Promise<number[]> {
+  return request<number[]>(`${debtsPath(slug)}/orders`);
+}
+
+export function moveOrderToLedgerApi(
+  slug: string,
+  orderId: number,
+  dueDate: string | null,
+): Promise<DebtorDetail> {
+  return request<DebtorDetail>(`${debtsPath(slug)}/orders/${orderId}`, {
+    method: 'POST',
+    body: JSON.stringify({ due_date: dueDate }),
+  });
 }
 
 /* ---------------- O'z domeni ---------------- */

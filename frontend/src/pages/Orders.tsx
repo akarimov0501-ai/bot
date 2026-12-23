@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import {
   ApiError,
+  fetchLedgerOrderIdsApi,
   fetchShopAnalyticsApi,
   fetchShopOrdersApi,
   mapApiOrderToUi,
   updateOrderStatusApi,
   type ShopAnalyticsOut,
 } from '@/api/client';
+import { OrderDebtButton } from '@/components/debts/OrderDebtButton';
 import { getActiveShopSlug, loadOrders, updateOrderStatus } from '@/data/shopStore';
 import { demoShop, formatPrice } from '@/data/mock';
 import { haptic } from '@/sdk/telegram';
@@ -91,6 +93,8 @@ export default function Orders() {
   const activeSlug = slug || getActiveShopSlug() || demoShop.slug;
   const debtLedgerEnabled = useFeature('debt_ledger');
   const [orders, setOrders] = useState<Order[]>(() => loadOrders(activeSlug));
+  // null: daftar yopiq yoki hali yuklanmagan (masalan, operatorga ruxsat yo'q)
+  const [ledgerOrders, setLedgerOrders] = useState<Set<number> | null>(null);
   const [viewMode, setViewMode] = useState<'orders' | 'analytics'>('orders');
   const [analyticsPeriod, setAnalyticsPeriod] = useState<'7d' | '30d'>('7d');
   const [analytics, setAnalytics] = useState<ShopAnalyticsOut | null>(null);
@@ -118,6 +122,22 @@ export default function Orders() {
     },
     [activeSlug],
   );
+
+  useEffect(() => {
+    setLedgerOrders(null);
+    if (!debtLedgerEnabled) return;
+    let active = true;
+    fetchLedgerOrderIdsApi(activeSlug)
+      .then((ids) => {
+        if (active) setLedgerOrders(new Set(ids));
+      })
+      .catch(() => {
+        /* Tugma ko'rinmaydi, buyurtmalar odatdagidek ishlaydi */
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeSlug, debtLedgerEnabled]);
 
   useEffect(() => {
     setOrders(loadOrders(activeSlug));
@@ -667,6 +687,14 @@ export default function Orders() {
                             >
                               <XIcon /> Bekor qilish
                             </button>
+                          )}
+                          {order.status === 'completed' && ledgerOrders && (
+                            <OrderDebtButton
+                              slug={activeSlug}
+                              orderId={order.id}
+                              inLedger={ledgerOrders.has(order.id)}
+                              onMoved={(id) => setLedgerOrders((prev) => new Set(prev).add(id))}
+                            />
                           )}
                           {order.status === 'completed' && (
                             <p className="self-center text-xs text-[#465A73]">

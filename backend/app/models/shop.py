@@ -247,6 +247,14 @@ class ShopDebtor(Base):
     shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(128))
     phone: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    credit_limit: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2), nullable=True)
+    # Mijoz bir martalik havola orqali o'zi ulanadi, telefon raqamiga qarab ulanmaydi
+    invite_token: Mapped[Optional[str]] = mapped_column(
+        String(32), nullable=True, unique=True, index=True
+    )
+    customer_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -266,7 +274,13 @@ class ShopDebtEntry(Base):
     kind: Mapped[str] = mapped_column(String(16))  # debt | payment
     amount: Mapped[Decimal] = mapped_column(Numeric(15, 2))
     note: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True, index=True)
+    order_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("shop_orders.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    customer_status: Mapped[Optional[str]] = mapped_column(
+        String(16), nullable=True
+    )  # confirmed | disputed
     request_id: Mapped[str] = mapped_column(String(64))
     created_by_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True

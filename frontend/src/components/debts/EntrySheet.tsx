@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  ApiError,
   addDebtEntryApi,
   fetchShopCustomersApi,
   saveDebtorApi,
@@ -11,16 +10,17 @@ import {
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { formatPrice } from '@/data/mock';
 import { haptic } from '@/sdk/telegram';
-import { FormError, SheetHeader, TextInput, addDays, primaryButtonClass, todayIso } from './shared';
-
-const DUE_PRESETS = [
-  { days: 0, label: 'Muddatsiz' },
-  { days: 7, label: '1 hafta' },
-  { days: 15, label: '15 kun' },
-  { days: 30, label: '30 kun' },
-];
-
-const MAX_AMOUNT = 1_000_000_000;
+import {
+  AmountInput,
+  DUE_PRESETS,
+  FormError,
+  SheetHeader,
+  TextInput,
+  addDays,
+  errorText,
+  primaryButtonClass,
+  todayIso,
+} from './shared';
 
 function newRequestId(): string {
   return crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -138,7 +138,7 @@ export function EntrySheet({
       haptic('success');
       onSaved(detail);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Server bilan bog'lanib bo'lmadi, qayta urinib ko'ring");
+      setError(errorText(err));
       setBusy(false);
     }
   };
@@ -202,13 +202,7 @@ export function EntrySheet({
         )}
 
         <div>
-          <TextInput
-            label="Summa (so'm)"
-            value={amount ? formatPrice(amount).replace(" so'm", '') : ''}
-            onChange={(v) => setAmount(Math.min(Number(v.replace(/\D/g, '')), MAX_AMOUNT))}
-            inputMode="numeric"
-            placeholder="50 000"
-          />
+          <AmountInput label="Summa (so'm)" value={amount} onChange={setAmount} placeholder="50 000" />
           {isPayment && balance > 0 && (
             <button
               type="button"

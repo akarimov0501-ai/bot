@@ -25,6 +25,7 @@ export interface WebApp {
   setBackgroundColor?: (color: string) => void;
   disableVerticalSwipes?: () => void;
   openLink?: (url: string) => void;
+  openTelegramLink?: (url: string) => void;
   showPopup?: (params: { title?: string; message: string }) => void;
   requestContact?: (
     callback?: (
@@ -131,6 +132,14 @@ export function haptic(type: 'impact' | 'success' | 'warning' = 'impact'): void 
   } catch {
     // ignore
   }
+}
+
+/** Havolani Telegramdagi suhbatga yuborish oynasini ochadi. */
+export function shareToTelegram(url: string, text: string): void {
+  const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`;
+  const wa = getWebApp();
+  if (isTelegram() && wa?.openTelegramLink) wa.openTelegramLink(shareUrl);
+  else window.open(shareUrl, '_blank', 'noopener');
 }
 
 /** Telefon raqamini Telegram native requestContact orqali oladi. Brauzerda bunday imkoniyat yo'q: `null`. */

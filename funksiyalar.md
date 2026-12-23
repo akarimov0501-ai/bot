@@ -53,19 +53,6 @@ bosilsa o'zgarish darhol xaridorlarga chiqadi (qoralama yo'q).
 
 **Hal qilinadigan savol:** qaysi bloklar bepul, qaysilari PRO.
 
-### F-005, 2-bosqich: nasiya eslatmalari
-
-- [ ] Mijoz o'z qarzini Telegramda ko'radi va tasdiqlaydi
-- [ ] Muddat yaqinlashganda mijozga, muddat o'tganda sotuvchiga eslatma
-- [ ] Yakunlangan buyurtmani bir bosishda nasiyaga o'tkazish
-- [ ] Har bir mijozga nasiya chegarasi
-- [ ] Kechki hisobotga nasiya qatori, Excelga yuklab olish
-
-**Chegaralar:** Telegram xabari faqat botni ochgan mijozga boradi. Mijoz qarzini faqat o'z do'koni
-ko'radi, do'konlar o'rtasida "qarzdorlar ro'yxati" qilinmaydi (shaxsiy ma'lumot).
-
-**Hal qilinadigan savol:** tarif (taklif: PRO).
-
 ### F-006 bo'yicha eslatmalar (kod ko'rib chiqildi)
 
 **Tayyor:** ochiq do'konlar katalogi, viloyat, tuman va soha bo'yicha filtr, admin do'konni
@@ -145,22 +132,35 @@ _Hozircha bo'sh. Pastdagi shablondan nusxa oling._
 - [ ] Haqiqiy sub-botda xaridor sifatida buyurtma berildi
 - [ ] Asosiy botda sotuvchi va admin sifatida kirildi
 
-### F-005: Nasiya daftari, 1-bosqich
-- **Kimga:** sotuvchi (do'kon egasi va menejer; operator ko'rmaydi)
-- **Nima qiladi:** mijoz qo'shish, nasiya va qisman to'lov yozish, qoldiq va muddati o'tgan qarzlar,
-  tarix, yozuvni bekor qilish, botda bitta xabar bilan yozish ("Akmal aka 50 ming non")
-- **Tarif:** bepul
-- **Kaliti:** `debt_ledger` (Super-Admin paneli → Funksiyalar)
-- **Branch:** `claude/optimistic-galileo-6uzdec`
+### F-005: Nasiya daftari
+- **Kimga:** sotuvchi (do'kon egasi va menejer; operator ko'rmaydi), ulangan mijoz o'z qarzini ko'radi
+- **1-bosqich (bepul):** mijoz qo'shish, nasiya va qisman to'lov yozish, qoldiq va muddati o'tgan
+  qarzlar, tarix, yozuvni bekor qilish, botda bitta xabar bilan yozish ("Akmal aka 50 ming non")
+- **2-bosqich (PRO va sinov davri):**
+  - bir martalik havola orqali mijoz ulanadi, botda qarzini ko'radi ("Nasiyalarim"), har bir nasiyani
+    tasdiqlaydi yoki "noto'g'ri" deydi; e'tiroz va yangi ulanish haqida sotuvchiga xabar boradi
+  - har kuni 10:00 da eslatma: mijozga muddatdan bir kun oldin, sotuvchiga muddat o'tgach (bir martadan)
+  - yakunlangan buyurtmani nasiyaga o'tkazish, har bir mijozga nasiya chegarasi
+  - kechki hisobotda nasiya qatori, Excel fayl (bot suhbatiga keladi)
+- **Maxfiylik:** havola faqat bir kishini ulaydi, summa tasdiqlashdan keyin ko'rinadi, sotuvchi mijozni
+  uzib qo'ya oladi. Mijoz qarzini faqat o'z do'koni ko'radi, do'konlar o'rtasida ro'yxat yo'q
+- **Kaliti:** `debt_ledger` (Super-Admin paneli → Funksiyalar). Mijozga ruxsat do'kon egasiga qarab
+  beriladi: "Faqat admin" holatida admin do'konining havolasini olgan mijoz ham ko'radi
+- **Branch:** 1-bosqich `main` da, 2-bosqich `claude/wonderful-feynman-eqwz52` (F-003 ustiga qurilgan,
+  `main`ga F-003 dan keyin qo'shiladi)
 
 **Sinov**
-- [x] Backend testlari o'tdi (hisob-kitob, ruxsatlar, takroriy yuborish, bot)
-- [x] PostgreSQL'da migratsiya va bir vaqtdagi to'lovlar tekshirildi
-- [x] Frontend yig'ildi, sahifa brauzerda telefon o'lchamida sinaldi
+- [x] Backend testlari o'tdi (hisob-kitob, ruxsatlar, takroriy yuborish, bot, havola, eslatma, Excel)
+- [x] PostgreSQL'da migratsiya va bir vaqtdagi amallar tekshirildi (to'lov, chegara, buyurtma, havola)
+- [x] Frontend yig'ildi, sahifalar brauzerda telefon o'lchamida sinaldi
 - [ ] Haqiqiy botda admin sinadi (o'z do'konida)
+- [ ] Haqiqiy botda ikkinchi akkaunt mijoz bo'lib ulandi, tasdiqladi va eslatma oldi
+- [ ] Haqiqiy botda Excel fayl keldi
 - [ ] "O'chiq" holatida hech kimga ko'rinmasligi haqiqiy botda tekshirildi
 - [ ] **Hammaga yoqishdan oldin:** maxfiylik siyosatiga sotuvchi kiritgan mijoz ismi, telefoni va
-      qarzi haqida band qo'shiladi
+      qarzi hamda mijozga boradigan eslatmalar haqida band qo'shiladi
+
+**Hal qilinadigan savol:** 2-bosqich tarifi (hozir PRO va sinov davri).
 
 ### F-003: O'z domeni
 - **Kimga:** sotuvchi (faqat do'kon egasi)

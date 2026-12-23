@@ -7,6 +7,7 @@ import uuid
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any, Optional
+from urllib.parse import urlencode
 
 from aiogram import F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
@@ -16,11 +17,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.shops import _get_shop_with_access
 from app.bot.state import clear_bot_state, get_bot_state, patch_bot_state
-from app.bot.utils import mini_app_url, safe_edit
+from app.bot.utils import main_bot_only, mini_app_url, safe_edit
 from app.db.session import AsyncSessionLocal
-from app.models.core import CustomBot, User
+from app.models.core import User
 from app.models.shop import Shop, ShopDebtor
-from app.schemas.debts import DebtorOut
+from app.schemas.debts import DebtorIn, DebtorOut
+from app.services.debt_customers import create_invite, notify_entry
+from app.services.debt_export import send_ledger_export
 from app.services.debts import (
     FEATURE_KEY,
     TASHKENT_TZ,
@@ -29,12 +32,14 @@ from app.services.debts import (
     format_som,
     get_debtor_detail,
     get_summary,
+    has_ledger_pro,
     today_tashkent,
 )
 from app.services.features import is_feature_enabled
 
 logger = logging.getLogger(__name__)
 
+INVITE_TEXT = "Nasiya hisobimizni shu yerda ko'rib turing"
 MAX_AMOUNT = Decimal("1000000000")
 MENU_DEBTORS = 8
 MAX_NAME_MATCHES = 5
@@ -52,12 +57,8 @@ _QUICK_RE = re.compile(rf"^(?P<name>\D+?)[\s,:;-]+{_AMOUNT}[\s,.:;-]*(?P<note>.*
 debts_router = Router()
 
 
-async def _main_bot_only(_: Any, custom_bot: Optional[CustomBot] = None) -> bool:
-    return custom_bot is None
-
-
-debts_router.message.filter(_main_bot_only)
-debts_router.callback_query.filter(_main_bot_only)
+debts_router.message.filter(main_bot_only)
+debts_router.callback_query.filter(main_bot_only)
 
 
 async def _in_debt_flow(message: Message) -> bool | dict[str, Any]:
@@ -187,6 +188,8 @@ async def _show_menu(callback: CallbackQuery, db: AsyncSession, shop_id: int) ->
             )
         ]
     )
+    if summary.pro and summary.debtors:
+        rows.append([_button("📊 Excel fayl olish", f"debt:xls:{shop.id}")])
     rows.append([_button("⬅️ Sotuvchi menyusi", f"seller:shop:{shop.id}")])
     await safe_edit(callback, text, _keyboard(*rows))
 
@@ -221,11 +224,35 @@ async def _show_debtor(
     actions = [_button("➕ Nasiya", f"debt:add:{shop_id}:{debtor_id}:0")]
     if detail.debtor.balance > 0:
         actions.append(_button("💵 To'lov", f"debt:add:{shop_id}:{debtor_id}:1"))
+    rows = [actions]
+    if not detail.debtor.linked and await has_ledger_pro(db, shop_id):
+        rows.append([_button("🔗 Mijozga havola yuborish", f"debt:link:{shop_id}:{debtor_id}")])
+    rows.append([_button("⬅️ Daftar", f"debt:menu:{shop_id}")])
+    await safe_edit(callback, "\n".join(lines).strip(), _keyboard(*rows))
+
+
+async def _send_invite(
+    callback: CallbackQuery, db: AsyncSession, shop_id: int, debtor_id: int
+) -> None:
+    await _open_ledger(db, callback.from_user.id, shop_id)
+    url = await create_invite(db, shop_id, debtor_id)
+    debtor = (await get_debtor_detail(db, shop_id, debtor_id)).debtor
+    share_url = f"https://t.me/share/url?{urlencode({'url': url, 'text': INVITE_TEXT})}"
     await safe_edit(
         callback,
-        "\n".join(lines).strip(),
-        _keyboard(actions, [_button("⬅️ Daftar", f"debt:menu:{shop_id}")]),
+        f"🔗 <b>{html.escape(debtor.name)}</b> uchun havola:\n{url}\n\n"
+        "Uni faqat shu mijozning o'ziga yuboring. Havola bir martalik: birinchi ochib "
+        "tasdiqlagan odam ulanadi va qarzini ko'radi.",
+        _keyboard(
+            [InlineKeyboardButton(text="📤 Telegramda yuborish", url=share_url)],
+            [_button("⬅️ Orqaga", f"debt:who:{shop_id}:{debtor_id}")],
+        ),
     )
+
+
+async def _send_export(callback: CallbackQuery, db: AsyncSession, shop_id: int) -> None:
+    user, shop = await _open_ledger(db, callback.from_user.id, shop_id)
+    await send_ledger_export(db, shop, user)
 
 
 async def _start_amount(
@@ -359,12 +386,12 @@ async def _save(callback: CallbackQuery, db: AsyncSession, due_days: int) -> Non
     # Tugma ikki marta bosilsa, ikkinchisi yozadigan narsa topmasligi uchun avval tozalaymiz
     await clear_bot_state(callback.from_user.id, ["fsm", "draft"])
     shop_id = int(draft["shop_id"])
-    user, _ = await _open_ledger(db, callback.from_user.id, shop_id)
+    user, shop = await _open_ledger(db, callback.from_user.id, shop_id)
 
     debtor_id = draft.get("debtor_id")
     if not debtor_id:
-        debtor_id = (await create_debtor(db, shop_id, draft["name"], None)).id
-    await add_entry(
+        debtor_id = (await create_debtor(db, shop_id, DebtorIn(name=draft["name"]))).id
+    entry = await add_entry(
         db,
         shop_id=shop_id,
         debtor_id=int(debtor_id),
@@ -375,6 +402,8 @@ async def _save(callback: CallbackQuery, db: AsyncSession, due_days: int) -> Non
         due_date=today_tashkent() + timedelta(days=due_days) if due_days else None,
         request_id=draft["request_id"],
     )
+    if entry is not None:
+        await notify_entry(db, shop, entry)
     debtor = (await get_debtor_detail(db, shop_id, int(debtor_id))).debtor
     await safe_edit(
         callback,
@@ -396,4 +425,6 @@ _CALLBACKS = {
     "add": _start_amount,
     "pick": _pick_debtor,
     "ok": _save,
+    "link": _send_invite,
+    "xls": _send_export,
 }

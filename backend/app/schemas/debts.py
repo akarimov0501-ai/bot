@@ -5,11 +5,16 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 EntryKind = Literal["debt", "payment"]
+CustomerStatus = Literal["confirmed", "disputed"]
 
 
 class DebtorIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     phone: Optional[str] = Field(default=None, max_length=32)
+    # So'rovda umuman bo'lmasa, tahrirlashda eski chegara saqlanadi; null bo'lsa, olib tashlanadi
+    credit_limit: Optional[Decimal] = Field(
+        default=None, gt=0, le=Decimal("1000000000"), decimal_places=0
+    )
 
 
 class DebtEntryIn(BaseModel):
@@ -21,6 +26,14 @@ class DebtEntryIn(BaseModel):
     request_id: str = Field(min_length=8, max_length=64)
 
 
+class OrderDebtIn(BaseModel):
+    due_date: Optional[date] = None
+
+
+class DebtInviteOut(BaseModel):
+    url: str
+
+
 class DebtorOut(BaseModel):
     id: int
     name: str
@@ -29,6 +42,8 @@ class DebtorOut(BaseModel):
     overdue_amount: Decimal
     next_due_date: Optional[date] = None
     last_entry_at: Optional[datetime] = None
+    credit_limit: Optional[Decimal] = None
+    linked: bool = False
 
 
 class DebtEntryOut(BaseModel):
@@ -39,6 +54,7 @@ class DebtEntryOut(BaseModel):
     due_date: Optional[date] = None
     created_at: datetime
     created_by: Optional[str] = None
+    customer_status: Optional[CustomerStatus] = None
     cancelled_at: Optional[datetime] = None
     cancelled_by: Optional[str] = None
 
@@ -47,6 +63,7 @@ class DebtSummaryOut(BaseModel):
     total_balance: Decimal
     overdue_amount: Decimal
     active_debtors: int
+    pro: bool  # havola, eslatma, chegara, buyurtmadan o'tkazish va Excel ochiqmi
     debtors: list[DebtorOut]
 
 
