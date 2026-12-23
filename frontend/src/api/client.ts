@@ -297,8 +297,8 @@ export function createOrderApi(
     payment_receipt_url?: string;
     promocode?: string;
   },
-): Promise<ApiOrderOut> {
-  return request<ApiOrderOut>(`/shops/${encodeURIComponent(slug)}/orders`, {
+): Promise<ApiOrderOut & { public_token?: string | null }> {
+  return request(`/shops/${encodeURIComponent(slug)}/orders`, {
     method: 'POST',
     body: JSON.stringify(payload),
   });
@@ -908,4 +908,44 @@ export function addOrderToLedgerApi(
 /** Excel faylni foydalanuvchining bot bilan chatiga yuboradi. */
 export function exportDebtsApi(slug: string): Promise<void> {
   return request<void>(`${debtsPath(slug)}/export`, { method: 'POST' });
+}
+
+/* ---------------- O'z domeni ---------------- */
+
+export interface ShopDomainInfo {
+  domain: string;
+  is_verified: boolean;
+  records: { type: 'A' | 'TXT'; name: string; value: string }[];
+  problems: string[];
+}
+
+const domainPath = (slug: string) => `/shops/${encodeURIComponent(slug)}/domain`;
+
+export function fetchShopDomainApi(slug: string): Promise<ShopDomainInfo | null> {
+  return request<ShopDomainInfo | null>(domainPath(slug));
+}
+
+export function saveShopDomainApi(slug: string, domain: string): Promise<ShopDomainInfo> {
+  return request<ShopDomainInfo>(domainPath(slug), {
+    method: 'PUT',
+    body: JSON.stringify({ domain }),
+  });
+}
+
+export function verifyShopDomainApi(slug: string): Promise<ShopDomainInfo> {
+  return request<ShopDomainInfo>(`${domainPath(slug)}/verify`, { method: 'POST' });
+}
+
+export function deleteShopDomainApi(slug: string): Promise<void> {
+  return request<void>(domainPath(slug), { method: 'DELETE' });
+}
+
+export type TrackedOrder = Pick<
+  ApiOrderOut,
+  'order_number' | 'status' | 'created_at' | 'pickup_type' | 'payment_method' | 'total_amount' | 'items'
+> & { delivery_fee: string | number; discount_amount: string | number };
+
+/** Telegramsiz xaridorning buyurtmasi, maxfiy havola orqali. */
+export function trackOrderApi(token: string): Promise<TrackedOrder> {
+  return request<TrackedOrder>(`/orders/track/${encodeURIComponent(token)}`);
 }

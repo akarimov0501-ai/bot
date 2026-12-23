@@ -8,8 +8,10 @@ import Debts from './pages/Debts';
 import Market from './pages/Market';
 import MyOrders from './pages/MyOrders';
 import Orders from './pages/Orders';
+import ShopSite from './pages/ShopSite';
 import Storefront from './pages/Storefront';
 import { getStartParam } from './sdk/telegram';
+import { IS_SHOP_SITE } from './utils/site';
 
 // Faqat sotuvchiga kerak: xaridor vitrinasi bilan birga yuklanmaydi
 const PageEditor = lazy(() => import('./pages/PageEditor'));
@@ -54,6 +56,13 @@ function RootRedirect() {
 }
 
 export default function App() {
+  if (IS_SHOP_SITE) {
+    return (
+      <CartProvider>
+        <ShopSite />
+      </CartProvider>
+    );
+  }
   return (
     <CartProvider>
       <StartParamHandler />

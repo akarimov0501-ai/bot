@@ -13,7 +13,7 @@ COMPOSE="docker compose --env-file backend/.env -f docker-compose.prod.yml"
 # Docker Compose orqali build va ishga tushirish (g4dn.xlarge limitlari bilan)
 $COMPOSE build --pull
 $COMPOSE up -d postgres redis
-$COMPOSE up -d backend worker frontend nginx
+$COMPOSE up -d backend worker frontend nginx domains
 
 echo "⏳ Readiness tekshirilmoqda..."
 for i in $(seq 1 20); do

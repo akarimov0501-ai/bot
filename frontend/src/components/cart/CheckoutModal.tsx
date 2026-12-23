@@ -1,4 +1,5 @@
 import { useEffect, useState, type ChangeEvent, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ApiError,
   createOrderApi,
@@ -13,7 +14,8 @@ import { useTheme } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
 import { formatPrice } from '@/data/mock';
 import { saveOrder } from '@/data/shopStore';
-import { getCurrentUser, haptic, requestContact } from '@/sdk/telegram';
+import { orderTrackPath, saveLastOrder } from '@/utils/site';
+import { getTelegramUser, haptic, isTelegram, requestContact } from '@/sdk/telegram';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Button } from '@/components/ui/Button';
 import {
@@ -94,6 +96,7 @@ export function CheckoutModal({ open, onClose, onPriceChanged, shop }: CheckoutM
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
+  const [trackToken, setTrackToken] = useState('');
   const [step, setStep] = useState<'form' | 'success'>('form');
   const [savedAddresses, setSavedAddresses] = useState<string[]>(() => {
     try {
@@ -106,8 +109,8 @@ export function CheckoutModal({ open, onClose, onPriceChanged, shop }: CheckoutM
 
   useEffect(() => {
     if (open) {
-      const user = getCurrentUser();
-      setName((prev) => prev || [user.first_name, user.last_name].filter(Boolean).join(' '));
+      const user = getTelegramUser();
+      setName((prev) => prev || [user?.first_name, user?.last_name].filter(Boolean).join(' '));
       setStep('form');
       setPlacedOrder(null);
       setError('');
@@ -295,6 +298,10 @@ export function CheckoutModal({ open, onClose, onPriceChanged, shop }: CheckoutM
       });
       const mapped = mapApiOrderToUi(apiOrder);
       saveOrder(mapped, shop.slug);
+      setTrackToken(apiOrder.public_token ?? '');
+      if (apiOrder.public_token) {
+        saveLastOrder({ number: apiOrder.order_number, token: apiOrder.public_token });
+      }
       setPlacedOrder(mapped);
       setStep('success');
       clear();
@@ -410,6 +417,14 @@ export function CheckoutModal({ open, onClose, onPriceChanged, shop }: CheckoutM
                 <Row label="Telefon" value={placedOrder.customer_phone} />
               </div>
             </div>
+            {trackToken && (
+              <Link
+                to={orderTrackPath(trackToken)}
+                className="mb-2.5 flex min-h-[48px] items-center justify-center rounded-[var(--shop-radius)] border border-[var(--shop-primary)] bg-[var(--shop-primary-soft)] px-4 text-sm font-bold text-[var(--shop-primary)]"
+              >
+                Buyurtma holatini kuzatish
+              </Link>
+            )}
             <Button block size="lg" onClick={onClose}>
               Yopish
             </Button>
@@ -635,15 +650,17 @@ export function CheckoutModal({ open, onClose, onPriceChanged, shop }: CheckoutM
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                   />
-                  <button
-                    type="button"
-                    onClick={handleShareContact}
-                    disabled={contactLoading}
-                    className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[var(--shop-radius)] border border-[var(--shop-primary)] bg-[var(--shop-primary-soft)] px-3.5 text-xs font-bold text-[var(--shop-primary)] disabled:opacity-50"
-                  >
-                    <PhoneIcon />
-                    {contactLoading ? '...' : 'Ulashish'}
-                  </button>
+                  {isTelegram() && (
+                    <button
+                      type="button"
+                      onClick={handleShareContact}
+                      disabled={contactLoading}
+                      className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[var(--shop-radius)] border border-[var(--shop-primary)] bg-[var(--shop-primary-soft)] px-3.5 text-xs font-bold text-[var(--shop-primary)] disabled:opacity-50"
+                    >
+                      <PhoneIcon />
+                      {contactLoading ? '...' : 'Ulashish'}
+                    </button>
+                  )}
                 </div>
               </Section>
 

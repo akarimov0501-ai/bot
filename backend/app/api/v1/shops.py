@@ -1,17 +1,19 @@
 import asyncio
 import html
 import re
+import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Literal, Optional
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.client_ip import limit_by_ip
 from app.core.config import settings
 from app.core.redis import check_rate_limit
 from app.core.security import get_buyer_user, get_current_user, get_optional_user
@@ -36,9 +38,11 @@ from app.schemas.shop import (
     BroadcastOut,
     CategoryIn,
     CategoryOut,
+    OrderCreatedOut,
     OrderCreateIn,
     OrderOut,
     OrderStatusUpdateIn,
+    OrderTrackOut,
     ProductCreateIn,
     ProductOut,
     ProductUpdateIn,
@@ -67,6 +71,8 @@ from app.services.deals import (
     resolve_deal,
 )
 from app.services.debts import format_som
+from app.services.domains import is_open_site
+from app.services.media import is_stored_receipt
 from app.services.receipt import (
     _get_sender_bot,
     notify_customer_order_status,
@@ -84,6 +90,9 @@ from app.services.subscription import (
 
 router = APIRouter(tags=["Modul A: Do'kon va Konstruktor"])
 
+
+# Telegramsiz buyurtmalar uchun, bitta do'konga bitta IP dan: (nechta, necha soniyada)
+GUEST_ORDER_LIMITS = ((10, 600), (40, 86400))
 
 _VALID_SECTIONS = ("hero", "announcement", "promos", "categories", "products", "info", "footer")
 _VALID_STYLES = {"classic", "minimal", "sweet", "premium", "bazaar"}
@@ -756,10 +765,11 @@ async def delete_product(
     await db.commit()
 
 
-@router.post("/shops/{slug}/orders", response_model=OrderOut, status_code=status.HTTP_201_CREATED)
+@router.post("/shops/{slug}/orders", response_model=OrderCreatedOut, status_code=status.HTTP_201_CREATED)
 async def create_order(
     slug: str,
     payload: OrderCreateIn,
+    request: Request,
     user: Optional[User] = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -772,7 +782,12 @@ async def create_order(
 
     rl_actor = user.id if user else payload.customer_phone.strip()
     await check_rate_limit(f"order:{shop.id}:{rl_actor}", limit=3, window_seconds=60)
+    if user is None:
+        # Telefon raqamini har safar o'zgartirib yuborish oson, IP manzilni esa qiyin
+        await limit_by_ip(request, f"guest-order:{shop.id}", GUEST_ORDER_LIMITS)
 
+    if payload.payment_receipt_url and not is_stored_receipt(payload.payment_receipt_url):
+        raise HTTPException(status_code=400, detail="Chek rasmini qaytadan yuklang")
     if payload.payment_method == "cash" and not shop.payment_cash_enabled:
         raise HTTPException(status_code=400, detail="Bu do'konda naqd to'lov yoqilmagan")
     if payload.payment_method == "card" and not shop.payment_card_enabled:
@@ -883,7 +898,11 @@ async def create_order(
     next_number = max(int(locked_shop.last_order_number or 100), 100) + 1
     locked_shop.last_order_number = next_number
 
+    # Telegramdagi xaridorga holat xabar bo'lib boradi, domendagi xaridorga esa havola beriladi
+    needs_link = user is None and await is_open_site(db, request.url.hostname or "")
+
     order = ShopOrder(
+        public_token=secrets.token_urlsafe(16) if needs_link else None,
         shop_id=shop.id,
         customer_id=user.id if user else None,
         order_number=next_number,
@@ -925,6 +944,19 @@ async def create_order(
         .where(ShopOrder.id == order.id)
     )
     return res_loaded.scalar_one()
+
+
+@router.get("/orders/track/{token}", response_model=OrderTrackOut)
+async def track_order(token: str, db: AsyncSession = Depends(get_db)):
+    res = await db.execute(
+        select(ShopOrder)
+        .options(selectinload(ShopOrder.items))
+        .where(ShopOrder.public_token == token)
+    )
+    order = res.scalar_one_or_none()
+    if order is None:
+        raise HTTPException(status_code=404, detail="Buyurtma topilmadi. Havolani tekshiring.")
+    return order
 
 
 @router.get("/shops/{slug}/orders", response_model=list[OrderOut])

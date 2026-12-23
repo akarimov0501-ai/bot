@@ -265,6 +265,27 @@ class OrderOut(BaseModel):
     items: list[OrderItemOut] = []
 
 
+class OrderCreatedOut(OrderOut):
+    public_token: Optional[str] = None
+
+
+class OrderTrackOut(BaseModel):
+    """Havolani bilgan har kim ko'radi, shuning uchun ism, telefon va manzil yo'q."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    order_number: int
+    status: str
+    created_at: datetime
+    pickup_type: str
+    payment_method: str
+    subtotal_amount: Decimal
+    delivery_fee: Decimal
+    discount_amount: Decimal
+    total_amount: Decimal
+    items: list[OrderItemOut]
+
+
 class AnalyticsDailyPoint(BaseModel):
     date: str
     orders_count: int

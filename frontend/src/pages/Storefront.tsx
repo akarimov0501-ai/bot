@@ -20,10 +20,18 @@ import type { PageId } from '@/data/shopBlocks';
 import { ArrowLeftIcon, PackageIcon, SearchIcon, StoreIcon } from '@/components/ui/icons';
 import { syncShopThemeColors } from '@/sdk/telegram';
 import { resolveAppRole } from '@/utils/role';
+import { loadLastOrder, orderTrackPath } from '@/utils/site';
 import type { Category, Product, Shop } from '@/types';
 
-export default function Storefront() {
-  const { slug, page: pageId = null } = useParams<{ slug: string; page: string }>();
+export interface StorefrontProps {
+  /** Sotuvchining o'z domenida: do'kon manzildan emas, domendan aniqlanadi, platformaga havolalar yo'q. */
+  siteSlug?: string;
+}
+
+export default function Storefront({ siteSlug }: StorefrontProps) {
+  const params = useParams<{ slug: string; page: string }>();
+  const slug = siteSlug ?? params.slug;
+  const pageId = params.page ?? null;
   const location = useLocation();
   const navigate = useNavigate();
   const { setOpen, setActiveShopId, refreshProducts } = useCart();
@@ -106,6 +114,10 @@ export default function Storefront() {
     };
   }, [shop, setActiveShopId]);
 
+  useEffect(() => {
+    if (siteSlug && shop) document.title = shop.name;
+  }, [siteSlug, shop]);
+
   if (!shop && loaded) {
     return (
       <div className="grid min-h-screen place-items-center bg-[#EEF2F5] px-6 text-center text-[#102542]">
@@ -119,12 +131,14 @@ export default function Storefront() {
           <p className="mt-2 text-sm text-[#465A73]">
             {inactiveMsg || "Bu havola mavjud emas yoki do'kon yopilgan."}
           </p>
-          <Link
-            to="/catalog"
-            className="mt-6 inline-flex items-center gap-2 rounded-md bg-[#102542] px-5 py-3 text-sm font-semibold text-[#EEF2F5] transition hover:bg-[#1A6B72]"
-          >
-            <StoreIcon /> Katalogga o'tish
-          </Link>
+          {!siteSlug && (
+            <Link
+              to="/catalog"
+              className="mt-6 inline-flex items-center gap-2 rounded-md bg-[#102542] px-5 py-3 text-sm font-semibold text-[#EEF2F5] transition hover:bg-[#1A6B72]"
+            >
+              <StoreIcon /> Katalogga o'tish
+            </Link>
+          )}
         </div>
       </div>
     );
@@ -152,6 +166,7 @@ export default function Storefront() {
   }
 
   if (!shop) return null;
+  const lastOrder = siteSlug ? loadLastOrder() : null;
 
   // Sahifa o'chirilgan bo'lsa, eski havola do'konning o'zini ochadi
   if (loaded && pageId && !findPage(shop.theme_config, pageId)) {
@@ -168,31 +183,41 @@ export default function Storefront() {
     <ThemeProvider theme={shop.theme_config}>
       <div className="relative min-h-[100dvh] w-full max-w-full overflow-x-clip bg-[#D7E5E2]/65 sm:px-4 sm:py-6">
         <div className="relative mx-auto flex min-h-[100dvh] w-full max-w-[480px] flex-col overflow-x-clip sm:min-h-[calc(100dvh-3rem)] sm:max-w-[540px] md:max-w-[760px] lg:max-w-[920px] sm:rounded-xl sm:border sm:border-[#102542]/12">
-          <div className="flex items-center justify-between gap-2 border-b border-[#102542]/10 bg-white/90 px-3 py-2 text-xs backdrop-blur-sm">
-            {backTo ? (
+          {!siteSlug && (
+            <div className="flex items-center justify-between gap-2 border-b border-[#102542]/10 bg-white/90 px-3 py-2 text-xs backdrop-blur-sm">
+              {backTo ? (
+                <Link
+                  to={backTo}
+                  className="inline-flex items-center gap-1.5 font-semibold text-[#465A73] transition hover:text-[#102542]"
+                >
+                  <ArrowLeftIcon className="text-xs" /> Bozorga qaytish
+                </Link>
+              ) : shop.is_public ? (
+                <Link
+                  to="/catalog"
+                  className="inline-flex items-center gap-1.5 font-semibold text-[#465A73] transition hover:text-[#102542]"
+                >
+                  <StoreIcon className="text-xs" /> Katalog
+                </Link>
+              ) : (
+                <span className="truncate font-semibold text-[#465A73]">{shop.name}</span>
+              )}
               <Link
-                to={backTo}
-                className="inline-flex items-center gap-1.5 font-semibold text-[#465A73] transition hover:text-[#102542]"
+                to="/my-orders"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#102542]/15 bg-[#EEF2F5] px-2.5 py-1 font-semibold text-[#102542] transition hover:border-[#1A6B72] hover:text-[#1A6B72]"
               >
-                <ArrowLeftIcon className="text-xs" /> Bozorga qaytish
+                <PackageIcon className="text-xs" /> Mening buyurtmalarim
               </Link>
-            ) : shop.is_public ? (
-              <Link
-                to="/catalog"
-                className="inline-flex items-center gap-1.5 font-semibold text-[#465A73] transition hover:text-[#102542]"
-              >
-                <StoreIcon className="text-xs" /> Katalog
-              </Link>
-            ) : (
-              <span className="truncate font-semibold text-[#465A73]">{shop.name}</span>
-            )}
+            </div>
+          )}
+          {lastOrder && (
             <Link
-              to="/my-orders"
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#102542]/15 bg-[#EEF2F5] px-2.5 py-1 font-semibold text-[#102542] transition hover:border-[#1A6B72] hover:text-[#1A6B72]"
+              to={orderTrackPath(lastOrder.token)}
+              className="flex min-h-[44px] items-center justify-center gap-2 border-b border-[#102542]/10 bg-white/90 px-3 text-xs font-semibold text-[#102542] hover:text-[#1A6B72]"
             >
-              <PackageIcon className="text-xs" /> Mening buyurtmalarim
+              <PackageIcon className="text-xs" /> Buyurtmangiz #{lastOrder.number} holati
             </Link>
-          </div>
+          )}
           <StorefrontView
             shop={shop}
             categories={categories}

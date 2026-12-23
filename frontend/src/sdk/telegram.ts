@@ -160,10 +160,7 @@ export async function requestWriteAccess(): Promise<boolean> {
   });
 }
 
-/**
- * Telefon raqamini Telegram native requestContact orqali oladi;
- * brauzer demo rejimida esa mock kontakt qaytaradi.
- */
+/** Telefon raqamini Telegram native requestContact orqali oladi. Brauzerda bunday imkoniyat yo'q: `null`. */
 export async function requestContact(): Promise<{ name: string; phone: string } | null> {
   const wa = getWebApp();
   if (wa?.requestContact && isTelegram()) {
@@ -185,6 +182,5 @@ export async function requestContact(): Promise<{ name: string; phone: string } 
       }
     });
   }
-  await new Promise((resolve) => setTimeout(resolve, 350));
-  return { name: mockUser.first_name, phone: '+998 90 123-45-67' };
+  return null;
 }

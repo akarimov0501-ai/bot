@@ -57,6 +57,7 @@ _ALL: list[Feature] = [
         "Tahrirxona",
         "Sotuvchi do'kon sahifasini bosib tahrirlaydi: bloklar, uslub va shablonlar, qoralama va chop etish",
     ),
+    Feature("custom_domain", "O'z domeni", "Sotuvchi o'z domenini ulaydi, do'kon alohida sayt bo'lib ochiladi"),
 ]
 
 FEATURES: dict[str, Feature] = {f.key: f for f in _ALL}

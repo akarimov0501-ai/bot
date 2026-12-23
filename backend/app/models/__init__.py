@@ -11,6 +11,7 @@ from app.models.shop import (
     ShopCategory,
     ShopDebtEntry,
     ShopDebtor,
+    ShopDomain,
     ShopOrder,
     ShopOrderItem,
     ShopProduct,
@@ -34,4 +35,5 @@ __all__ = [
     "ShopStaff",
     "ShopDebtor",
     "ShopDebtEntry",
+    "ShopDomain",
 ]
