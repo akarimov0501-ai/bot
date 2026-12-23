@@ -166,8 +166,9 @@ _Hozircha bo'sh. Pastdagi shablondan nusxa oling._
 - [x] Frontend yig'ildi, sahifa brauzerda telefon o'lchamida sinaldi
 - [ ] Haqiqiy botda admin sinadi (o'z do'konida)
 - [ ] "O'chiq" holatida hech kimga ko'rinmasligi haqiqiy botda tekshirildi
-- [ ] **Hammaga yoqishdan oldin:** maxfiylik siyosatiga sotuvchi kiritgan mijoz ismi, telefoni va
-      qarzi haqida band qo'shiladi
+- [x] Maxfiylik siyosatiga nasiya daftari haqida band yozildi (1.4, 2, 3 va 5-bo'limlar)
+- [ ] **Hammaga yoqishdan oldin:** maxfiylik siyosatidagi `[...]` joylar (operator nomi, STIR, aloqa)
+      to'ldiriladi va siyosat foydalanuvchilarga ko'rinadigan joyga chiqariladi
 
 ### F-005: Nasiya daftari, 2-bosqich (eslatmalar)
 - **Kimga:** sotuvchi va uning nasiya mijozi
@@ -192,8 +193,7 @@ ko'radi, do'konlar o'rtasida "qarzdorlar ro'yxati" qilinmaydi (shaxsiy ma'lumot)
 - [x] Frontend yig'ildi, sahifalar brauzerda telefon o'lchamida sinaldi
 - [ ] Haqiqiy botda: havola, tasdiqlash, eslatma va Excel fayl (sinov mijozi uchun ikkinchi Telegram hisobi kerak)
 - [ ] "O'chiq" holatida hech kimga ko'rinmasligi haqiqiy botda tekshirildi
-- [ ] **Hammaga yoqishdan oldin:** 1-bosqichdagi maxfiylik bandiga mijozga Telegram orqali qarz
-      eslatmasi yuborilishi ham qo'shiladi
+- [x] Maxfiylik siyosatidagi nasiya bandi qarz eslatmalari va mijozning uzilishini ham qamraydi
 
 ### F-007: Arzonlashtirilgan mahsulotlar, 1-bosqich (do'kon ichida)
 - **Kimga:** sotuvchi va xaridor
