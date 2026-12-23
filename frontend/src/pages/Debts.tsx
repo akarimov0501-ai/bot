@@ -38,6 +38,7 @@ export default function Debts() {
   const [query, setQuery] = useState('');
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const remindersEnabled = useFeature('debt_reminders');
+  const extras = remindersEnabled && Boolean(summary?.pro_active);
   const [exportState, setExportState] = useState<'idle' | 'busy' | 'sent'>('idle');
 
   useEffect(() => {
@@ -94,7 +95,7 @@ export default function Debts() {
             <ArrowLeftIcon className="text-sm" />
           </Link>
           <h1 className="font-display text-lg font-extrabold tracking-tight">Nasiya daftari</h1>
-          {remindersEnabled && (summary?.debtors.length ?? 0) > 0 && (
+          {extras && (summary?.debtors.length ?? 0) > 0 && (
             <button
               type="button"
               disabled={exportState === 'busy'}
@@ -201,6 +202,20 @@ export default function Debts() {
                   : 'Bunday mijoz topilmadi.'}
               </p>
             )}
+            {remindersEnabled && !extras && (
+              <div className="rounded-lg border border-platform-border bg-platform-surface p-4 text-xs text-platform-muted">
+                <p>
+                  Mijozga eslatma yuborish, nasiya chegarasi, buyurtmani nasiyaga o&apos;tkazish va
+                  Excel fayl PRO tarifda ishlaydi.
+                </p>
+                <Link
+                  to={`/constructor/${slug}?tab=bot`}
+                  className="inline-flex min-h-[44px] items-center font-semibold text-platform-brand"
+                >
+                  Tarifni ko&apos;rish
+                </Link>
+              </div>
+            )}
           </>
         )}
       </main>
@@ -236,6 +251,7 @@ export default function Debts() {
           slug={slug}
           debtorId={sheet.id}
           initial={sheet.detail}
+          extras={extras}
           onClose={closeSheet}
           onChanged={load}
           onAddEntry={(kind, debtor) => setSheet({ type: 'entry', kind, debtor })}

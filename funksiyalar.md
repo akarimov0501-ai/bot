@@ -180,7 +180,8 @@ _Hozircha bo'sh. Pastdagi shablondan nusxa oling._
   - yakunlangan buyurtmani Buyurtmalar sahifasidan nasiyaga o'tkazish
   - har bir mijozga nasiya chegarasi: oshsa, yozuv saqlanmaydi
   - kechki hisobotda nasiya qatori; Excel fayl bot bilan chatga yuboriladi
-- **Tarif:** hal qilinmagan (taklif: PRO). Hozir kodda tarif cheklovi yo'q
+- **Tarif:** PRO va sinov davri (1-bosqich bepul). PRO tugasa: xabarlar, chegara, yangi havola, buyurtmadan
+  o'tkazish va Excel to'xtaydi; daftar va yozuvlar qoladi, ulangan mijoz qarzini ko'raveradi va o'zi uzila oladi
 - **Kaliti:** `debt_reminders`, `debt_ledger` ham yoqilgan bo'lishi kerak
 - **Branch:** `claude/festive-babbage-qvjtlg`
 
@@ -191,6 +192,7 @@ ko'radi, do'konlar o'rtasida "qarzdorlar ro'yxati" qilinmaydi (shaxsiy ma'lumot)
 - [x] Backend testlari o'tdi (ulanish, tasdiqlash, eslatmalar, chegara, buyurtma, Excel, ruxsatlar)
 - [x] PostgreSQL'da migratsiya va bir vaqtdagi so'rovlar tekshirildi
 - [x] Frontend yig'ildi, sahifalar brauzerda telefon o'lchamida sinaldi
+- [x] Tarif cheklovi tekshirildi: PRO tugaganda va qayta yoqilganda (testlar va brauzer)
 - [ ] Haqiqiy botda: havola, tasdiqlash, eslatma va Excel fayl (sinov mijozi uchun ikkinchi Telegram hisobi kerak)
 - [ ] "O'chiq" holatida hech kimga ko'rinmasligi haqiqiy botda tekshirildi
 - [x] Maxfiylik siyosatidagi nasiya bandi qarz eslatmalari va mijozning uzilishini ham qamraydi

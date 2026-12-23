@@ -228,7 +228,9 @@ function ConstructorContent() {
   const [prodSearch, setProdSearch] = useState('');
   const [prodFilterCat, setProdFilterCat] = useState<'all' | 'none' | number>('all');
 
-  const [tab, setTab] = useState<TabKey>('theme');
+  const [tab, setTab] = useState<TabKey>(() =>
+    searchParams.get('tab') === 'bot' ? 'bot' : 'theme',
+  );
   const [mobilePane, setMobilePane] = useState<'edit' | 'preview'>('edit');
   const [saving, setSaving] = useState(false);
   const [savedFlag, setSavedFlag] = useState<'idle' | 'saved' | 'offline'>('idle');

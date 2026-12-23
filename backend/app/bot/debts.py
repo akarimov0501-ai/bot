@@ -29,9 +29,12 @@ from app.services.debts import (
     TASHKENT_TZ,
     add_entry,
     create_debtor,
+    enforce_extras_plan,
+    extras_active,
     format_som,
     get_debtor_detail,
     get_summary,
+    has_extras_plan,
     reminders_enabled,
     today_tashkent,
 )
@@ -134,7 +137,13 @@ async def _open_extras(db: AsyncSession, telegram_id: int, shop_id: int) -> tupl
     user, shop = await _open_ledger(db, telegram_id, shop_id)
     if not await reminders_enabled(db, shop_id):
         raise HTTPException(status_code=404, detail="Bu funksiya hozircha mavjud emas")
+    await enforce_extras_plan(db, shop_id)
     return user, shop
+
+
+async def _pro_label(db: AsyncSession, shop_id: int, text: str) -> str:
+    """Tarifda yo'q imkoniyat tugmasi ko'rinadi, bosilganda narxi aytiladi."""
+    return text if await has_extras_plan(db, shop_id) else f"{text} (PRO)"
 
 
 def _debtor_status(debtor: DebtorOut) -> str:
@@ -200,7 +209,7 @@ async def _show_menu(callback: CallbackQuery, db: AsyncSession, shop_id: int) ->
         ]
     )
     if summary.debtors and await reminders_enabled(db, shop.id):
-        rows.append([_button("📊 Excel fayl", f"debt:xlsx:{shop.id}")])
+        rows.append([_button(await _pro_label(db, shop.id, "📊 Excel fayl"), f"debt:xlsx:{shop.id}")])
     rows.append([_button("⬅️ Sotuvchi menyusi", f"seller:shop:{shop.id}")])
     await safe_edit(callback, text, _keyboard(*rows))
 
@@ -228,7 +237,7 @@ async def _show_debtor(
         lines.append(f"📞 {detail.debtor.phone}")
     lines.append(_debtor_status(detail.debtor))
     extras = await reminders_enabled(db, shop_id)
-    if extras and detail.debtor.credit_limit is not None:
+    if detail.debtor.credit_limit is not None and await extras_active(db, shop_id):
         lines.append(f"🚧 Chegara: {format_som(detail.debtor.credit_limit)}")
     if extras and detail.debtor.telegram_linked:
         lines.append("🔔 Telegramga ulangan")
@@ -246,7 +255,8 @@ async def _show_debtor(
         actions.append(_button("💵 To'lov", f"debt:add:{shop_id}:{debtor_id}:1"))
     invite = []
     if extras and not detail.debtor.telegram_linked:
-        invite.append([_button("🔗 Telegramga ulash", f"debt:invite:{shop_id}:{debtor_id}")])
+        label = await _pro_label(db, shop_id, "🔗 Telegramga ulash")
+        invite.append([_button(label, f"debt:invite:{shop_id}:{debtor_id}")])
     await safe_edit(
         callback,
         "\n".join(lines).strip(),

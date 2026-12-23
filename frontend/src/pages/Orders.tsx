@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import {
   ApiError,
-  fetchLedgerOrderIdsApi,
+  fetchLedgerOrdersApi,
   fetchShopAnalyticsApi,
   fetchShopOrdersApi,
   mapApiOrderToUi,
@@ -95,6 +95,7 @@ export default function Orders() {
   const debtRemindersEnabled = useFeature('debt_reminders') && debtLedgerEnabled;
   // Nasiyaga yozilgan buyurtmalar; ruxsat bo'lmasa (operator), null qoladi va tugma ko'rinmaydi
   const [ledgerOrderIds, setLedgerOrderIds] = useState<Set<number> | null>(null);
+  const [canAddToLedger, setCanAddToLedger] = useState(false);
   const [debtOrder, setDebtOrder] = useState<Order | null>(null);
   const [notice, setNotice] = useState('');
   const closeDebtOrder = useCallback(() => setDebtOrder(null), []);
@@ -140,9 +141,11 @@ export default function Orders() {
     setLedgerOrderIds(null);
     if (!debtRemindersEnabled) return;
     let active = true;
-    fetchLedgerOrderIdsApi(activeSlug)
-      .then((ids) => {
-        if (active) setLedgerOrderIds(new Set(ids));
+    fetchLedgerOrdersApi(activeSlug)
+      .then((ledger) => {
+        if (!active) return;
+        setLedgerOrderIds(new Set(ledger.order_ids));
+        setCanAddToLedger(ledger.can_add);
       })
       .catch(() => {
         /* Nasiya tugmasisiz ham buyurtmalar ishlayveradi */
@@ -720,7 +723,7 @@ export default function Orders() {
                               >
                                 <BookIcon /> Nasiyaga yozilgan
                               </Link>
-                            ) : (
+                            ) : canAddToLedger && (
                               <button
                                 type="button"
                                 onClick={() => {

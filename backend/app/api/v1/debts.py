@@ -12,6 +12,7 @@ from app.schemas.debts import (
     DebtorDetailOut,
     DebtorIn,
     DebtSummaryOut,
+    LedgerOrdersOut,
     OrderDebtIn,
 )
 from app.services.debt_customers import create_invite_link, notify_customer, unlink_customer
@@ -23,9 +24,11 @@ from app.services.debts import (
     add_entry_from_order,
     cancel_entry,
     create_debtor,
+    enforce_extras_plan,
     get_debtor_detail,
     get_order_ids_in_ledger,
     get_summary,
+    has_extras_plan,
     update_debtor,
 )
 from app.services.features import require_feature
@@ -48,9 +51,18 @@ async def get_ledger_shop(
     return shop
 
 
+async def get_pro_ledger_shop(
+    shop: Shop = Depends(get_ledger_shop), db: AsyncSession = Depends(get_db)
+) -> Shop:
+    await enforce_extras_plan(db, shop.id)
+    return shop
+
+
 @router.get("", response_model=DebtSummaryOut)
 async def list_debts(shop: Shop = Depends(get_ledger_shop), db: AsyncSession = Depends(get_db)):
-    return await get_summary(db, shop.id)
+    summary = await get_summary(db, shop.id)
+    summary.pro_active = await has_extras_plan(db, shop.id)
+    return summary
 
 
 @router.post("/debtors", response_model=DebtorDetailOut, status_code=status.HTTP_201_CREATED)
@@ -128,7 +140,7 @@ async def cancel_debt_entry(
 )
 async def invite_debtor(
     debtor_id: int,
-    shop: Shop = Depends(get_ledger_shop),
+    shop: Shop = Depends(get_pro_ledger_shop),
     db: AsyncSession = Depends(get_db),
 ):
     """Mijoz o'z qarzini Telegramda ko'rishi uchun bir martalik havola."""
@@ -147,12 +159,15 @@ async def unlink_debtor(
     return await get_debtor_detail(db, shop.id, debtor_id)
 
 
-@router.get("/orders", response_model=list[int], dependencies=reminders_only)
+@router.get("/orders", response_model=LedgerOrdersOut, dependencies=reminders_only)
 async def list_orders_in_ledger(
     shop: Shop = Depends(get_ledger_shop), db: AsyncSession = Depends(get_db)
 ):
-    """Nasiyaga o'tkazilgan buyurtmalar ID lari."""
-    return await get_order_ids_in_ledger(db, shop.id)
+    """Nasiyaga o'tkazilgan buyurtmalar va yangisini o'tkazish mumkinligi."""
+    return LedgerOrdersOut(
+        order_ids=await get_order_ids_in_ledger(db, shop.id),
+        can_add=await has_extras_plan(db, shop.id),
+    )
 
 
 @router.post(
@@ -164,7 +179,7 @@ async def list_orders_in_ledger(
 async def add_order_to_ledger(
     order_id: int,
     payload: OrderDebtIn,
-    shop: Shop = Depends(get_ledger_shop),
+    shop: Shop = Depends(get_pro_ledger_shop),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -177,7 +192,7 @@ async def add_order_to_ledger(
 
 @router.post("/export", status_code=status.HTTP_204_NO_CONTENT, dependencies=reminders_only)
 async def export_ledger(
-    shop: Shop = Depends(get_ledger_shop),
+    shop: Shop = Depends(get_pro_ledger_shop),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:

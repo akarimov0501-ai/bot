@@ -18,6 +18,7 @@ from test_tutorial import _FakeBotSession
 from app.bot.main_bot import dispatcher
 from app.bot.state import reset_memory_bot_states
 from app.core.config import settings
+from app.db.base import utcnow
 from app.db.session import AsyncSessionLocal
 from app.models.core import CustomBot, FeatureFlag, Subscription, User
 from app.models.shop import ShopDebtEntry, ShopDebtor, ShopOrder, ShopStaff
@@ -64,6 +65,19 @@ async def _set_reminders(mode: str) -> None:
 async def _start(client: httpx.AsyncClient) -> None:
     await _setup(client)
     await _set_reminders("all")
+
+
+async def _set_plan(plan: str) -> None:
+    """free: qo'shilgan, lekin PRO si yo'q; unpaid: sinov tugagan; pro: faol obuna."""
+    async with AsyncSessionLocal() as db:
+        sub = (
+            await db.execute(select(Subscription).where(Subscription.target_id == 1))
+        ).scalar_one()
+        sub.plan = plan
+        sub.trial_ends_at = None
+        sub.joined_at = None if plan == "unpaid" else utcnow()
+        sub.pro_ends_at = utcnow() + timedelta(days=30) if plan == "pro" else None
+        await db.commit()
 
 
 async def _debtor(client: httpx.AsyncClient, name: str = "Akmal", **extra) -> int:
@@ -285,14 +299,12 @@ def test_reminders_are_sent_once(outbox):
             await _set_reminders("off")
             assert await send_debt_reminders() == 0
             await _set_reminders("all")
-            async with AsyncSessionLocal() as db:
-                sub = (
-                    await db.execute(select(Subscription).where(Subscription.target_id == 1))
-                ).scalar_one()
-                sub.plan = "unpaid"
-                sub.trial_ends_at = None
-                await db.commit()
+            await _set_plan("unpaid")
             assert await send_debt_reminders() == 0
+            # Do'koni yopilgan bo'lsa ham mijoz qarzini ko'radi va uzila oladi
+            chat = _Chat()
+            _, buttons = await chat.tap(CUSTOMER, f"mydebt:show:{linked}")
+            assert f"mydebt:off:{linked}:0" in buttons
 
     anyio.run(scenario)
 
@@ -341,11 +353,14 @@ def test_order_to_ledger(outbox):
             entry = detail["entries"][0]
             assert (Decimal(entry["amount"]), entry["note"], entry["due_date"]) == (45001, "Buyurtma #1", due)
             assert (await convert(order_id)).status_code == 409
-            assert (await client.get(f"{BASE}/orders", headers=h)).json() == [order_id]
+            assert (await client.get(f"{BASE}/orders", headers=h)).json() == {
+                "order_ids": [order_id],
+                "can_add": True,
+            }
 
             # Bekor qilingach, qayta yozish mumkin; shu telefonli mijoz ikkinchi marta ochilmaydi
             await client.post(f"{BASE}/entries/{entry['id']}/cancel", headers=h)
-            assert (await client.get(f"{BASE}/orders", headers=h)).json() == []
+            assert (await client.get(f"{BASE}/orders", headers=h)).json()["order_ids"] == []
             assert (await convert(order_id)).json()["debtor"]["id"] == detail["debtor"]["id"]
 
             # Noto'g'ri telefon buyurtmani to'xtatmaydi
@@ -460,5 +475,77 @@ def test_seller_gets_invite_link_in_bot(outbox):
             assert share.startswith("https://t.me/share/url?url=https%3A%2F%2Ft.me%2F")
             await chat.tap(OWNER, "debt:xlsx:1")
             assert outbox[0]["filename"].endswith(".xlsx")
+
+    anyio.run(scenario)
+
+
+def test_extras_need_pro_or_trial(outbox):
+    async def scenario():
+        async with _client() as client:
+            await _start(client)
+            h = _h(OWNER)
+            today = today_tashkent()
+            linked = await _debtor(client, "Ulangan", credit_limit=1000)
+            other = await _debtor(client, "Oddiy")
+            invite = (await client.post(f"{BASE}/debtors/{other}/invite", headers=h)).json()["link"]
+            await _link(client, linked)
+            r = await _add(client, linked, _entry("debt", 900, "1", due_date=today.isoformat()))
+            entry_id = r.json()["entries"][0]["id"]
+            order_id = await _order()
+            assert (await client.get(BASE, headers=h)).json()["pro_active"] is True
+            outbox.clear()
+
+            await _set_plan("free")
+            for path, body in (
+                (f"debtors/{other}/invite", None),
+                (f"orders/{order_id}", {}),
+                ("export", None),
+                ("debtors", {"name": "Yangi", "credit_limit": 5000}),
+            ):
+                r = await client.post(f"{BASE}/{path}", headers=h, json=body)
+                assert r.status_code == 402 and "PRO" in r.json()["detail"], path
+            url = f"{BASE}/debtors/{linked}"
+            raised = {"name": "Ulangan", "credit_limit": 5000}
+            assert (await client.put(url, headers=h, json=raised)).status_code == 402
+            # Begona odam tarif holatini bilmaydi
+            assert (await client.post(f"{BASE}/export", headers=_h(OTHER))).status_code == 403
+
+            # Daftarning o'zi bepul: yozuvlar saqlanadi, chegara to'xtatmaydi, xabar ketmaydi
+            assert (await client.get(BASE, headers=h)).json()["pro_active"] is False
+            assert (await client.get(f"{BASE}/orders", headers=h)).json() == {
+                "order_ids": [],
+                "can_add": False,
+            }
+            assert (await _add(client, linked, _entry("debt", 5000, "2"))).status_code == 201
+            assert (await _add(client, linked, _entry("payment", 100, "3"))).status_code == 201
+            assert await send_debt_reminders() == 0
+            await send_daily_shop_reports()
+            assert not any("Nasiya" in m["text"] for m in outbox)
+            outbox.clear()
+
+            chat = _Chat()
+            assert "debt:xlsx:1" in (await chat.tap(OWNER, "debt:menu:1"))[1]
+            for data in ("debt:xlsx:1", f"debt:invite:1:{other}"):
+                assert await chat.tap(OWNER, data) == ("", [])
+            assert "Chegara" not in (await chat.tap(OWNER, f"debt:who:1:{linked}"))[0]
+            assert "eskirgan" in (await chat.say(CUSTOMER, f"/start {invite.split('start=')[1]}"))[0]
+
+            # Ulangan mijoz qarzini ko'raveradi, javob beradi va o'zi uzila oladi
+            assert "5 800 so'm" in (await chat.tap(CUSTOMER, f"mydebt:show:{linked}"))[0]
+            await chat.tap(CUSTOMER, f"mydebt:ans:{entry_id}:0")
+            assert [m["to"] for m in outbox] == [OWNER]
+
+            # PRO yoqilsa, ulanish va chegara o'z joyida, kutgan eslatma ham boradi
+            outbox.clear()
+            await _set_plan("pro")
+            assert (await _add(client, linked, _entry("debt", 1, "4"))).status_code == 400
+            assert await send_debt_reminders() == 1 and outbox[0]["to"] == CUSTOMER
+
+            await _set_plan("free")
+            r = await client.put(url, headers=h, json={"name": "Ulangan", "credit_limit": None})
+            assert r.status_code == 200 and r.json()["debtor"]["credit_limit"] is None
+            await chat.tap(CUSTOMER, f"mydebt:off:{linked}:1")
+            r = await client.get(url, headers=h)
+            assert r.json()["debtor"]["telegram_linked"] is False
 
     anyio.run(scenario)

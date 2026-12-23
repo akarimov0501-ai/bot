@@ -15,6 +15,7 @@ from app.models.shop import Shop, ShopDebtEntry, ShopDebtor, ShopStaff
 from app.schemas.debts import CustomerStatus, DebtorOut
 from app.services.debts import (
     TASHKENT_TZ,
+    extras_active,
     format_som,
     get_debtor_detail,
     get_locked_debtor,
@@ -67,7 +68,7 @@ async def get_invite(
         # Havolani ikki kishi bir vaqtda bossa, faqat birinchisi ulanadi
         stmt = stmt.with_for_update()
     debtor = (await db.execute(stmt)).scalar_one_or_none()
-    if debtor is None or not await reminders_enabled(db, debtor.shop_id):
+    if debtor is None or not await extras_active(db, debtor.shop_id):
         raise HTTPException(
             status_code=404, detail="Havola ishlatilgan yoki eskirgan. Do'kondan yangisini so'rang"
         )
@@ -93,6 +94,7 @@ async def accept_invite(db: AsyncSession, token: str, user: User) -> ShopDebtor:
 
 
 async def list_customer_debtors(db: AsyncSession, user_id: int) -> list[tuple[ShopDebtor, Shop]]:
+    """Do'konning PRO tarifi tugasa ham mijoz o'z qarzini ko'radi va daftardan uzila oladi."""
     rows = await db.execute(
         select(ShopDebtor, Shop)
         .join(Shop, Shop.id == ShopDebtor.shop_id)
@@ -164,7 +166,7 @@ async def notify_customer(
             .where(ShopDebtor.id == entry.debtor_id)
         )
     ).scalar_one_or_none()
-    if telegram_id is None or not await reminders_enabled(db, shop.id):
+    if telegram_id is None or not await extras_active(db, shop.id):
         return
 
     debtor = (await get_debtor_detail(db, shop.id, entry.debtor_id)).debtor
