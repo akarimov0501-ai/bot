@@ -114,6 +114,24 @@ class ProductOut(BaseModel):
     sort_order: int
 
 
+class MarketShopOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    slug: str
+    name: str
+    region: str
+    district: str
+
+
+class MarketProductOut(ProductOut):
+    shop: MarketShopOut
+
+
+class MarketPageOut(BaseModel):
+    items: list[MarketProductOut]
+    has_more: bool
+
+
 class ShopOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

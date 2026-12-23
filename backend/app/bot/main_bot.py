@@ -137,14 +137,30 @@ def _main_menu_payload(is_admin: bool = False) -> tuple[str, InlineKeyboardMarku
     return text, kb
 
 
-def _buyer_menu_payload(has_debts: bool = False) -> tuple[str, InlineKeyboardMarkup]:
+def _buyer_menu_payload(
+    has_debts: bool = False, has_market: bool = False
+) -> tuple[str, InlineKeyboardMarkup]:
     text = (
         "🛒 <b>Xaridor bo'limi</b>\n\n"
         "Mini do'kon katalogini ochishingiz yoki saytga kirmasdan botning o'zidan "
         "<b>Viloyat → Shahar → Soha</b> orqali mavjud do'konlarni topishingiz mumkin."
     )
+    if has_market:
+        text += "\n\n<b>Bozor</b> bo'limida hamma do'konlar mahsulotlari birdan qidiriladi."
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
+            *(
+                [
+                    [
+                        InlineKeyboardButton(
+                            text="🔎 Bozor: mahsulot qidirish",
+                            web_app=WebAppInfo(url=_mini_app_url("/market?role=buyer")),
+                        )
+                    ]
+                ]
+                if has_market
+                else []
+            ),
             [
                 InlineKeyboardButton(
                     text="🛍 Mini do'kon (Katalog)",
@@ -705,7 +721,8 @@ async def handle_buyer_menu(callback: CallbackQuery) -> None:
     async with AsyncSessionLocal() as db:
         user = await _get_or_create_tg_user(db, callback.from_user)
         has_debts = bool(await list_customer_debtors(db, user.id))
-    text, kb = _buyer_menu_payload(has_debts)
+        has_market = await is_feature_enabled(db, "marketplace", user.telegram_id)
+    text, kb = _buyer_menu_payload(has_debts, has_market)
     await _safe_edit(callback, text, kb)
     await callback.answer()
 

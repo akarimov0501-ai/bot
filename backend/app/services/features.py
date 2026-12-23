@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from typing import Optional
 
 from fastapi import Depends, HTTPException, status
@@ -39,16 +39,27 @@ async def is_feature_enabled(db: AsyncSession, key: str, telegram_id: Optional[i
     return key in await get_enabled_features(db, telegram_id)
 
 
+async def shop_ids_with_features(
+    db: AsyncSession, shop_ids: Collection[int], *keys: str
+) -> set[int]:
+    """Funksiyalar egasi uchun yoqilgan do'konlar: xaridor admin bo'lmasa ham natijani ko'radi."""
+    if not shop_ids:
+        return set()
+    modes = await get_feature_modes(db)
+    owners = await db.execute(
+        select(Shop.id, User.telegram_id)
+        .join(User, User.id == Shop.owner_id)
+        .where(Shop.id.in_(shop_ids))
+    )
+    return {
+        shop_id
+        for shop_id, telegram_id in owners.all()
+        if all(_mode_allows(modes[key], telegram_id) for key in keys)
+    }
+
+
 async def is_shop_feature_enabled(db: AsyncSession, shop_id: int, *keys: str) -> bool:
-    """Funksiyalar do'kon egasi uchun yoqilganmi: xaridor admin bo'lmasa ham natijani ko'radi."""
-    owner_telegram_id = (
-        await db.execute(
-            select(User.telegram_id).join(Shop, Shop.owner_id == User.id).where(Shop.id == shop_id)
-        )
-    ).scalar_one_or_none()
-    if owner_telegram_id is None:
-        return False
-    return set(keys) <= set(await get_enabled_features(db, owner_telegram_id))
+    return bool(await shop_ids_with_features(db, [shop_id], *keys))
 
 
 async def set_feature_mode(

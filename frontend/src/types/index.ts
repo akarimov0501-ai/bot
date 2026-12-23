@@ -121,6 +121,11 @@ export interface Shop {
   theme_config: ThemeConfig;
 }
 
+/** Umumiy bozordagi mahsulot: do'koni bilan birga keladi. */
+export interface MarketProduct extends Product {
+  shop: { slug: string; name: string; region: string; district: string };
+}
+
 export interface CartItem {
   product: Product;
   quantity: number;

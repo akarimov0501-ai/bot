@@ -1,5 +1,5 @@
 import { getCurrentUser, getInitData } from '@/sdk/telegram';
-import type { Category, DiscountReason, Order, OrderStatus, Product, Shop, ThemeConfig } from '@/types';
+import type { Category, DiscountReason, MarketProduct, Order, OrderStatus, Product, Shop, ThemeConfig } from '@/types';
 
 const API_BASE = '/api/v1';
 
@@ -80,6 +80,25 @@ export function fetchPublicCatalog(params?: {
   if (params?.q) sp.set('q', params.q);
   const qs = sp.toString();
   return request<Shop[]>(`/catalog${qs ? `?${qs}` : ''}`);
+}
+
+export type MarketSort = 'new' | 'cheap' | 'expensive';
+
+export async function fetchMarketApi(
+  filters: Record<string, string>,
+  offset: number,
+): Promise<{ items: MarketProduct[]; has_more: boolean }> {
+  const sp = new URLSearchParams(filters);
+  sp.set('offset', String(offset));
+  const page = await request<{ items: MarketProduct[]; has_more: boolean }>(`/market/products?${sp}`);
+  return {
+    has_more: page.has_more,
+    items: page.items.map((p) => ({
+      ...p,
+      price: Number(p.price),
+      compare_at_price: p.compare_at_price != null ? Number(p.compare_at_price) : null,
+    })),
+  };
 }
 
 export function fetchMyShopsApi(): Promise<Shop[]> {

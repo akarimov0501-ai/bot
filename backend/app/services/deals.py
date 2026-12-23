@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.shop import ShopProduct
 from app.schemas.shop import ProductOut
 from app.services.debts import today_tashkent
-from app.services.features import is_shop_feature_enabled
+from app.services.features import is_shop_feature_enabled, shop_ids_with_features
 
 FEATURE_KEY = "product_deals"
 REASON_LABELS: dict[str, str] = {
@@ -124,7 +124,8 @@ async def apply_due_deals(db: AsyncSession, shop_id: Optional[int] = None) -> in
     stmt = select(ShopProduct.shop_id).where(or_(ended, expired)).distinct()
     if shop_id is not None:
         stmt = stmt.where(ShopProduct.shop_id == shop_id)
-    shop_ids = [i for i in (await db.execute(stmt)).scalars().all() if await deals_enabled(db, i)]
+    due_ids = (await db.execute(stmt)).scalars().all()
+    shop_ids = await shop_ids_with_features(db, due_ids, FEATURE_KEY)
     if not shop_ids:
         return 0
 

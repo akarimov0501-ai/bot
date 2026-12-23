@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { TextField, Toggle } from '@/components/constructor/controls';
 import { formatPrice } from '@/data/mock';
 import { CheckIcon, CopyIcon } from '@/components/ui/icons';
+import { useFeature } from '@/utils/features';
 import type { CustomBotInfo, PaymentProvidersInfo } from '@/api/client';
 import type { Shop } from '@/types';
 
@@ -82,6 +83,7 @@ export function PlanBotTab(props: PlanBotTabProps) {
     ? 'paynet_qr'
     : 'card';
   const [qrTab, setQrTab] = useState<'click_qr' | 'paynet_qr' | 'card'>(defaultQrTab);
+  const marketEnabled = useFeature('marketplace');
   const [copiedCard, setCopiedCard] = useState(false);
 
   const activeQrTab =
@@ -103,7 +105,11 @@ export function PlanBotTab(props: PlanBotTabProps) {
                   label="Umumiy Katalogda ko'rinish (Opt-in)"
                   checked={shop.is_public}
                   onChange={(is_public) => patch.shop({ is_public })}
-                  hint="Yoqilsa, do'kon Viloyat → Shahar → Soha bo'yicha katalogga chiqadi"
+                  hint={
+                    marketEnabled
+                      ? "Yoqilsa, do'kon katalogga, mahsulotlari esa umumiy bozorga chiqadi"
+                      : "Yoqilsa, do'kon Viloyat → Shahar → Soha bo'yicha katalogga chiqadi"
+                  }
                 />
 
                 <div className="rounded-xl border border-white/10 bg-zinc-950/60 p-3.5">
