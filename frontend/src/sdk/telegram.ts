@@ -25,6 +25,7 @@ export interface WebApp {
   setBackgroundColor?: (color: string) => void;
   disableVerticalSwipes?: () => void;
   openLink?: (url: string) => void;
+  openTelegramLink?: (url: string) => void;
   showPopup?: (params: { title?: string; message: string }) => void;
   requestContact?: (
     callback?: (
@@ -130,6 +131,17 @@ export function haptic(type: 'impact' | 'success' | 'warning' = 'impact'): void 
     else wa?.HapticFeedback?.impactOccurred?.('medium');
   } catch {
     // ignore
+  }
+}
+
+/** Havolani Telegramning "kimga yuborish" oynasida ochadi. */
+export function shareTelegramLink(link: string, text: string): void {
+  const url = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`;
+  const wa = getWebApp();
+  if (wa?.openTelegramLink && isTelegram()) {
+    wa.openTelegramLink(url);
+  } else {
+    window.open(url, '_blank', 'noopener');
   }
 }
 

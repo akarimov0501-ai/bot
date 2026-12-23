@@ -1,9 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  ApiError,
   cancelDebtEntryApi,
   fetchDebtorApi,
   saveDebtorApi,
+  unlinkDebtorApi,
   type DebtEntryItem,
   type DebtEntryKind,
   type DebtorDetail,
@@ -12,10 +12,14 @@ import {
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { PhoneIcon } from '@/components/ui/icons';
 import { formatPrice } from '@/data/mock';
+import { useFeature } from '@/utils/features';
+import { TelegramLink } from './TelegramLink';
 import {
+  AmountInput,
   FormError,
   SheetHeader,
   TextInput,
+  errorText,
   formatDate,
   primaryButtonClass,
   secondaryButtonClass,
@@ -31,9 +35,6 @@ interface DebtorSheetProps {
   onAddEntry: (kind: DebtEntryKind, debtor: DebtorItem) => void;
 }
 
-const errorText = (e: unknown) =>
-  e instanceof ApiError ? e.message : "Server bilan bog'lanib bo'lmadi, qayta urinib ko'ring";
-
 export function DebtorSheet({
   slug,
   debtorId,
@@ -43,9 +44,11 @@ export function DebtorSheet({
   onAddEntry,
 }: DebtorSheetProps) {
   const [detail, setDetail] = useState<DebtorDetail | undefined>(initial);
+  const remindersEnabled = useFeature('debt_reminders');
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [creditLimit, setCreditLimit] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -90,7 +93,15 @@ export function DebtorSheet({
       return;
     }
     const ok = await run(() =>
-      saveDebtorApi(slug, { name: name.trim(), phone: phone.trim() || null }, debtorId),
+      saveDebtorApi(
+        slug,
+        {
+          name: name.trim(),
+          phone: phone.trim() || null,
+          ...(remindersEnabled && { credit_limit: creditLimit || null }),
+        },
+        debtorId,
+      ),
     );
     if (ok) setEditing(false);
   };
@@ -106,6 +117,14 @@ export function DebtorSheet({
           <form onSubmit={saveEdit} className="space-y-3" noValidate>
             <TextInput label="Mijoz ismi" value={name} onChange={setName} maxLength={128} />
             <TextInput label="Telefon (ixtiyoriy)" type="tel" value={phone} onChange={setPhone} maxLength={32} />
+            {remindersEnabled && (
+              <AmountInput
+                label="Nasiya chegarasi (so'm)"
+                value={creditLimit}
+                onChange={setCreditLimit}
+                placeholder="Chegarasiz"
+              />
+            )}
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={() => setEditing(false)} className={secondaryButtonClass}>
                 Bekor qilish
@@ -135,6 +154,11 @@ export function DebtorSheet({
                   </div>
                 )
               )}
+              {remindersEnabled && debtor.credit_limit != null && (
+                <div className="mt-1 text-xs tabular-nums text-platform-muted">
+                  Chegara: {formatPrice(Number(debtor.credit_limit))}
+                </div>
+              )}
               <div className="mt-2 flex items-center justify-between gap-3 border-t border-platform-border pt-1">
                 {debtor.phone ? (
                   <a
@@ -151,6 +175,7 @@ export function DebtorSheet({
                   onClick={() => {
                     setName(debtor.name);
                     setPhone(debtor.phone ?? '');
+                    setCreditLimit(Number(debtor.credit_limit ?? 0));
                     setEditing(true);
                   }}
                   className="min-h-[44px] text-xs font-semibold text-platform-brand"
@@ -158,6 +183,15 @@ export function DebtorSheet({
                   Tahrirlash
                 </button>
               </div>
+              {remindersEnabled && (
+                <TelegramLink
+                  slug={slug}
+                  debtor={debtor}
+                  busy={busy}
+                  onUnlink={() => run(() => unlinkDebtorApi(slug, debtorId))}
+                  onError={setError}
+                />
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -220,6 +254,12 @@ function EntryRow({
           {entry.created_by && ` · ${entry.created_by}`}
         </div>
         {entry.due_date && !cancelled && <div>Muddati: {formatDate(entry.due_date)}</div>}
+        {!cancelled && entry.customer_status === 'confirmed' && (
+          <div className="font-semibold text-platform-success">Mijoz tasdiqladi</div>
+        )}
+        {!cancelled && entry.customer_status === 'disputed' && (
+          <div className="font-semibold text-platform-danger">Mijoz xato dedi</div>
+        )}
         {cancelled && (
           <div>Bekor qilingan{entry.cancelled_by && ` · ${entry.cancelled_by}`}</div>
         )}

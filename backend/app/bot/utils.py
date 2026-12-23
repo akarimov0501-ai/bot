@@ -1,14 +1,43 @@
-from typing import Optional
+from typing import Any, Optional
 
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.models.core import User
 
 
 def mini_app_url(path: str = "") -> str:
     base = settings.WEBHOOK_BASE_URL.rstrip("/")
     return base if not path else f"{base}{path}"
+
+
+async def get_or_create_tg_user(db: AsyncSession, tg_user: Any) -> User:
+    res = await db.execute(select(User).where(User.telegram_id == tg_user.id))
+    user = res.scalar_one_or_none()
+    if user is None:
+        full_name = (
+            f"{tg_user.first_name or ''} {tg_user.last_name or ''}".strip()
+            or f"User {tg_user.id}"
+        )
+        user = User(
+            telegram_id=tg_user.id,
+            full_name=full_name,
+            username=tg_user.username,
+        )
+        db.add(user)
+        try:
+            await db.commit()
+        except IntegrityError:
+            # Mini App so'rovi shu foydalanuvchini bir vaqtda yaratib ulgurgan
+            await db.rollback()
+            res = await db.execute(select(User).where(User.telegram_id == tg_user.id))
+            return res.scalar_one()
+        await db.refresh(user)
+    return user
 
 
 def chunk_buttons(

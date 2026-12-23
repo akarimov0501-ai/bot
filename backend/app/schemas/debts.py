@@ -5,11 +5,24 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 EntryKind = Literal["debt", "payment"]
+CustomerStatus = Literal["confirmed", "disputed"]
 
 
 class DebtorIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     phone: Optional[str] = Field(default=None, max_length=32)
+    # Yuborilmasa, avvalgi chegara o'zgarmaydi; null bo'lsa, chegara olib tashlanadi
+    credit_limit: Optional[Decimal] = Field(
+        default=None, gt=0, le=Decimal("1000000000"), decimal_places=0
+    )
+
+
+class OrderDebtIn(BaseModel):
+    due_date: Optional[date] = None
+
+
+class DebtInviteOut(BaseModel):
+    link: str
 
 
 class DebtEntryIn(BaseModel):
@@ -29,6 +42,8 @@ class DebtorOut(BaseModel):
     overdue_amount: Decimal
     next_due_date: Optional[date] = None
     last_entry_at: Optional[datetime] = None
+    credit_limit: Optional[Decimal] = None
+    telegram_linked: bool = False
 
 
 class DebtEntryOut(BaseModel):
@@ -37,6 +52,7 @@ class DebtEntryOut(BaseModel):
     amount: Decimal
     note: Optional[str] = None
     due_date: Optional[date] = None
+    customer_status: Optional[CustomerStatus] = None
     created_at: datetime
     created_by: Optional[str] = None
     cancelled_at: Optional[datetime] = None

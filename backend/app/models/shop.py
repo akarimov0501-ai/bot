@@ -241,6 +241,14 @@ class ShopDebtor(Base):
     shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(128))
     phone: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    # Bo'sh bo'lsa, chegara yo'q
+    credit_limit: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2), nullable=True)
+    # Bir martalik taklif havolasi kaliti: mijoz ulangach o'chiriladi
+    invite_token: Mapped[Optional[str]] = mapped_column(String(32), unique=True, nullable=True)
+    # Havola orqali o'z roziligi bilan ulangan Telegram foydalanuvchisi
+    customer_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -262,6 +270,11 @@ class ShopDebtEntry(Base):
     note: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     request_id: Mapped[str] = mapped_column(String(64))
+    order_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("shop_orders.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    # Mijozning javobi: confirmed | disputed, javob bermagan bo'lsa bo'sh
+    customer_status: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
     created_by_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
