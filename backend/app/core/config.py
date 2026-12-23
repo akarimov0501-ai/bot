@@ -30,6 +30,10 @@ class Settings(BaseSettings):
 
     FERNET_KEY: str = ""
 
+    # Sotuvchi domeni yo'naltiriladigan IP (vergul bilan bir nechta). Bo'sh bo'lsa,
+    # WEBHOOK_BASE_URL domenining A yozuvidan olinadi
+    CUSTOM_DOMAIN_IPS: str = ""
+
     S3_BUCKET: str = ""
     S3_REGION: str = "eu-north-1"
     S3_ENDPOINT_URL: str = ""

@@ -9,11 +9,13 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -270,3 +272,28 @@ class ShopDebtEntry(Base):
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     cancelled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ShopDomain(Base):
+    """Do'konga ulangan domen. Tasdiqlanmagan domenni bir nechta do'kon kiritishi mumkin."""
+
+    __tablename__ = "shop_domains"
+    __table_args__ = (
+        UniqueConstraint("shop_id", name="uq_shop_domains_shop"),
+        # Begona odam domenni kiritib qo'yib, haqiqiy egasini to'sib qo'ymasligi uchun
+        # yagonalik faqat tasdiqlanganlarga tegishli
+        Index(
+            "uq_shop_domains_verified",
+            "domain",
+            unique=True,
+            postgresql_where=text("verified_at IS NOT NULL"),
+            sqlite_where=text("verified_at IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(PKBigInt, primary_key=True, autoincrement=True)
+    shop_id: Mapped[int] = mapped_column(ForeignKey("shops.id", ondelete="CASCADE"))
+    domain: Mapped[str] = mapped_column(String(255))
+    txt_value: Mapped[str] = mapped_column(String(64))
+    verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

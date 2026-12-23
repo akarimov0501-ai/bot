@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
+from app.api.v1.domains import internal_router
 from app.api.v1.router import api_router
 from app.bot.setup_webhook import register_main_webhook
 from app.bot.webhook import router as webhook_router
@@ -78,6 +79,7 @@ def create_app() -> FastAPI:
 
     app.include_router(api_router, prefix=settings.API_V1_PREFIX)
     app.include_router(webhook_router)
+    app.include_router(internal_router)
 
     media_path = Path(settings.LOCAL_MEDIA_DIR)
     media_path.mkdir(parents=True, exist_ok=True)

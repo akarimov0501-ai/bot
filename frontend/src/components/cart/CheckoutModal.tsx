@@ -13,7 +13,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
 import { formatPrice } from '@/data/mock';
 import { saveOrder } from '@/data/shopStore';
-import { getCurrentUser, haptic, requestContact } from '@/sdk/telegram';
+import { getTelegramUser, haptic, isTelegram, requestContact } from '@/sdk/telegram';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Button } from '@/components/ui/Button';
 import {
@@ -104,8 +104,8 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
 
   useEffect(() => {
     if (open) {
-      const user = getCurrentUser();
-      setName((prev) => prev || [user.first_name, user.last_name].filter(Boolean).join(' '));
+      const user = getTelegramUser();
+      setName((prev) => prev || [user?.first_name, user?.last_name].filter(Boolean).join(' '));
       setStep('form');
       setPlacedOrder(null);
       setError('');
@@ -628,15 +628,17 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                   />
-                  <button
-                    type="button"
-                    onClick={handleShareContact}
-                    disabled={contactLoading}
-                    className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[var(--shop-radius)] border border-[var(--shop-primary)] bg-[var(--shop-primary-soft)] px-3.5 text-xs font-bold text-[var(--shop-primary)] disabled:opacity-50"
-                  >
-                    <PhoneIcon />
-                    {contactLoading ? '...' : 'Ulashish'}
-                  </button>
+                  {isTelegram() && (
+                    <button
+                      type="button"
+                      onClick={handleShareContact}
+                      disabled={contactLoading}
+                      className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[var(--shop-radius)] border border-[var(--shop-primary)] bg-[var(--shop-primary-soft)] px-3.5 text-xs font-bold text-[var(--shop-primary)] disabled:opacity-50"
+                    >
+                      <PhoneIcon />
+                      {contactLoading ? '...' : 'Ulashish'}
+                    </button>
+                  )}
                 </div>
               </Section>
 

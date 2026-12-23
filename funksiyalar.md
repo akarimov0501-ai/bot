@@ -20,27 +20,16 @@ Har bir funksiya faqat bitta bo'limda turadi: holati o'zgarsa, keyingi bo'limga 
 
 | № | Funksiya | Kimga (sotuvchi / xaridor / admin) | Nega kerak | Muhimligi (1–3) | Sana |
 |---|---|---|---|---|---|
-| F-003 | O'z domenini ulasa, do'kon alohida saytga aylanadi | sotuvchi | O'z brendi bilan sotish, Telegramsiz xaridorlar | | 2026-12-22 |
 | F-004 | Tahrirxona: Tilda kabi, lekin kengroq sayt muharriri | sotuvchi | Dasturchisiz o'z sahifasini erkin yig'ish | | 2026-12-22 |
 | F-006 | Umumiy bozor: OLX kabi, hamma mahsulot va e'lonlar bir joyda | xaridor, sotuvchi | Xaridor mahsulotni topadi, do'konlarga bepul mijoz keladi | | 2026-12-22 |
 | F-007 | Arzonlashtirilgan mahsulotlar, sababi yozilgan holda | sotuvchi, xaridor | Qolib ketgan mol sotiladi, xaridor nega arzonligini biladi va ishonadi | | 2026-12-22 |
 
-### F-003 bo'yicha eslatmalar (kod ko'rib chiqildi)
+### F-003, 2-bosqich: domendagi sayt
 
-**Tayyor:** vitrina brauzerda ochiladi, buyurtmani Telegramsiz ham (ism va telefon bilan) berish mumkin,
-buyurtma sotuvchining kanaliga tushadi.
-
-**Qilish kerak:**
-- [ ] Konstruktorda domen kiritish va u sotuvchiniki ekanini DNS orqali tekshirish
-- [ ] Har bir domenga avtomatik SSL (hozir server faqat bitta domen sertifikati bilan ishlaydi)
-- [ ] Domen ochilganda faqat shu do'kon ko'rinadi: umumiy katalog, konstruktor va admin sahifalarisiz
 - [ ] Sayt nomi, tavsifi va rasmi do'konniki bo'ladi (Google va havola ulashish uchun)
 - [ ] Chek rasmini Telegramsiz yuklash (hozir faqat Telegram orqali kirganlarga ishlaydi)
-- [ ] Brauzerda soxta "Aziz" ismi va +998 90 123-45-67 raqami chiqishini tuzatish
 - [ ] Telegramsiz xaridorga buyurtma holatini ko'rsatadigan havola
 - [ ] Spam buyurtmalardan himoya (IP bo'yicha cheklov)
-
-**Hal qilinadigan savol:** qaysi tarifda beriladi (taklif: faqat PRO).
 
 ### F-004 bo'yicha eslatmalar (kod ko'rib chiqildi)
 
@@ -179,6 +168,25 @@ _Hozircha bo'sh. Pastdagi shablondan nusxa oling._
 - [ ] "O'chiq" holatida hech kimga ko'rinmasligi haqiqiy botda tekshirildi
 - [ ] **Hammaga yoqishdan oldin:** maxfiylik siyosatiga sotuvchi kiritgan mijoz ismi, telefoni va
       qarzi haqida band qo'shiladi
+
+### F-003: O'z domeni, 1-bosqich
+- **Kimga:** sotuvchi (faqat do'kon egasi)
+- **Nima qiladi:** konstruktorda ("To'lov & Bot") domen kiritiladi, egaligi DNS (TXT va A yozuvi) orqali
+  tekshiriladi, SSL o'zi olinadi va yangilanadi; domenda faqat shu do'kon ochiladi, katalog, konstruktor
+  va admin sahifalari yo'q. Brauzerdagi soxta "Aziz" ismi va telefon raqami ham olib tashlandi
+- **Tarif:** PRO (taklif bo'yicha). PRO tugasa, domenda "vaqtincha ishlamayapti" xabari chiqadi
+- **Kaliti:** `custom_domain` (Super-Admin paneli → Funksiyalar)
+- **Branch:** `claude/focused-rubin-rryylt`
+- **Serverda:** yangi `domains` konteyneri (`deploy/domains/sync_domains.py`). Asosiy domen Cloudflare
+  proksisi ortida bo'lsa, `backend/.env` ga `CUSTOM_DOMAIN_IPS` yozish shart
+
+**Sinov**
+- [x] Backend testlari o'tdi (domen, DNS, ruxsatlar, tarif, domen egasi almashishi, SSL navbati)
+- [x] PostgreSQL'da migratsiya tekshirildi
+- [x] Frontend yig'ildi, domendagi sayt va buyurtma brauzerda nginx orqali sinaldi
+- [x] Xato nginx sozlamasi asosiy botni to'xtatmasligi tekshirildi
+- [ ] Haqiqiy serverda haqiqiy domen ulandi va Let's Encrypt sertifikati olindi
+- [ ] "O'chiq" holatida panel hech kimga ko'rinmasligi haqiqiy botda tekshirildi
 
 ## ✅ Tayyor, chiqarish navbatida
 

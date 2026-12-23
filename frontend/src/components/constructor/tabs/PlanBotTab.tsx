@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { TextField, Toggle } from '@/components/constructor/controls';
+import { DomainPanel } from '@/components/constructor/DomainPanel';
 import { formatPrice } from '@/data/mock';
 import { CheckIcon, CopyIcon } from '@/components/ui/icons';
 import type { CustomBotInfo, PaymentProvidersInfo } from '@/api/client';
 import type { Shop } from '@/types';
+import { useFeature } from '@/utils/features';
 
 export interface PlanBotTabProps {
   shop: Shop;
@@ -68,6 +70,7 @@ export function PlanBotTab(props: PlanBotTabProps) {
     handleDisconnectBot,
   } = props;
   const patch = { shop: patchShop };
+  const domainEnabled = useFeature('custom_domain');
   const joinFee = paymentProviders?.shop_join_fee ?? 15000;
   const monthlyPrice = paymentProviders?.pro_shop_monthly_price ?? 40000;
   const isJoined = Boolean(joinedAt || proEndsAt);
@@ -467,6 +470,8 @@ export function PlanBotTab(props: PlanBotTabProps) {
                     </div>
                   )}
                 </div>
+
+                {domainEnabled && <DomainPanel slug={shop.slug} isPro={effectivePlan === 'pro'} />}
 
                 {botMsg && (
                   <div className="rounded-xl border border-indigo-500/35 bg-indigo-500/10 px-3.5 py-2.5 text-xs text-indigo-200">

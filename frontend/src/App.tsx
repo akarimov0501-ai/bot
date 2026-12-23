@@ -7,8 +7,10 @@ import Constructor from './pages/Constructor';
 import Debts from './pages/Debts';
 import MyOrders from './pages/MyOrders';
 import Orders from './pages/Orders';
+import ShopSite from './pages/ShopSite';
 import Storefront from './pages/Storefront';
 import { getStartParam } from './sdk/telegram';
+import { IS_SHOP_SITE } from './utils/site';
 
 function resolveStartAppTarget(): string | null {
   const startParam = getStartParam();
@@ -50,6 +52,13 @@ function RootRedirect() {
 }
 
 export default function App() {
+  if (IS_SHOP_SITE) {
+    return (
+      <CartProvider>
+        <ShopSite />
+      </CartProvider>
+    );
+  }
   return (
     <CartProvider>
       <StartParamHandler />

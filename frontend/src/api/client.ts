@@ -779,3 +779,38 @@ export function addDebtEntryApi(
 export function cancelDebtEntryApi(slug: string, entryId: number): Promise<DebtorDetail> {
   return request<DebtorDetail>(`${debtsPath(slug)}/entries/${entryId}/cancel`, { method: 'POST' });
 }
+
+/* ---------------- O'z domeni ---------------- */
+
+export interface ShopDomainInfo {
+  domain: string;
+  is_verified: boolean;
+  records: { type: 'A' | 'TXT'; name: string; value: string }[];
+  problems: string[];
+}
+
+const domainPath = (slug: string) => `/shops/${encodeURIComponent(slug)}/domain`;
+
+export function fetchShopDomainApi(slug: string): Promise<ShopDomainInfo | null> {
+  return request<ShopDomainInfo | null>(domainPath(slug));
+}
+
+export function saveShopDomainApi(slug: string, domain: string): Promise<ShopDomainInfo> {
+  return request<ShopDomainInfo>(domainPath(slug), {
+    method: 'PUT',
+    body: JSON.stringify({ domain }),
+  });
+}
+
+export function verifyShopDomainApi(slug: string): Promise<ShopDomainInfo> {
+  return request<ShopDomainInfo>(`${domainPath(slug)}/verify`, { method: 'POST' });
+}
+
+export function deleteShopDomainApi(slug: string): Promise<void> {
+  return request<void>(domainPath(slug), { method: 'DELETE' });
+}
+
+/** Sahifa ochilgan domenga ulangan do'kon. */
+export function fetchSiteApi(): Promise<{ slug: string }> {
+  return request<{ slug: string }>('/site');
+}

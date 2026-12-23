@@ -30,6 +30,7 @@ class Feature:
 _ALL: list[Feature] = [
     # Yangi funksiyalar shu yerga qo'shiladi
     Feature("debt_ledger", "Nasiya daftari", "Sotuvchi nasiya va to'lovlarni yozib boradi"),
+    Feature("custom_domain", "O'z domeni", "Sotuvchi o'z domenini ulaydi, do'kon alohida sayt bo'lib ochiladi"),
 ]
 
 FEATURES: dict[str, Feature] = {f.key: f for f in _ALL}
