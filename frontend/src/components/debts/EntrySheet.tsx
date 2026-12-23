@@ -11,16 +11,14 @@ import {
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { formatPrice } from '@/data/mock';
 import { haptic } from '@/sdk/telegram';
-import { FormError, SheetHeader, TextInput, addDays, primaryButtonClass, todayIso } from './shared';
-
-const DUE_PRESETS = [
-  { days: 0, label: 'Muddatsiz' },
-  { days: 7, label: '1 hafta' },
-  { days: 15, label: '15 kun' },
-  { days: 30, label: '30 kun' },
-];
-
-const MAX_AMOUNT = 1_000_000_000;
+import {
+  AmountInput,
+  DueDatePicker,
+  FormError,
+  SheetHeader,
+  TextInput,
+  primaryButtonClass,
+} from './shared';
 
 function newRequestId(): string {
   return crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -104,7 +102,6 @@ export function EntrySheet({
   };
 
   const balance = debtor ? Number(debtor.balance) : 0;
-  const today = todayIso();
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -202,13 +199,7 @@ export function EntrySheet({
         )}
 
         <div>
-          <TextInput
-            label="Summa (so'm)"
-            value={amount ? formatPrice(amount).replace(" so'm", '') : ''}
-            onChange={(v) => setAmount(Math.min(Number(v.replace(/\D/g, '')), MAX_AMOUNT))}
-            inputMode="numeric"
-            placeholder="50 000"
-          />
+          <AmountInput label="Summa (so'm)" value={amount} onChange={setAmount} placeholder="50 000" />
           {isPayment && balance > 0 && (
             <button
               type="button"
@@ -220,40 +211,7 @@ export function EntrySheet({
           )}
         </div>
 
-        {!isPayment && (
-          <fieldset>
-            <legend className="text-xs font-semibold text-platform-muted">Qaytarish muddati</legend>
-            <div className="mt-1.5 grid grid-cols-4 gap-2">
-              {DUE_PRESETS.map(({ days, label }) => {
-                const value = days ? addDays(today, days) : '';
-                return (
-                  <button
-                    key={days}
-                    type="button"
-                    aria-pressed={dueDate === value}
-                    onClick={() => setDueDate(value)}
-                    className={`min-h-[44px] rounded-md px-1 text-xs font-semibold transition ${
-                      dueDate === value
-                        ? 'bg-platform-ink text-white'
-                        : 'border border-platform-border bg-platform-surface text-platform-muted'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="mt-2">
-              <TextInput
-                label="Yoki sanani tanlang"
-                type="date"
-                value={dueDate}
-                min={today}
-                onChange={setDueDate}
-              />
-            </div>
-          </fieldset>
-        )}
+        {!isPayment && <DueDatePicker value={dueDate} onChange={setDueDate} />}
 
         <TextInput
           label="Izoh (ixtiyoriy)"

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import {
   ApiError,
+  exportDebtsApi,
   fetchDebtsApi,
   type DebtEntryKind,
   type DebtorDetail,
@@ -10,9 +11,10 @@ import {
 } from '@/api/client';
 import { DebtorSheet } from '@/components/debts/DebtorSheet';
 import { EntrySheet } from '@/components/debts/EntrySheet';
-import { FormError, formatDate, primaryButtonClass } from '@/components/debts/shared';
+import { FormError, errorText, formatDate, primaryButtonClass } from '@/components/debts/shared';
 import { ArrowLeftIcon, PlusIcon, SearchIcon } from '@/components/ui/icons';
 import { formatPrice } from '@/data/mock';
+import { useFeature } from '@/utils/features';
 import { resolveAppRole } from '@/utils/role';
 
 type Filter = 'active' | 'overdue' | 'all';
@@ -35,6 +37,8 @@ export default function Debts() {
   const [filter, setFilter] = useState<Filter>('active');
   const [query, setQuery] = useState('');
   const [sheet, setSheet] = useState<Sheet | null>(null);
+  const remindersEnabled = useFeature('debt_reminders');
+  const [exportState, setExportState] = useState<'idle' | 'busy' | 'sent'>('idle');
 
   useEffect(() => {
     resolveAppRole(location.search, 'seller');
@@ -52,6 +56,18 @@ export default function Debts() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const exportExcel = async () => {
+    setExportState('busy');
+    setError('');
+    try {
+      await exportDebtsApi(slug);
+      setExportState('sent');
+    } catch (e) {
+      setError(errorText(e));
+      setExportState('idle');
+    }
+  };
 
   const closeSheet = useCallback(() => setSheet(null), []);
 
@@ -78,11 +94,29 @@ export default function Debts() {
             <ArrowLeftIcon className="text-sm" />
           </Link>
           <h1 className="font-display text-lg font-extrabold tracking-tight">Nasiya daftari</h1>
+          {remindersEnabled && (summary?.debtors.length ?? 0) > 0 && (
+            <button
+              type="button"
+              disabled={exportState === 'busy'}
+              onClick={exportExcel}
+              className="ml-auto min-h-[44px] shrink-0 rounded-md border border-platform-border bg-platform-surface px-3.5 text-xs font-semibold transition hover:border-platform-ink disabled:opacity-50"
+            >
+              {exportState === 'busy' ? 'Yuborilmoqda...' : 'Excel'}
+            </button>
+          )}
         </div>
       </header>
 
       <main className="mx-auto max-w-2xl space-y-4 px-4 py-5 sm:px-6">
         <FormError message={error} />
+        {exportState === 'sent' && (
+          <p
+            role="status"
+            className="rounded-md border border-platform-border bg-platform-surface px-3.5 py-2.5 text-xs font-semibold text-platform-success"
+          >
+            Excel fayl bot bilan chatingizga yuborildi.
+          </p>
+        )}
         {!summary && !error && <p className="text-sm text-platform-muted">Yuklanmoqda...</p>}
 
         {summary && (

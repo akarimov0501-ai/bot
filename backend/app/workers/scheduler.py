@@ -1,17 +1,16 @@
 import asyncio
 import html
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from aiogram import Bot
-from aiogram.client.default import DefaultBotProperties
-from aiogram.enums import ParseMode
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
@@ -19,11 +18,21 @@ from app.core.redis import get_redis
 from app.db.base import utcnow
 from app.db.session import AsyncSessionLocal
 from app.models.core import CustomBot, Subscription, User, WalletTransaction
-from app.models.shop import Shop, ShopOrder
+from app.models.shop import Shop, ShopDebtEntry, ShopDebtor, ShopOrder
+from app.services.debts import (
+    format_som,
+    get_summary,
+    reminders_enabled,
+    today_tashkent,
+    unpaid_debts,
+)
+from app.services.subscription import get_effective_plan
+from app.services.telegram import send_main_bot_message
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 TASHKENT_TZ = ZoneInfo("Asia/Tashkent")
+MAX_OVERDUE_LINES = 20
 
 # Redis bo'lmagan muhit/testlar uchun takroriy xabar yubormaslik kesh to'plami
 _memory_sent_reminders: set[str] = set()
@@ -41,6 +50,12 @@ def _ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
     return dt
 
 
+def _button_markup(text: str, data: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[[InlineKeyboardButton(text=text, callback_data=data)]]
+    )
+
+
 async def _mark_reminder_once(key: str, ttl_seconds: int = 7 * 86400) -> bool:
     """True qaytaradi agar ushbu kalit hali yuborilmagan bo'lsa (va darhol belgilaydi)."""
     redis_client = await get_redis()
@@ -54,19 +69,6 @@ async def _mark_reminder_once(key: str, ttl_seconds: int = 7 * 86400) -> bool:
         return False
     _memory_sent_reminders.add(key)
     return True
-
-
-async def _send_tg_notice(telegram_id: int, text: str) -> None:
-    token = settings.BOT_TOKEN
-    if not token or "DEV_BOT_TOKEN" in token or "REPLACE_WITH_REAL" in token:
-        return
-    bot = Bot(token=token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-    try:
-        await bot.send_message(chat_id=telegram_id, text=text)
-    except Exception as exc:
-        logger.warning("Telegram bildirishnoma yuborishda xatolik (tg=%s): %s", telegram_id, exc)
-    finally:
-        await bot.session.close()
 
 
 async def check_expired_trials() -> int:
@@ -106,7 +108,7 @@ async def check_expired_trials() -> int:
             await db.commit()
             logger.info("%s ta muddati tugagan trial qayta ishlandi", len(expired))
             for tg_id, text in notices:
-                await _send_tg_notice(tg_id, text)
+                await send_main_bot_message(tg_id, text)
         return len(expired)
 
 
@@ -154,7 +156,7 @@ async def check_expiring_subscriptions() -> int:
                 f"({ends_at.astimezone(TASHKENT_TZ).strftime('%d.%m.%Y %H:%M')}).\n"
                 f"💰 Joriy balansingiz: <b>{int(owner.balance):,} so'm</b>."
             )
-            await _send_tg_notice(owner.telegram_id, text)
+            await send_main_bot_message(owner.telegram_id, text)
             sent_count += 1
     return sent_count
 
@@ -243,7 +245,7 @@ async def process_expired_pro_subscriptions() -> dict[str, int]:
             logger.info("PRO obunalar qayta ishlandi: %s uzaytirildi, %s free ga o'tdi", renewed, downgraded)
 
     for tg_id, text in notices:
-        await _send_tg_notice(tg_id, text)
+        await send_main_bot_message(tg_id, text)
 
     return {"renewed": renewed, "downgraded": downgraded}
 
@@ -314,9 +316,132 @@ async def enforce_custom_bot_grace_period() -> int:
             logger.info("%s ta CustomBot grace period tugagani sababli pauza qilindi", paused)
 
     for tg_id, text in notices:
-        await _send_tg_notice(tg_id, text)
+        await send_main_bot_message(tg_id, text)
 
     return paused
+
+
+async def send_debt_reminders() -> int:
+    """Muddatiga 1 kun yoki kamroq qolgan qarzni mijozga, muddati o'tganini do'kon egasiga eslatadi.
+
+    Har bir muddat uchun bir marta yuboriladi, kunda takrorlanmaydi.
+    """
+    today = today_tashkent()
+    tomorrow = today + timedelta(days=1)
+    notices: list[tuple[int, str, Optional[InlineKeyboardMarkup]]] = []
+
+    async with AsyncSessionLocal() as db:
+        due_debtor_ids = select(ShopDebtEntry.debtor_id).where(
+            ShopDebtEntry.kind == "debt",
+            ShopDebtEntry.cancelled_at.is_(None),
+            ShopDebtEntry.due_date <= tomorrow,
+        )
+        rows = await db.execute(
+            select(ShopDebtor, ShopDebtEntry)
+            .join(ShopDebtEntry, ShopDebtEntry.debtor_id == ShopDebtor.id)
+            .where(ShopDebtor.id.in_(due_debtor_ids))
+            .order_by(ShopDebtor.id, ShopDebtEntry.id)
+        )
+        shops: dict[int, dict[int, tuple[ShopDebtor, list[ShopDebtEntry]]]] = {}
+        for debtor, entry in rows.all():
+            shops.setdefault(debtor.shop_id, {}).setdefault(debtor.id, (debtor, []))[1].append(entry)
+
+        for shop_id, debtors in shops.items():
+            if not await reminders_enabled(db, shop_id):
+                continue
+            plan, _ = await get_effective_plan(db, "shop", shop_id)
+            if plan == "unpaid":
+                continue
+            shop = (await db.execute(select(Shop).where(Shop.id == shop_id))).scalar_one()
+
+            overdue_lines: list[str] = []
+            for debtor, entries in debtors.values():
+                overdue = Decimal("0.00")
+                last_overdue: Optional[date] = None
+                soon: dict[date, Decimal] = {}
+                for entry, unpaid in unpaid_debts(entries):
+                    due = entry.due_date
+                    if due is None or due > tomorrow:
+                        continue
+                    if due < today:
+                        overdue += unpaid
+                        last_overdue = due
+                    else:
+                        soon[due] = soon.get(due, Decimal("0.00")) + unpaid
+
+                if last_overdue is not None and await _mark_reminder_once(
+                    f"debt_overdue:{debtor.id}:{last_overdue.isoformat()}", ttl_seconds=30 * 86400
+                ):
+                    overdue_lines.append(
+                        f"• {html.escape(debtor.name)} — <b>{format_som(overdue)}</b> "
+                        f"({last_overdue:%d.%m.%Y})"
+                    )
+
+                if debtor.customer_id is None:
+                    continue
+                due_lines = [
+                    f"• {'Bugun' if due == today else 'Ertaga'} ({due:%d.%m.%Y}): <b>{format_som(amount)}</b>"
+                    for due, amount in soon.items()
+                    if await _mark_reminder_once(f"debt_due:{debtor.id}:{due.isoformat()}")
+                ]
+                if due_lines:
+                    customer = (
+                        await db.execute(select(User).where(User.id == debtor.customer_id))
+                    ).scalar_one()
+                    notices.append(
+                        (
+                            customer.telegram_id,
+                            f"⏰ <b>{html.escape(shop.name)}</b>: nasiyani qaytarish muddati keldi\n"
+                            + "\n".join(due_lines),
+                            _button_markup("📒 Batafsil", f"mydebt:show:{debtor.id}"),
+                        )
+                    )
+
+            if overdue_lines:
+                owner = (await db.execute(select(User).where(User.id == shop.owner_id))).scalar_one()
+                shown = overdue_lines[:MAX_OVERDUE_LINES]
+                if len(overdue_lines) > len(shown):
+                    shown.append(f"… va yana {len(overdue_lines) - len(shown)} ta mijoz")
+                notices.append(
+                    (
+                        owner.telegram_id,
+                        f"🔴 <b>{html.escape(shop.name)}</b>: nasiya muddati o'tdi\n" + "\n".join(shown),
+                        _button_markup("📒 Nasiya daftari", f"debt:menu:{shop.id}"),
+                    )
+                )
+
+    for telegram_id, text, markup in notices:
+        await send_main_bot_message(telegram_id, text, markup)
+        await asyncio.sleep(0.05)
+    if notices:
+        logger.info("%s ta nasiya eslatmasi yuborildi", len(notices))
+    return len(notices)
+
+
+async def _debt_report_line(db: AsyncSession, shop_id: int, day_start: datetime) -> str:
+    """Kechki hisobot uchun nasiya qatori; bugun yozuv ham, qarz ham bo'lmasa, bo'sh."""
+    if not await reminders_enabled(db, shop_id):
+        return ""
+    rows = await db.execute(
+        select(ShopDebtEntry.kind, func.sum(ShopDebtEntry.amount))
+        .join(ShopDebtor, ShopDebtor.id == ShopDebtEntry.debtor_id)
+        .where(
+            ShopDebtor.shop_id == shop_id,
+            ShopDebtEntry.cancelled_at.is_(None),
+            ShopDebtEntry.created_at >= day_start,
+        )
+        .group_by(ShopDebtEntry.kind)
+    )
+    today = {kind: Decimal(total) for kind, total in rows.all()}
+    total_balance = (await get_summary(db, shop_id)).total_balance
+    if not today and total_balance <= 0:
+        return ""
+    zero = Decimal("0.00")
+    return (
+        f"\n📒 Nasiya: berildi <b>{format_som(today.get('debt', zero))}</b>, "
+        f"qaytdi <b>{format_som(today.get('payment', zero))}</b>, "
+        f"jami qarz <b>{format_som(total_balance)}</b>"
+    )
 
 
 async def send_daily_shop_reports() -> int:
@@ -377,11 +502,12 @@ async def send_daily_shop_reports() -> int:
                 f"💰 Kunlik tushum: <b>{int(revenue):,} so'm</b>\n"
                 f"🧾 O'rtacha chek: <b>{int(avg_check):,} so'm</b>"
                 f"{top_line}"
+                f"{await _debt_report_line(db, shop_id, day_start_utc)}"
             )
             notices.append((owner.telegram_id, text))
 
     for tg_id, text in notices:
-        await _send_tg_notice(tg_id, text)
+        await send_main_bot_message(tg_id, text)
         sent_count += 1
     if sent_count:
         logger.info("%s ta do'kon egasiga 21:00 kunlik hisobot yuborildi", sent_count)
@@ -399,8 +525,9 @@ async def main() -> None:
     scheduler = AsyncIOScheduler(timezone=TASHKENT_TZ)
     scheduler.add_job(run_subscription_maintenance, CronTrigger(minute=15))
     scheduler.add_job(send_daily_shop_reports, CronTrigger(hour=21, minute=0, timezone=TASHKENT_TZ))
+    scheduler.add_job(send_debt_reminders, CronTrigger(hour=10, minute=0, timezone=TASHKENT_TZ))
     scheduler.start()
-    logger.info("Do'kon Worker ishga tushdi (Trial, PRO auto-renew, Eslatmalar, CustomBot grace, 21:00 hisobot)")
+    logger.info("Do'kon Worker ishga tushdi (Trial, PRO auto-renew, Eslatmalar, CustomBot grace, nasiya eslatmalari, 21:00 hisobot)")
     try:
         while True:
             await asyncio.sleep(3600)

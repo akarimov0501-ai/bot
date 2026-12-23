@@ -7,6 +7,7 @@ import uuid
 from datetime import timedelta
 from decimal import Decimal
 from typing import Any, Optional
+from urllib.parse import quote, urlencode
 
 from aiogram import F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
@@ -21,6 +22,8 @@ from app.db.session import AsyncSessionLocal
 from app.models.core import CustomBot, User
 from app.models.shop import Shop, ShopDebtor
 from app.schemas.debts import DebtorOut
+from app.services.debt_customers import create_invite_link, notify_customer
+from app.services.debt_export import send_ledger_xlsx
 from app.services.debts import (
     FEATURE_KEY,
     TASHKENT_TZ,
@@ -29,6 +32,7 @@ from app.services.debts import (
     format_som,
     get_debtor_detail,
     get_summary,
+    reminders_enabled,
     today_tashkent,
 )
 from app.services.features import is_feature_enabled
@@ -38,6 +42,7 @@ logger = logging.getLogger(__name__)
 MAX_AMOUNT = Decimal("1000000000")
 MENU_DEBTORS = 8
 MAX_NAME_MATCHES = 5
+CUSTOMER_MARKS = {"confirmed": " ✅", "disputed": " ⚠️ mijoz xato dedi"}
 UNITS = {"ming": 1_000, "k": 1_000, "mln": 1_000_000, "million": 1_000_000}
 DUE_OPTIONS = ((0, "Muddatsiz"), (7, "1 hafta"), (15, "15 kun"), (30, "30 kun"))
 
@@ -125,6 +130,13 @@ async def _open_ledger(db: AsyncSession, telegram_id: int, shop_id: int) -> tupl
     return user, shop
 
 
+async def _open_extras(db: AsyncSession, telegram_id: int, shop_id: int) -> tuple[User, Shop]:
+    user, shop = await _open_ledger(db, telegram_id, shop_id)
+    if not await reminders_enabled(db, shop_id):
+        raise HTTPException(status_code=404, detail="Bu funksiya hozircha mavjud emas")
+    return user, shop
+
+
 def _debtor_status(debtor: DebtorOut) -> str:
     lines = [f"Qoldiq: <b>{format_som(debtor.balance)}</b>"]
     if debtor.overdue_amount > 0:
@@ -187,6 +199,8 @@ async def _show_menu(callback: CallbackQuery, db: AsyncSession, shop_id: int) ->
             )
         ]
     )
+    if summary.debtors and await reminders_enabled(db, shop.id):
+        rows.append([_button("📊 Excel fayl", f"debt:xlsx:{shop.id}")])
     rows.append([_button("⬅️ Sotuvchi menyusi", f"seller:shop:{shop.id}")])
     await safe_edit(callback, text, _keyboard(*rows))
 
@@ -212,20 +226,59 @@ async def _show_debtor(
     lines = [f"👤 <b>{html.escape(detail.debtor.name)}</b>"]
     if detail.debtor.phone:
         lines.append(f"📞 {detail.debtor.phone}")
-    lines += [_debtor_status(detail.debtor), ""]
+    lines.append(_debtor_status(detail.debtor))
+    extras = await reminders_enabled(db, shop_id)
+    if extras and detail.debtor.credit_limit is not None:
+        lines.append(f"🚧 Chegara: {format_som(detail.debtor.credit_limit)}")
+    if extras and detail.debtor.telegram_linked:
+        lines.append("🔔 Telegramga ulangan")
+    lines.append("")
     for e in [e for e in detail.entries if e.cancelled_at is None][:5]:
         sign = "➖ To'lov" if e.kind == "payment" else "➕ Nasiya"
         note = f" · {html.escape(e.note)}" if e.note else ""
-        lines.append(f"{e.created_at.astimezone(TASHKENT_TZ):%d.%m} {sign} {format_som(e.amount)}{note}")
+        mark = CUSTOMER_MARKS.get(e.customer_status or "", "") if extras else ""
+        lines.append(
+            f"{e.created_at.astimezone(TASHKENT_TZ):%d.%m} {sign} {format_som(e.amount)}{note}{mark}"
+        )
 
     actions = [_button("➕ Nasiya", f"debt:add:{shop_id}:{debtor_id}:0")]
     if detail.debtor.balance > 0:
         actions.append(_button("💵 To'lov", f"debt:add:{shop_id}:{debtor_id}:1"))
+    invite = []
+    if extras and not detail.debtor.telegram_linked:
+        invite.append([_button("🔗 Telegramga ulash", f"debt:invite:{shop_id}:{debtor_id}")])
     await safe_edit(
         callback,
         "\n".join(lines).strip(),
-        _keyboard(actions, [_button("⬅️ Daftar", f"debt:menu:{shop_id}")]),
+        _keyboard(actions, *invite, [_button("⬅️ Daftar", f"debt:menu:{shop_id}")]),
     )
+
+
+async def _show_invite(
+    callback: CallbackQuery, db: AsyncSession, shop_id: int, debtor_id: int
+) -> None:
+    _, shop = await _open_extras(db, callback.from_user.id, shop_id)
+    link = await create_invite_link(db, shop_id, debtor_id)
+    debtor = (await get_debtor_detail(db, shop_id, debtor_id)).debtor
+    share_url = "https://t.me/share/url?" + urlencode(
+        {"url": link, "text": f"{shop.name}: nasiya daftaringiz"}, quote_via=quote
+    )
+    await safe_edit(
+        callback,
+        f"🔗 <b>{html.escape(debtor.name)}</b> uchun havola:\n\n<code>{link}</code>\n\n"
+        "Uni faqat shu mijozga yuboring. Havola bir marta ishlaydi: mijoz ulangach, o'z qarzini "
+        "ko'radi, yozuvlarni tasdiqlaydi va muddatdan oldin eslatma oladi.",
+        _keyboard(
+            [InlineKeyboardButton(text="📤 Mijozga yuborish", url=share_url)],
+            [_button("⬅️ Orqaga", f"debt:who:{shop_id}:{debtor_id}")],
+        ),
+    )
+
+
+async def _send_excel(callback: CallbackQuery, db: AsyncSession, shop_id: int) -> None:
+    user, shop = await _open_extras(db, callback.from_user.id, shop_id)
+    if not await send_ledger_xlsx(db, shop, user):
+        raise HTTPException(status_code=502, detail="Faylni yuborib bo'lmadi, qayta urinib ko'ring")
 
 
 async def _start_amount(
@@ -359,12 +412,12 @@ async def _save(callback: CallbackQuery, db: AsyncSession, due_days: int) -> Non
     # Tugma ikki marta bosilsa, ikkinchisi yozadigan narsa topmasligi uchun avval tozalaymiz
     await clear_bot_state(callback.from_user.id, ["fsm", "draft"])
     shop_id = int(draft["shop_id"])
-    user, _ = await _open_ledger(db, callback.from_user.id, shop_id)
+    user, shop = await _open_ledger(db, callback.from_user.id, shop_id)
 
     debtor_id = draft.get("debtor_id")
     if not debtor_id:
         debtor_id = (await create_debtor(db, shop_id, draft["name"], None)).id
-    await add_entry(
+    entry = await add_entry(
         db,
         shop_id=shop_id,
         debtor_id=int(debtor_id),
@@ -375,6 +428,7 @@ async def _save(callback: CallbackQuery, db: AsyncSession, due_days: int) -> Non
         due_date=today_tashkent() + timedelta(days=due_days) if due_days else None,
         request_id=draft["request_id"],
     )
+    await notify_customer(db, shop, entry)
     debtor = (await get_debtor_detail(db, shop_id, int(debtor_id))).debtor
     await safe_edit(
         callback,
@@ -394,6 +448,8 @@ _CALLBACKS = {
     "new": _start_quick,
     "who": _show_debtor,
     "add": _start_amount,
+    "invite": _show_invite,
+    "xlsx": _send_excel,
     "pick": _pick_debtor,
     "ok": _save,
 }

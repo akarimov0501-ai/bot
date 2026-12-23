@@ -712,6 +712,8 @@ export interface DebtorItem {
   overdue_amount: string | number;
   next_due_date?: string | null;
   last_entry_at?: string | null;
+  credit_limit?: string | number | null;
+  telegram_linked?: boolean;
 }
 
 export interface DebtEntryItem {
@@ -720,6 +722,8 @@ export interface DebtEntryItem {
   amount: string | number;
   note?: string | null;
   due_date?: string | null;
+  /** Mijozning Telegramdagi javobi. */
+  customer_status?: 'confirmed' | 'disputed' | null;
   created_at: string;
   created_by?: string | null;
   cancelled_at?: string | null;
@@ -750,7 +754,7 @@ export function fetchDebtorApi(slug: string, debtorId: number): Promise<DebtorDe
 
 export function saveDebtorApi(
   slug: string,
-  payload: { name: string; phone: string | null },
+  payload: { name: string; phone: string | null; credit_limit?: number | null },
   debtorId?: number,
 ): Promise<DebtorDetail> {
   return request<DebtorDetail>(
@@ -778,4 +782,37 @@ export function addDebtEntryApi(
 
 export function cancelDebtEntryApi(slug: string, entryId: number): Promise<DebtorDetail> {
   return request<DebtorDetail>(`${debtsPath(slug)}/entries/${entryId}/cancel`, { method: 'POST' });
+}
+
+export function createDebtInviteApi(slug: string, debtorId: number): Promise<{ link: string }> {
+  return request<{ link: string }>(`${debtsPath(slug)}/debtors/${debtorId}/invite`, {
+    method: 'POST',
+  });
+}
+
+export function unlinkDebtorApi(slug: string, debtorId: number): Promise<DebtorDetail> {
+  return request<DebtorDetail>(`${debtsPath(slug)}/debtors/${debtorId}/telegram`, {
+    method: 'DELETE',
+  });
+}
+
+/** Nasiyaga o'tkazilgan buyurtmalar ID lari. */
+export function fetchLedgerOrderIdsApi(slug: string): Promise<number[]> {
+  return request<number[]>(`${debtsPath(slug)}/orders`);
+}
+
+export function addOrderToLedgerApi(
+  slug: string,
+  orderId: number,
+  dueDate: string | null,
+): Promise<DebtorDetail> {
+  return request<DebtorDetail>(`${debtsPath(slug)}/orders/${orderId}`, {
+    method: 'POST',
+    body: JSON.stringify({ due_date: dueDate }),
+  });
+}
+
+/** Excel faylni foydalanuvchining bot bilan chatiga yuboradi. */
+export function exportDebtsApi(slug: string): Promise<void> {
+  return request<void>(`${debtsPath(slug)}/export`, { method: 'POST' });
 }

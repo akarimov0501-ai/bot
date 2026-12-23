@@ -71,19 +71,6 @@ bosilsa o'zgarish darhol xaridorlarga chiqadi (qoralama yo'q).
 
 **Hal qilinadigan savol:** qaysi bloklar bepul, qaysilari PRO.
 
-### F-005, 2-bosqich: nasiya eslatmalari
-
-- [ ] Mijoz o'z qarzini Telegramda ko'radi va tasdiqlaydi
-- [ ] Muddat yaqinlashganda mijozga, muddat o'tganda sotuvchiga eslatma
-- [ ] Yakunlangan buyurtmani bir bosishda nasiyaga o'tkazish
-- [ ] Har bir mijozga nasiya chegarasi
-- [ ] Kechki hisobotga nasiya qatori, Excelga yuklab olish
-
-**Chegaralar:** Telegram xabari faqat botni ochgan mijozga boradi. Mijoz qarzini faqat o'z do'koni
-ko'radi, do'konlar o'rtasida "qarzdorlar ro'yxati" qilinmaydi (shaxsiy ma'lumot).
-
-**Hal qilinadigan savol:** tarif (taklif: PRO).
-
 ### F-006 bo'yicha eslatmalar (kod ko'rib chiqildi)
 
 **Tayyor:** ochiq do'konlar katalogi, viloyat, tuman va soha bo'yicha filtr, admin do'konni
@@ -179,6 +166,32 @@ _Hozircha bo'sh. Pastdagi shablondan nusxa oling._
 - [ ] "O'chiq" holatida hech kimga ko'rinmasligi haqiqiy botda tekshirildi
 - [ ] **Hammaga yoqishdan oldin:** maxfiylik siyosatiga sotuvchi kiritgan mijoz ismi, telefoni va
       qarzi haqida band qo'shiladi
+
+### F-005: Nasiya daftari, 2-bosqich (eslatmalar)
+- **Kimga:** sotuvchi va uning nasiya mijozi
+- **Nima qiladi:**
+  - sotuvchi mijozga bir martalik havola yuboradi; mijoz ulangach, botda o'z qarzini ko'radi
+    (`/nasiya` yoki Xaridor → Mening nasiyalarim), har bir yozuvga "To'g'ri" yoki "Xato" deydi
+  - "Xato" desa, do'kon egasiga xabar boradi; tasdiqlangan yozuvni keyin qaytarib bo'lmaydi
+  - har kuni 10:00 da: muddat bugun yoki ertaga bo'lsa mijozga, o'tgan bo'lsa do'kon egasiga eslatma
+  - yakunlangan buyurtmani Buyurtmalar sahifasidan nasiyaga o'tkazish
+  - har bir mijozga nasiya chegarasi: oshsa, yozuv saqlanmaydi
+  - kechki hisobotda nasiya qatori; Excel fayl bot bilan chatga yuboriladi
+- **Tarif:** hal qilinmagan (taklif: PRO). Hozir kodda tarif cheklovi yo'q
+- **Kaliti:** `debt_reminders`, `debt_ledger` ham yoqilgan bo'lishi kerak
+- **Branch:** `claude/festive-babbage-qvjtlg`
+
+**Chegaralar:** Telegram xabari faqat havola orqali ulangan mijozga boradi. Mijoz qarzini faqat o'z do'koni
+ko'radi, do'konlar o'rtasida "qarzdorlar ro'yxati" qilinmaydi (shaxsiy ma'lumot).
+
+**Sinov**
+- [x] Backend testlari o'tdi (ulanish, tasdiqlash, eslatmalar, chegara, buyurtma, Excel, ruxsatlar)
+- [x] PostgreSQL'da migratsiya va bir vaqtdagi so'rovlar tekshirildi
+- [x] Frontend yig'ildi, sahifalar brauzerda telefon o'lchamida sinaldi
+- [ ] Haqiqiy botda: havola, tasdiqlash, eslatma va Excel fayl (sinov mijozi uchun ikkinchi Telegram hisobi kerak)
+- [ ] "O'chiq" holatida hech kimga ko'rinmasligi haqiqiy botda tekshirildi
+- [ ] **Hammaga yoqishdan oldin:** 1-bosqichdagi maxfiylik bandiga mijozga Telegram orqali qarz
+      eslatmasi yuborilishi ham qo'shiladi
 
 ## ✅ Tayyor, chiqarish navbatida
 
