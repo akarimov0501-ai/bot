@@ -19,6 +19,7 @@ from app.db.base import utcnow
 from app.db.session import AsyncSessionLocal
 from app.models.core import CustomBot, Subscription, User, WalletTransaction
 from app.models.shop import Shop, ShopDebtEntry, ShopDebtor, ShopOrder
+from app.services.deal_alerts import collect_digests
 from app.services.deals import apply_due_deals
 from app.services.debts import (
     format_som,
@@ -524,6 +525,19 @@ async def run_deal_updates() -> int:
     return changed
 
 
+async def send_deal_alerts() -> int:
+    """Har kuni 11:00 da rozilik bergan xaridorlarga hududidagi yangi chegirmalarni yuboradi."""
+    async with AsyncSessionLocal() as db:
+        digests = await collect_digests(db)
+    sent = 0
+    for telegram_id, text, markup in digests:
+        sent += await send_main_bot_message(telegram_id, text, markup)
+        await asyncio.sleep(0.05)
+    if digests:
+        logger.info("Yangi chegirmalar xabari: %s tadan %s tasi yetib bordi", len(digests), sent)
+    return sent
+
+
 async def run_subscription_maintenance() -> None:
     await check_expired_trials()
     await process_expired_pro_subscriptions()
@@ -537,8 +551,9 @@ async def main() -> None:
     scheduler.add_job(send_daily_shop_reports, CronTrigger(hour=21, minute=0, timezone=TASHKENT_TZ))
     scheduler.add_job(run_deal_updates, CronTrigger(hour=0, minute=1, timezone=TASHKENT_TZ))
     scheduler.add_job(send_debt_reminders, CronTrigger(hour=10, minute=0, timezone=TASHKENT_TZ))
+    scheduler.add_job(send_deal_alerts, CronTrigger(hour=11, minute=0, timezone=TASHKENT_TZ))
     scheduler.start()
-    logger.info("Do'kon Worker ishga tushdi (Trial, PRO auto-renew, Eslatmalar, CustomBot grace, nasiya eslatmalari, chegirma muddatlari, 21:00 hisobot)")
+    logger.info("Do'kon Worker ishga tushdi (Trial, PRO auto-renew, Eslatmalar, CustomBot grace, nasiya eslatmalari, chegirma muddatlari va xabarlari, 21:00 hisobot)")
     try:
         while True:
             await asyncio.sleep(3600)

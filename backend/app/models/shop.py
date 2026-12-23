@@ -128,6 +128,8 @@ class ShopProduct(Base):
     discount_note: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     discount_ends_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     expires_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    # Sabab birinchi yozilgan payt: xaridorlarga yangi chegirma sifatida xabar qilinadi
+    discounted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     unit: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     image_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     image_urls: Mapped[Optional[list[str]]] = mapped_column(JSONBType, nullable=True, default=None)
@@ -138,6 +140,21 @@ class ShopProduct(Base):
 
     shop: Mapped["Shop"] = relationship(back_populates="products")
     category: Mapped[Optional["ShopCategory"]] = relationship(back_populates="products")
+
+
+class DealAlert(Base):
+    """Xaridorning roziligi: hududidagi yangi arzonlashtirilganlar haqida kunlik xabar."""
+
+    __tablename__ = "deal_alerts"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    region: Mapped[str] = mapped_column(String(128))
+    # Bo'sh bo'lsa, butun viloyat
+    district: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    # Shu paytgacha bo'lgan chegirmalar haqida xabar berilgan
+    seen_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class ShopOrder(Base):

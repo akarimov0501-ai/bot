@@ -3,19 +3,29 @@
 from decimal import Decimal
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import ColumnElement, and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.security import get_current_user, get_optional_user
 from app.db.session import get_db
-from app.models.shop import Shop, ShopCategory, ShopProduct
-from app.schemas.shop import MarketPageOut, MarketProductOut, MarketShopOut
+from app.models.core import User
+from app.models.shop import DealAlert, Shop, ShopCategory, ShopProduct
+from app.schemas.shop import (
+    DealAlertIn,
+    DealAlertOut,
+    DiscountReason,
+    MarketPageOut,
+    MarketProductOut,
+    MarketShopOut,
+)
+from app.services.deal_alerts import delete_alert, save_alert
 from app.services.deals import FEATURE_KEY as DEALS_KEY
-from app.services.deals import apply_due_deals, product_out
-from app.services.features import require_feature, shop_ids_with_features
-from app.services.subscription import filter_active_shop_ids
+from app.services.deals import apply_due_deals, deal_condition, product_out
+from app.services.features import is_feature_enabled, require_feature, shop_ids_with_features
+from app.services.market import MARKET_DEALS_KEY, MARKET_KEY, visible_shop_ids
 
-router = APIRouter(tags=["Umumiy bozor"], dependencies=[Depends(require_feature("marketplace"))])
+router = APIRouter(tags=["Umumiy bozor"], dependencies=[Depends(require_feature(MARKET_KEY))])
 
 # "go'sht", "goʻsht" va "gosht" bir xil topilishi uchun belgilar ikkala tomonda ham olib tashlanadi
 _APOSTROPHES = "'‘’`ʻʼ´"
@@ -47,22 +57,23 @@ async def list_market_products(
     category_type: Optional[str] = Query(default=None),
     price_min: Optional[Decimal] = Query(default=None, ge=0),
     price_max: Optional[Decimal] = Query(default=None, ge=0),
+    deals: bool = Query(default=False),
+    reason: Optional[DiscountReason] = Query(default=None),
     sort: Literal["new", "cheap", "expensive"] = Query(default="new"),
     offset: int = Query(default=0, ge=0, le=10_000),
     limit: int = Query(default=20, ge=1, le=50),
+    user: Optional[User] = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
     await apply_due_deals(db)
 
-    shops_stmt = select(Shop.id).where(Shop.is_public.is_(True))
-    for column, value in (
-        (Shop.region, region),
-        (Shop.district, district),
-        (Shop.category_type, category_type),
+    deals_only = deals or reason is not None
+    if deals_only and not await is_feature_enabled(
+        db, MARKET_DEALS_KEY, user.telegram_id if user else None
     ):
-        if value:
-            shops_stmt = shops_stmt.where(column == value)
-    shop_ids = await filter_active_shop_ids(db, list((await db.execute(shops_stmt)).scalars().all()))
+        raise HTTPException(status_code=404, detail="Bu funksiya hozircha mavjud emas")
+
+    shop_ids = await visible_shop_ids(db, region, district, category_type, deals_only)
     if not shop_ids:
         return MarketPageOut(items=[], has_more=False)
 
@@ -72,6 +83,10 @@ async def list_market_products(
         .outerjoin(ShopCategory, ShopCategory.id == ShopProduct.category_id)
         .where(ShopProduct.shop_id.in_(shop_ids), ShopProduct.is_available.is_(True))
     )
+    if deals_only:
+        stmt = stmt.where(deal_condition())
+    if reason is not None:
+        stmt = stmt.where(ShopProduct.discount_reason == reason)
     if price_min is not None:
         stmt = stmt.where(ShopProduct.price >= price_min)
     if price_max is not None:
@@ -108,3 +123,30 @@ async def list_market_products(
         ],
         has_more=len(rows) > limit,
     )
+
+
+_deals_feature = Depends(require_feature(MARKET_DEALS_KEY))
+
+
+# Xabarni asosiy bot yuboradi, shuning uchun sub-botdan yozilib bo'lmaydi (get_current_user)
+@router.get("/market/alert", response_model=Optional[DealAlertOut], dependencies=[_deals_feature])
+async def get_deal_alert(
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+):
+    return await db.get(DealAlert, user.id)
+
+
+@router.put("/market/alert", response_model=DealAlertOut, dependencies=[_deals_feature])
+async def put_deal_alert(
+    payload: DealAlertIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await save_alert(db, user.id, payload.region, payload.district)
+
+
+@router.delete("/market/alert", status_code=status.HTTP_204_NO_CONTENT, dependencies=[_deals_feature])
+async def remove_deal_alert(
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+):
+    await delete_alert(db, user.id)
