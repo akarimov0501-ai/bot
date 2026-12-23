@@ -73,7 +73,7 @@ from app.services.receipt import (
     send_order_receipt_to_channel,
     sync_channel_order_message,
 )
-from app.services.shop_blocks import block_section_id, normalize_blocks
+from app.services.shop_blocks import block_section_id, normalize_blocks, normalize_pages
 from app.services.subscription import (
     create_initial_trial,
     enforce_shop_active_or_joined,
@@ -188,17 +188,25 @@ def _normalize_theme_config(raw: Optional[dict[str, Any]]) -> dict[str, Any]:
                     order.append(s)
         base["sections_order"] = order
 
-    # Tartibda ko'rsatilmagan blok yo'qolib qolmasin — "info"dan oldin qo'yiladi
     order = base["sections_order"]
+    pages = normalize_pages(raw.get("pages"), set(block_sections) - set(order))
+    base["pages"] = pages
+    page_ids = {p["id"] for p in pages}
+    for block in base["blocks"]:
+        if block.get("link_page_id") not in page_ids:
+            block.pop("link_page_id", None)
+
+    # Hech qaysi sahifada ko'rsatilmagan blok yo'qolib qolmasin — bosh sahifada "info"dan oldin turadi
+    placed = {*order, *(s for p in pages for s in p["sections_order"])}
     for s in block_sections:
-        if s not in order:
+        if s not in placed:
             order.insert(order.index("info"), s)
 
     raw_hidden = raw.get("sections_hidden")
     if isinstance(raw_hidden, list):
         hidden: list[str] = []
         for s in raw_hidden:
-            if isinstance(s, str) and s in valid_sections and s not in hidden:
+            if isinstance(s, str) and s in order and s not in hidden:
                 hidden.append(s)
         base["sections_hidden"] = hidden
 

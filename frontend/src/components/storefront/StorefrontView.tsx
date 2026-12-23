@@ -1,8 +1,9 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import type { Category, Product, SectionId, Shop } from '@/types';
 import { useTheme } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
-import { findBlock } from '@/data/shopBlocks';
+import { findBlock, getLayout, type PageId } from '@/data/shopBlocks';
+import { MAX_PAGE_TITLE, findPage, getMenuPages } from '@/data/shopPages';
 import { AnnouncementSection, HeroSection } from './sections/HeroSection';
 import { PromoSection } from './sections/PromoSection';
 import { CategorySection } from './sections/CategorySection';
@@ -12,7 +13,8 @@ import { ProductSection } from './sections/ProductSection';
 import { ProductDetailSheet } from './sections/ProductDetailSheet';
 import { BlockSection } from './sections/BlockSections';
 import { FooterSection, InfoSection } from './sections/FooterSection';
-import { useEditing } from './editing';
+import { SiteHeader } from './sections/SiteHeader';
+import { EditableText, EditingContext, pageTitle, useEditing } from './editing';
 
 interface StorefrontViewProps {
   shop: Shop;
@@ -22,6 +24,9 @@ interface StorefrontViewProps {
   responsiveDesktop?: boolean;
   /** Umumiy bozordan kelganda shu mahsulot oynasi ochiladi. */
   openProductId?: number | null;
+  /** Ochiq sahifa; `null` — bosh sahifa. */
+  pageId?: PageId;
+  onOpenPage: (pageId: PageId) => void;
 }
 
 export function StorefrontView({
@@ -31,6 +36,8 @@ export function StorefrontView({
   interactive = true,
   responsiveDesktop = false,
   openProductId = null,
+  pageId = null,
+  onOpenPage,
 }: StorefrontViewProps) {
   const { theme, cssVars } = useTheme();
   const { totalItems } = useCart();
@@ -59,6 +66,13 @@ export function StorefrontView({
     });
   }, [products, activeCategory, searchQuery]);
 
+  const page = findPage(theme, pageId);
+  const pageLayout = getLayout(theme, page?.id ?? null);
+  const menuPages = editing
+    ? (theme.pages ?? []).filter((p) => p.in_menu)
+    : getMenuPages(theme, products);
+  const pageLink = { shopSlug: shop.slug, onOpenPage };
+
   const hasFilter = activeCategory !== null || searchQuery.trim().length > 0;
   // Filtr yoqilganda bo'lim yashirinadi: xaridor aniq narsa qidiryapti
   const deals = useMemo(() => (hasFilter ? [] : products.filter(isDeal)), [products, hasFilter]);
@@ -81,13 +95,30 @@ export function StorefrontView({
     goToProducts(categoryId);
   };
 
-  const goToProducts = (categoryId?: number) => {
-    // O'chirilgan kategoriyaga havola qolgan bo'lsa — hamma mahsulot ko'rinadi
-    setActiveCategory(categories.some((c) => c.id === categoryId) ? categoryId! : null);
+  const scrollToProducts = () =>
     document
       .getElementById('products-section')
       ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  const goToProducts = (categoryId?: number) => {
+    // O'chirilgan kategoriyaga havola qolgan bo'lsa — hamma mahsulot ko'rinadi
+    setActiveCategory(categories.some((c) => c.id === categoryId) ? categoryId! : null);
+    if (page) {
+      // Mahsulotlar bosh sahifada: avval u ochiladi, keyin ro'yxatga suriladi
+      scrollAfterOpen.current = true;
+      onOpenPage(null);
+    } else {
+      scrollToProducts();
+    }
   };
+
+  const scrollAfterOpen = useRef(false);
+  useEffect(() => {
+    if (!page && scrollAfterOpen.current) {
+      scrollAfterOpen.current = false;
+      scrollToProducts();
+    }
+  }, [page]);
 
   const resetFilters = () => {
     setActiveCategory(null);
@@ -173,6 +204,7 @@ export function StorefrontView({
             responsiveDesktop={responsiveDesktop}
             onInspect={interactive ? setSelectedProduct : undefined}
             onGoToProducts={goToProducts}
+            pageLink={pageLink}
           />
         ) : null;
       }
@@ -182,20 +214,43 @@ export function StorefrontView({
   return (
     <div
       style={cssVars}
-      className={`relative min-h-full w-full max-w-full overflow-x-clip bg-[var(--shop-bg)] text-[var(--shop-text)] transition-colors duration-200 ${
+      className={`relative min-h-full w-full grow max-w-full overflow-x-clip bg-[var(--shop-bg)] text-[var(--shop-text)] transition-colors duration-200 ${
         interactive && totalItems > 0
           ? 'pb-[calc(7rem+env(safe-area-inset-bottom))]'
           : 'pb-[calc(2rem+env(safe-area-inset-bottom))]'
       }`}
     >
-      {theme.sections_order
+      {(page || menuPages.length > 0) && (
+        <SiteHeader shop={shop} pages={menuPages} current={page?.id ?? null} {...pageLink} />
+      )}
+      {page && (
+        <h1 className="shop-heading break-words px-4 pt-6 text-2xl font-extrabold leading-tight tracking-tight md:text-3xl">
+          <EditableText
+            value={page.title}
+            target={pageTitle(page.id)}
+            placeholder="Sahifa nomi"
+            maxLength={MAX_PAGE_TITLE}
+          />
+        </h1>
+      )}
+      {page && editing && !pageLayout.order.length && editing.emptyPage}
+      {pageLayout.order
         // Tahrirxonada yashirilgan bo'lim ham ko'rinadi, aks holda uni qayta yoqib bo'lmaydi
-        .filter((section) => editing || !(theme.sections_hidden ?? []).includes(section))
+        .filter((section) => editing || !pageLayout.hidden.includes(section))
         .map((section) => (
           <Fragment key={section}>
             {editing ? editing.frame(section, renderSection(section)) : renderSection(section)}
           </Fragment>
         ))}
+
+      {/* Footer hamma sahifada bitta, bosh sahifada tahrirlanadi */}
+      {page && !theme.sections_hidden?.includes('footer') && (
+        <EditingContext.Provider value={null}>
+          <div className={editing ? 'pointer-events-none' : undefined}>
+            <FooterSection shop={shop} note={texts.footer_note} />
+          </div>
+        </EditingContext.Provider>
+      )}
 
       {interactive && selectedProduct && (
         <ProductDetailSheet

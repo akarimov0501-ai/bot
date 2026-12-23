@@ -192,6 +192,10 @@ select {
   .editable-text:hover {
     outline-color: currentColor;
   }
+  .section-hover:hover {
+    outline: 1px solid rgb(42 163 173 / 0.7);
+    outline-offset: -1px;
+  }
 }
 .editable-text:focus {
   outline: 2px solid #2aa3ad;

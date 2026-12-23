@@ -61,7 +61,7 @@ export function SectionFrame({
       className={`relative min-h-[44px] cursor-pointer pb-1 ${
         selected
           ? 'z-10 outline outline-2 -outline-offset-2 outline-[#2AA3AD]'
-          : 'hover:outline hover:outline-1 hover:-outline-offset-1 hover:outline-[#2AA3AD]/70'
+          : 'section-hover'
       }`}
     >
       <div className={hidden ? 'opacity-35' : ''}>{children}</div>

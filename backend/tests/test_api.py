@@ -2193,11 +2193,13 @@ def test_frontend_and_backend_blocks_match():
 
     from app.services import shop_blocks
 
-    source = Path(__file__).resolve().parents[2] / "frontend/src/data/shopBlocks.ts"
-    if not source.exists():
+    data = Path(__file__).resolve().parents[2] / "frontend/src/data"
+    if not data.exists():
         pytest.skip("frontend manba kodi mavjud emas")
-    text = source.read_text("utf-8")
+    text = (data / "shopBlocks.ts").read_text("utf-8")
+    pages = (data / "shopPages.ts").read_text("utf-8")
     assert set(re.findall(r"^    type: '(\w+)'", text, re.M)) == set(shop_blocks.BLOCK_TYPES)
     assert set(re.findall(r"\{ value: '(\w+)'", text)) == set(shop_blocks.BENEFIT_ICONS)
-    limits = dict(re.findall(r"export const (MAX_\w+) = (\d+)", text))
-    assert limits and all(getattr(shop_blocks, k) == int(v) for k, v in limits.items())
+    limits = dict(re.findall(r"export const (MAX_\w+) = (\d+)", text + pages))
+    assert {"MAX_BLOCKS", "MAX_PAGES"} <= set(limits)
+    assert all(getattr(shop_blocks, k) == int(v) for k, v in limits.items())

@@ -25,6 +25,11 @@ The frontend operates on two clearly separated visual layers:
 - Incomplete or expired blocks are hidden from buyers; `getBlockIssue` supplies the reason shown in the Constructor and the page editor.
 - `link_url` and `video_url` are normalized on both sides (`src/data/shopLinks.ts`, `shop_blocks.py`): only http(s), `tel:` and Telegram targets, only YouTube videos. Never render a merchant URL that skipped this.
 
+### Shop pages (`theme_config.pages`)
+- The home page is `ThemeConfig` itself; extra pages live in `pages`. All blocks share one `blocks` list, and a page's `sections_order` decides where a block appears. A block belongs to exactly one page.
+- Read and change layouts through `getLayout` and the `pageId` argument of the operations in `shopBlocks.ts`. Code that should touch only the home page (templates, AI setup) uses `getHomeBlocks`.
+- A page `id` is also its URL and never changes after creation. In-shop links use `PageLink`. Limits must match `shop_blocks.py`.
+
 ### Page editor (`/editor/:slug`, flag `page_editor`)
 - The canvas is the real `StorefrontView`. Text becomes editable only inside `EditingContext`, through `EditableText`; the buyer storefront has no provider and renders plain text. New storefront text a merchant owns should use `EditableText`.
 - Every change goes through `usePageDraft().update`, so undo, autosave and publish keep working. Never call the theme API directly from the editor.

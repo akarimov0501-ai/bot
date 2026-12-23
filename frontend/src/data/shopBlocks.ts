@@ -14,7 +14,8 @@ import type {
  * Sotuvchi qo'shadigan bloklar. Tur yoki chegara o'zgarsa, backenddagi
  * `app/services/shop_blocks.py` ham yangilanishi shart.
  */
-export const MAX_BLOCKS = 20;
+/** Hamma sahifalar uchun birga. */
+export const MAX_BLOCKS = 60;
 export const MAX_FEATURED = 12;
 export const MAX_GALLERY = 9;
 export const MAX_REVIEWS = 10;
@@ -156,7 +157,41 @@ export function insertBlock(order: SectionId[], block: ShopBlock): SectionId[] {
   return next;
 }
 
-/** Bloklarni ro'yxatga ham, tartibga ham qo'shadi (jami MAX_BLOCKS gacha). */
+/** `null` — bosh sahifa. */
+export type PageId = string | null;
+
+export interface PageLayout {
+  order: SectionId[];
+  hidden: SectionId[];
+}
+
+/** Sahifadagi bo'limlar tartibi. Bosh sahifa bilan qo'shimcha sahifalar farqi shu yerda yopiladi. */
+export function getLayout(config: ThemeConfig, pageId: PageId): PageLayout {
+  const source = pageId === null ? config : config.pages?.find((p) => p.id === pageId);
+  return { order: source?.sections_order ?? [], hidden: source?.sections_hidden ?? [] };
+}
+
+function withLayout(
+  config: ThemeConfig,
+  pageId: PageId,
+  change: (layout: PageLayout) => Partial<PageLayout>,
+): ThemeConfig {
+  const { order, hidden } = { ...getLayout(config, pageId), ...change(getLayout(config, pageId)) };
+  const layout = { sections_order: order, sections_hidden: hidden };
+  if (pageId === null) return { ...config, ...layout };
+  return {
+    ...config,
+    pages: config.pages?.map((p) => (p.id === pageId ? { ...p, ...layout } : p)),
+  };
+}
+
+/** Bosh sahifadagi bloklar: shablon va AI boshqa sahifalarga tegmaydi. */
+export function getHomeBlocks(config: ThemeConfig): ShopBlock[] {
+  const elsewhere = new Set(config.pages?.flatMap((p) => p.sections_order));
+  return (config.blocks ?? []).filter((b) => !elsewhere.has(blockSectionId(b.id)));
+}
+
+/** Bosh sahifaga, har birini o'z turi uchun qulay joyga qo'shadi (jami MAX_BLOCKS gacha). */
 export function addBlocks(config: ThemeConfig, added: ShopBlock[]): ThemeConfig {
   const blocks = [...(config.blocks ?? [])];
   let order = config.sections_order;
@@ -172,10 +207,19 @@ export function addBlocks(config: ThemeConfig, added: ShopBlock[]): ThemeConfig 
 export type UpdateBlock = (block: ShopBlock) => Partial<ShopBlock>;
 
 /** Blokni `index` o'rniga qo'yadi (Tahrirxonada joyini sotuvchi tanlaydi). */
-export function insertBlockAt(config: ThemeConfig, block: ShopBlock, index: number): ThemeConfig {
-  const order = [...config.sections_order];
-  order.splice(index, 0, blockSectionId(block.id));
-  return { ...config, blocks: [...(config.blocks ?? []), block], sections_order: order };
+export function insertBlockAt(
+  config: ThemeConfig,
+  block: ShopBlock,
+  index: number,
+  pageId: PageId = null,
+): ThemeConfig {
+  return withLayout(
+    { ...config, blocks: [...(config.blocks ?? []), block] },
+    pageId,
+    ({ order }) => ({
+      order: [...order.slice(0, index), blockSectionId(block.id), ...order.slice(index)],
+    }),
+  );
 }
 
 export function patchBlock(config: ThemeConfig, id: string, update: UpdateBlock): ThemeConfig {
@@ -185,31 +229,47 @@ export function patchBlock(config: ThemeConfig, id: string, update: UpdateBlock)
   };
 }
 
-export function removeBlock(config: ThemeConfig, id: string): ThemeConfig {
+export function removeBlock(config: ThemeConfig, id: string, pageId: PageId = null): ThemeConfig {
   const section = blockSectionId(id);
-  return {
-    ...config,
-    blocks: config.blocks?.filter((b) => b.id !== id),
-    sections_order: config.sections_order.filter((k) => k !== section),
-    sections_hidden: config.sections_hidden?.filter((k) => k !== section),
-  };
+  return withLayout(
+    { ...config, blocks: config.blocks?.filter((b) => b.id !== id) },
+    pageId,
+    ({ order, hidden }) => ({
+      order: order.filter((k) => k !== section),
+      hidden: hidden.filter((k) => k !== section),
+    }),
+  );
 }
 
-export function toggleSection(config: ThemeConfig, section: SectionId): ThemeConfig {
-  const hidden = config.sections_hidden ?? [];
-  return {
-    ...config,
-    sections_hidden: hidden.includes(section)
+export function toggleSection(
+  config: ThemeConfig,
+  section: SectionId,
+  pageId: PageId = null,
+): ThemeConfig {
+  return withLayout(config, pageId, ({ hidden }) => ({
+    hidden: hidden.includes(section)
       ? hidden.filter((k) => k !== section)
       : [...hidden, section],
-  };
+  }));
 }
 
-export function moveSection(config: ThemeConfig, from: number, to: number): ThemeConfig {
-  const order = [...config.sections_order];
-  if (from === to || !order[from] || !order[to]) return config;
-  order.splice(to, 0, ...order.splice(from, 1));
-  return { ...config, sections_order: order };
+/** Ro'yxatdagi elementni ko'chiradi; o'rin noto'g'ri bo'lsa, ro'yxatning o'zi qaytadi. */
+export function moveItem<T>(items: T[], from: number, to: number): T[] {
+  if (from === to || !(from in items) || !(to in items)) return items;
+  const next = [...items];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
+}
+
+export function moveSection(
+  config: ThemeConfig,
+  from: number,
+  to: number,
+  pageId: PageId = null,
+): ThemeConfig {
+  const { order } = getLayout(config, pageId);
+  const next = moveItem(order, from, to);
+  return next === order ? config : withLayout(config, pageId, () => ({ order: next }));
 }
 
 export function getFeaturedProducts(block: ShopBlock, products: Product[]): Product[] {
@@ -277,6 +337,7 @@ export function normalizeBlocks(raw: unknown): ShopBlock[] {
     if (type === 'image_text' || type === 'countdown' || type === 'button') {
       block.button_label = str(b.button_label);
       block.link_url = normalizeLink(str(b.link_url)) ?? undefined;
+      block.link_page_id = str(b.link_page_id);
       block.link_category_id =
         typeof b.link_category_id === 'number' ? b.link_category_id : undefined;
     }

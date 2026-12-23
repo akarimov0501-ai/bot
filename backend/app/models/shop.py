@@ -50,6 +50,7 @@ def default_theme_config() -> dict[str, Any]:
         "blocks": [],
         "sections_order": ["hero", "announcement", "promos", "categories", "products", "info", "footer"],
         "sections_hidden": [],
+        "pages": [],
     }
 
 

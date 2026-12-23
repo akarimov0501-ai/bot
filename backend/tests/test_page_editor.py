@@ -6,11 +6,12 @@ from sqlalchemy import select
 from test_api import _reset_db
 from test_debts import OTHER, OWNER, _client, _h
 
+from app.api.v1.shops import _normalize_theme_config
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
 from app.models.core import FeatureFlag
 from app.models.shop import Shop
-from app.services.shop_blocks import normalize_blocks, normalize_link, normalize_video
+from app.services.shop_blocks import MAX_PAGES, normalize_blocks, normalize_link, normalize_video
 
 SHOP = "/shops/tahrir-shop"
 EDITOR = f"{SHOP}/editor"
@@ -219,3 +220,95 @@ def test_new_blocks_keep_only_known_fields():
         {"id": "v", "type": "video"},
     ]
     assert normalize_blocks(blocks) == blocks
+
+
+def _page(page_id: str, **extra) -> dict:
+    return {"id": page_id, "title": page_id.title(), "sections_order": [], **extra}
+
+
+def test_pages_are_normalized():
+    result = _normalize_theme_config(
+        {
+            "blocks": [
+                {"id": "home", "type": "text", "text": "Bosh sahifa"},
+                {"id": "a1", "type": "text", "text": "Biz"},
+                {"id": "a2", "type": "button", "button_label": "Batafsil", "link_page_id": "biz-haqimizda"},
+                {"id": "a3", "type": "button", "button_label": "Yo'q", "link_page_id": "yoq-sahifa"},
+                {"id": "lost", "type": "text", "text": "Joysiz"},
+            ],
+            "sections_order": ["hero", "block:home", "products"],
+            "sections_hidden": ["hero", "block:a1"],
+            "pages": [
+                {
+                    "id": "biz-haqimizda",
+                    "title": "  Biz haqimizda ",
+                    "sections_order": ["block:a1", "hero", "block:home", "block:a1", "block:yoq", 5],
+                    "sections_hidden": ["block:a1", "block:a2", "products"],
+                },
+                {"id": "biz-haqimizda", "title": "Takror", "sections_order": ["block:a2"]},
+                {"id": "aloqa", "title": " ", "in_menu": False, "sections_order": ["block:a1", "block:a2", "block:a3"]},
+                "x",
+            ],
+        }
+    )
+    assert result["pages"] == [
+        {
+            "id": "biz-haqimizda",
+            "title": "Biz haqimizda",
+            "in_menu": True,
+            "sections_order": ["block:a1"],
+            "sections_hidden": ["block:a1"],
+        },
+        {
+            "id": "aloqa",
+            "title": "Sahifa",
+            "in_menu": False,
+            "sections_order": ["block:a2", "block:a3"],
+            "sections_hidden": [],
+        },
+    ]
+    order = result["sections_order"]
+    assert [s for s in order if s.startswith("block:")] == ["block:home", "block:lost"]
+    assert result["sections_hidden"] == ["hero"]
+    blocks = {b["id"]: b for b in result["blocks"]}
+    assert blocks["a2"]["link_page_id"] == "biz-haqimizda"
+    assert "link_page_id" not in blocks["a3"]
+    # Qayta saqlash natijani o'zgartirmaydi
+    assert _normalize_theme_config(result) == result
+
+
+@pytest.mark.parametrize(
+    "page_id", ["", "Biz", "biz haqimizda", "../admin", "-a", "a-", "a--b", "a\n", "x" * 41, 7, None]
+)
+def test_bad_page_ids_are_dropped(page_id):
+    config = _normalize_theme_config({"pages": [{"id": page_id, "title": "X"}, _page("yaxshi")]})
+    assert [p["id"] for p in config["pages"]] == ["yaxshi"]
+
+
+def test_page_limit():
+    pages = [_page(f"p{i}") for i in range(MAX_PAGES + 3)]
+    assert len(_normalize_theme_config({"pages": pages})["pages"]) == MAX_PAGES
+
+
+def test_pages_reach_buyers_after_publish():
+    async def scenario():
+        async with _client() as client:
+            config = await _setup(client)
+            draft = {
+                **config,
+                "blocks": [{"id": "t1", "type": "text", "text": "Biz haqimizda"}],
+                "pages": [_page("biz", sections_order=["block:t1"])],
+            }
+            body = {"theme_config": draft, "base_rev": 0}
+            saved = await client.put(f"{EDITOR}/draft", headers=_h(OWNER), json=body)
+            assert saved.status_code == 200
+            assert (await _public_shop(client))["theme_config"]["pages"] == []
+
+            body["theme_config"] = saved.json()["draft"]["config"]
+            published = await client.post(f"{EDITOR}/publish", headers=_h(OWNER), json=body)
+            assert published.status_code == 200
+            public = (await _public_shop(client))["theme_config"]
+            assert public["pages"][0]["sections_order"] == ["block:t1"]
+            assert "block:t1" not in public["sections_order"]
+
+    anyio.run(scenario)

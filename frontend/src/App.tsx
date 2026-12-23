@@ -62,7 +62,7 @@ export default function App() {
         <Route path="/catalog" element={<Catalog />} />
         <Route path="/market" element={<Market />} />
         <Route path="/my-orders" element={<MyOrders />} />
-        <Route path="/shop/:slug" element={<Storefront />} />
+        <Route path="/shop/:slug/:page?" element={<Storefront />} />
         <Route path="/constructor" element={<Constructor />} />
         <Route path="/constructor/:slug" element={<Constructor />} />
         <Route

@@ -1,4 +1,5 @@
 import { blockSectionId, insertBlock, normalizeBlocks } from './shopBlocks';
+import { normalizePages } from './shopPages';
 import { isShopStyle } from './shopStyles';
 import { defaultTheme, demoCategories, demoProducts, demoShop } from './mock';
 import type {
@@ -61,7 +62,7 @@ export function setActiveShopSlug(slug: string): void {
 export function normalizeThemeConfig(raw?: Partial<ThemeConfig> | null): ThemeConfig {
   const base = structuredClone(defaultTheme);
   if (!raw || typeof raw !== 'object') {
-    return { ...base, sections_hidden: [] };
+    return { ...base, sections_hidden: [], pages: [] };
   }
 
   const rawTheme = raw.theme;
@@ -148,15 +149,21 @@ export function normalizeThemeConfig(raw?: Partial<ThemeConfig> | null): ThemeCo
       }
     }
   }
+  base.pages = normalizePages(
+    raw.pages,
+    blocks.map((b) => blockSectionId(b.id)).filter((s) => !order.includes(s)),
+  );
+  const onPages = new Set(base.pages.flatMap((p) => p.sections_order));
   for (const b of blocks) {
-    if (!order.includes(blockSectionId(b.id))) order = insertBlock(order, b);
+    const section = blockSectionId(b.id);
+    if (!order.includes(section) && !onPages.has(section)) order = insertBlock(order, b);
   }
   base.sections_order = order;
 
   const hidden: SectionId[] = [];
   if (Array.isArray(raw.sections_hidden)) {
     for (const s of raw.sections_hidden) {
-      if (validSections.has(s) && !hidden.includes(s)) {
+      if (order.includes(s) && !hidden.includes(s)) {
         hidden.push(s);
       }
     }

@@ -266,6 +266,21 @@ export const GripIcon = (p: P) => (
   </Svg>
 );
 
+export const HomeIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m3 11 9-8 9 8" />
+    <path d="M5 9.5V21h14V9.5" />
+  </Svg>
+);
+
+export const PagesIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M8 3h8l4 4v10H8z" />
+    <path d="M16 3v4h4" />
+    <path d="M8 7H4v14h12v-4" />
+  </Svg>
+);
+
 export const LayersIcon = (p: P) => (
   <Svg {...p}>
     <path d="m12 2 10 5-10 5L2 7z" />

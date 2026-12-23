@@ -143,6 +143,7 @@ export function SectionSettings({
           patch={(change) => update((c) => patchBlock(c, block.id, change), `panel.${block.id}`)}
           categories={categories}
           products={products}
+          pages={config.pages ?? []}
         />
       ) : null;
     }

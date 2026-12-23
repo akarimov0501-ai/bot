@@ -53,6 +53,7 @@ import {
   patchBlock,
   removeBlock,
   toggleSection,
+  type PageId,
 } from '@/data/shopBlocks';
 import { applyTemplate, getTemplateFor, type ShopTemplate } from '@/data/shopTemplates';
 import {
@@ -186,6 +187,7 @@ function ConstructorContent() {
   const [isOwner, setIsOwner] = useState(true);
   const debtLedgerEnabled = useFeature('debt_ledger');
   const editorEnabled = useFeature('page_editor');
+  const [previewPage, setPreviewPage] = useState<PageId>(null);
   const [authWarning, setAuthWarning] = useState('');
 
   const [categories, setCategories] = useState<Category[]>(initialCatalog.categories);
@@ -1597,6 +1599,8 @@ function ConstructorContent() {
                     categories={categories}
                     products={products}
                     interactive={false}
+                    pageId={previewPage}
+                    onOpenPage={setPreviewPage}
                   />
                 </ThemeProvider>
               </div>

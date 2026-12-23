@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { CheckIcon, CopyIcon } from '@/components/ui/icons';
-import { addBlocks, createBlock, normalizeBlocks } from '@/data/shopBlocks';
+import { addBlocks, createBlock, getHomeBlocks, normalizeBlocks } from '@/data/shopBlocks';
 import { getShopStyle, isShopStyle } from '@/data/shopStyles';
 import type {
   BlockType,
@@ -225,6 +225,7 @@ export function applyBlocksFromAi(
   const key = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
   let blocks = [...(prev.blocks ?? [])];
   const added: ShopBlock[] = [];
+  const home = new Set(getHomeBlocks(prev).map((b) => b.id));
 
   for (const raw of ai.blocks) {
     const type = raw?.type as BlockType;
@@ -245,7 +246,7 @@ export function applyBlocksFromAi(
         ends_at: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(deadline) ? `${deadline}:00+05:00` : undefined,
       },
     ]);
-    const same = [...blocks, ...added].find((b) => b.type === type);
+    const same = [...blocks.filter((b) => home.has(b.id)), ...added].find((b) => b.type === type);
     if (!same) {
       added.push(clean);
       continue;

@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ApiError, fetchStorefront } from '@/api/client';
 import { BlockPicker } from '@/components/constructor/BlockPicker';
 import { ThemeTab } from '@/components/constructor/tabs/ThemeTab';
+import { PagesPanel } from '@/components/editor/PagesPanel';
 import { SectionFrame } from '@/components/editor/SectionFrame';
 import { SectionOrder } from '@/components/editor/SectionOrder';
 import { SectionSettings } from '@/components/editor/SectionSettings';
@@ -18,6 +19,7 @@ import {
   EyeIcon,
   EyeOffIcon,
   LayersIcon,
+  PagesIcon,
   PaletteIcon,
   PencilIcon,
   PlusIcon,
@@ -35,18 +37,32 @@ import {
   createBlock,
   findBlock,
   getBlockIssue,
+  getLayout,
   getSectionLabel,
   insertBlockAt,
+  moveItem,
   moveSection,
   removeBlock,
   toggleSection,
+  type PageId,
 } from '@/data/shopBlocks';
+import {
+  HOME_TITLE,
+  addPage,
+  createPageId,
+  duplicatePage,
+  findPage,
+  patchPage,
+  removePage,
+  shopPath,
+  type PagePreset,
+} from '@/data/shopPages';
 import { normalizeShop } from '@/data/shopStore';
 import { applyTemplate } from '@/data/shopTemplates';
 import { resolveAppRole } from '@/utils/role';
 import type { BlockType, Category, Product, SectionId, Shop, ShopBlock } from '@/types';
 
-type Panel = 'settings' | 'order' | 'design' | 'add';
+type Panel = 'settings' | 'pages' | 'order' | 'design' | 'add';
 type Device = 'phone' | 'desktop';
 
 interface Toast {
@@ -155,6 +171,7 @@ export default function PageEditor() {
   const page = usePageDraft(slug);
   const { config, update } = page;
 
+  const [openPageId, setOpenPageId] = useState<PageId>(null);
   const [selected, setSelected] = useState<SectionId | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [insertAt, setInsertAt] = useState<number | null>(null);
@@ -163,6 +180,7 @@ export default function PageEditor() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [leaving, setLeaving] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     resolveAppRole(location.search, 'seller');
@@ -177,11 +195,14 @@ export default function PageEditor() {
   const products = useMemo(() => catalog?.products ?? [], [catalog]);
   const blocks = config.blocks ?? [];
   const isFull = blocks.length >= MAX_BLOCKS;
-  // "Orqaga" bosilganda tanlangan blok yo'qolgan bo'lishi mumkin
-  const current = selected && config.sections_order.includes(selected) ? selected : null;
-  const currentIndex = current ? config.sections_order.indexOf(current) : -1;
+  // "Orqaga" bosilganda ochiq sahifa yoki tanlangan blok yo'qolgan bo'lishi mumkin
+  const openedPage = findPage(config, openPageId);
+  const pageId: PageId = openedPage?.id ?? null;
+  const layout = getLayout(config, pageId);
+  const current = selected && layout.order.includes(selected) ? selected : null;
+  const currentIndex = current ? layout.order.indexOf(current) : -1;
   const currentBlock = current ? findBlock(blocks, current) : undefined;
-  const currentHidden = Boolean(current && config.sections_hidden?.includes(current));
+  const currentHidden = Boolean(current && layout.hidden.includes(current));
   const currentLabel = current ? getSectionLabel(current, currentBlock) : '';
   const activePanel = panel === 'settings' && !current ? null : panel;
   /** Kompyuterda yon panel doim ochiq turadi. */
@@ -203,6 +224,47 @@ export default function PageEditor() {
     setPanel((p) => (p === 'settings' && id ? p : null));
   };
 
+  const openPage = (id: PageId) => {
+    if (id === pageId) return;
+    setOpenPageId(id);
+    setSelected(null);
+    setInsertAt(null);
+    canvasRef.current?.scrollTo(0, 0);
+  };
+
+  const showNewPage = (id: string) => {
+    openPage(id);
+    setPanel(null);
+  };
+
+  const createPage = (title: string, preset?: PagePreset) => {
+    const id = createPageId(title, config.pages ?? []);
+    update((c) => addPage(c, id, title, preset));
+    showNewPage(id);
+  };
+
+  const copyPage = (id: string) => {
+    const newId = createPageId(id, config.pages ?? []);
+    update((c) => duplicatePage(c, id, newId));
+    showNewPage(newId);
+  };
+
+  const deletePage = (id: string) => {
+    update((c) => removePage(c, id));
+    openPage(null);
+    setToast({
+      text: "Sahifa o'chirildi",
+      action: {
+        label: 'Qaytarish',
+        onClick: () => {
+          page.undo();
+          setOpenPageId(id);
+          setToast(null);
+        },
+      },
+    });
+  };
+
   const openPanel = (next: Panel) => {
     if (next === 'add') setInsertAt(null);
     setPanel((p) => (p === next ? null : next));
@@ -212,7 +274,11 @@ export default function PageEditor() {
   const addBlock = (type: BlockType) => {
     const block = createBlock(type, blocks);
     const id = blockSectionId(block.id);
-    update((c) => (insertAt === null ? addBlocks(c, [block]) : insertBlockAt(c, block, insertAt)));
+    update((c) =>
+      insertAt === null && pageId === null
+        ? addBlocks(c, [block])
+        : insertBlockAt(c, block, insertAt ?? layout.order.length, pageId),
+    );
     const writable = type === 'text' || type === 'button';
     setSelected(id);
     setPanel(writable ? null : 'settings');
@@ -220,20 +286,20 @@ export default function PageEditor() {
   };
 
   const move = (from: number, to: number) => {
-    const id = config.sections_order[from];
-    update((c) => moveSection(c, from, to));
+    const id = layout.order[from];
+    update((c) => moveSection(c, from, to, pageId));
     if (id === current) scrollToSection(id);
   };
 
   const duplicate = (block: ShopBlock) => {
     const copy: ShopBlock = { ...structuredClone(block), id: createBlock(block.type, blocks).id };
-    update((c) => insertBlockAt(c, copy, currentIndex + 1));
+    update((c) => insertBlockAt(c, copy, currentIndex + 1, pageId));
     setSelected(blockSectionId(copy.id));
     scrollToSection(blockSectionId(copy.id));
   };
 
   const remove = (block: ShopBlock) => {
-    update((c) => removeBlock(c, block.id));
+    update((c) => removeBlock(c, block.id, pageId));
     select(null);
     setToast({
       text: "Blok o'chirildi",
@@ -249,15 +315,18 @@ export default function PageEditor() {
 
   const handlePublish = async () => {
     if (!(await page.publish())) return;
+    const hiddenSections = new Set(
+      [config, ...(config.pages ?? [])].flatMap((p) => p.sections_hidden ?? []),
+    );
     const incomplete = blocks.filter(
       (b) =>
-        !config.sections_hidden?.includes(blockSectionId(b.id)) && getBlockIssue(b, products),
+        !hiddenSections.has(blockSectionId(b.id)) && getBlockIssue(b, products),
     ).length;
     setToast({
       text: incomplete
         ? `Chop etildi. ${incomplete} ta blok to'ldirilmagan, xaridorga ko'rinmaydi`
         : 'Chop etildi',
-      link: { label: "Do'konni ko'rish", to: `/shop/${slug}` },
+      link: { label: "Do'konni ko'rish", to: shopPath(slug, pageId) },
     });
   };
 
@@ -335,13 +404,13 @@ export default function PageEditor() {
     update,
     frame: (id, node) => {
       const block = findBlock(blocks, id);
-      const index = config.sections_order.indexOf(id);
+      const index = layout.order.indexOf(id);
       return (
         <SectionFrame
           id={id}
           label={getSectionLabel(id, block)}
           selected={current === id}
-          hidden={config.sections_hidden?.includes(id) ?? false}
+          hidden={layout.hidden.includes(id)}
           issue={block ? getBlockIssue(block, products) : null}
           canInsert={!isFull}
           onSelect={() => select(id)}
@@ -355,6 +424,17 @@ export default function PageEditor() {
         </SectionFrame>
       );
     },
+    emptyPage: (
+      <div className="px-4 pt-6">
+        <button
+          type="button"
+          onClick={() => openPanel('add')}
+          className="grid min-h-[140px] w-full place-items-center rounded-[var(--shop-radius)] border border-dashed border-[var(--shop-muted)] p-4 text-center text-sm font-semibold text-[var(--shop-muted)]"
+        >
+          Sahifa hali bo&apos;sh. Birinchi blokni qo&apos;shing
+        </button>
+      </div>
+    ),
   };
 
   const canvas = (
@@ -365,6 +445,8 @@ export default function PageEditor() {
         products={products}
         interactive={false}
         responsiveDesktop={device === 'desktop'}
+        pageId={pageId}
+        onOpenPage={openPage}
       />
     </ThemeProvider>
   );
@@ -388,7 +470,7 @@ export default function PageEditor() {
         compact
         icon={<ChevronDownIcon />}
         label="Pastga"
-        disabled={currentIndex === config.sections_order.length - 1}
+        disabled={currentIndex === layout.order.length - 1}
         onClick={() => move(currentIndex, currentIndex + 1)}
       />
       {currentBlock && (
@@ -402,7 +484,7 @@ export default function PageEditor() {
       <BarButton
         icon={currentHidden ? <EyeIcon /> : <EyeOffIcon />}
         label={currentHidden ? "Ko'rsatish" : 'Yashirish'}
-        onClick={() => update((c) => toggleSection(c, current))}
+        onClick={() => update((c) => toggleSection(c, current, pageId))}
       />
       {currentBlock && (
         <BarButton
@@ -417,6 +499,7 @@ export default function PageEditor() {
 
   const panelTitle: Record<Panel, string> = {
     settings: currentLabel,
+    pages: 'Sahifalar',
     order: "Bo'limlar tartibi",
     design: 'Dizayn',
     add: 'Qaysi blokni qo‘shamiz?',
@@ -443,7 +526,10 @@ export default function PageEditor() {
           <ArrowLeftIcon />
         </button>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-sm font-extrabold">Tahrirxona</h1>
+          <h1 className="truncate text-sm font-extrabold">
+            <span className="sr-only">Tahrirxona: </span>
+            {openedPage ? openedPage.title || 'Nomsiz sahifa' : HOME_TITLE}
+          </h1>
           <p
             role="status"
             className={`truncate text-xs ${page.saveError ? 'text-rose-300' : 'text-zinc-400'}`}
@@ -521,19 +607,22 @@ export default function PageEditor() {
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <main
+          ref={canvasRef}
           className="editor-canvas min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-zinc-900 lg:p-6"
           onClick={(e) => {
             if (e.target === e.currentTarget) select(null);
           }}
         >
           <div
-            className={`mx-auto w-full lg:overflow-hidden lg:rounded-2xl ${
+            className={`mx-auto flex min-h-full w-full flex-col lg:min-h-0 lg:overflow-hidden lg:rounded-2xl ${
               device === 'desktop' ? 'lg:max-w-[920px]' : 'lg:max-w-[400px]'
             }`}
           >
             {previewing ? (
               // React 18 turlarida `inert` yo'q, brauzerlar esa qo'llaydi
-              <div {...{ inert: '' }}>{canvas}</div>
+              <div className="flex grow flex-col" {...{ inert: '' }}>
+                {canvas}
+              </div>
             ) : (
               <EditingContext.Provider value={editing}>{canvas}</EditingContext.Provider>
             )}
@@ -548,6 +637,12 @@ export default function PageEditor() {
             } shrink-0 flex-col border-t border-white/10 bg-zinc-900 lg:flex lg:h-auto lg:w-[400px] lg:border-l lg:border-t-0`}
           >
             <div className="hidden shrink-0 gap-1 border-b border-white/10 p-2 lg:flex">
+              <BarButton
+                icon={<PagesIcon />}
+                label="Sahifalar"
+                active={shownPanel === 'pages'}
+                onClick={() => setPanel('pages')}
+              />
               <BarButton
                 icon={<LayersIcon />}
                 label="Tartib"
@@ -598,14 +693,36 @@ export default function PageEditor() {
                   update={update}
                 />
               )}
+              {shownPanel === 'pages' && (
+                <PagesPanel
+                  config={config}
+                  products={products}
+                  pageId={pageId}
+                  onOpen={openPage}
+                  onMove={(from, to) =>
+                    update((c) => ({ ...c, pages: moveItem(c.pages ?? [], from, to) }))
+                  }
+                  onToggleMenu={(id) =>
+                    update((c) => patchPage(c, id, { in_menu: !findPage(c, id)?.in_menu }))
+                  }
+                  onRename={(id, title) =>
+                    update((c) => patchPage(c, id, { title }), `page.${id}.title`)
+                  }
+                  onDuplicate={copyPage}
+                  onRemove={deletePage}
+                  onCreate={createPage}
+                />
+              )}
               {shownPanel === 'order' && (
                 <>
                   <p className="text-sm text-zinc-300">
-                    Chap tomonidagi nuqtalardan ushlab suring. Ko&apos;zcha bo&apos;limni xaridordan
-                    yashiradi.
+                    {layout.order.length
+                      ? "Chap tomonidagi nuqtalardan ushlab suring. Ko'zcha bo'limni xaridordan yashiradi."
+                      : "Bu sahifada hali blok yo'q."}
                   </p>
                   <SectionOrder
-                    config={config}
+                    layout={layout}
+                    blocks={blocks}
                     products={products}
                     selected={current}
                     onSelect={(id) => {
@@ -613,7 +730,7 @@ export default function PageEditor() {
                       scrollToSection(id);
                     }}
                     onMove={move}
-                    onToggle={(id) => update((c) => toggleSection(c, id))}
+                    onToggle={(id) => update((c) => toggleSection(c, id, pageId))}
                   />
                   {page.hasChanges && (
                     <button
@@ -684,6 +801,11 @@ export default function PageEditor() {
                 </>
               ) : (
                 <>
+                  <BarButton
+                    icon={<PagesIcon />}
+                    label="Sahifalar"
+                    onClick={() => openPanel('pages')}
+                  />
                   <BarButton
                     icon={<PlusIcon />}
                     label="Blok"

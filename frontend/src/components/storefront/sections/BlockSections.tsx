@@ -20,6 +20,7 @@ import {
 import { useTheme } from '@/context/ThemeContext';
 import { getBlockIssue, getFeaturedProducts } from '@/data/shopBlocks';
 import { normalizeLink, parseVideo } from '@/data/shopLinks';
+import { findPage } from '@/data/shopPages';
 import type { BenefitIcon, Product, ShopBlock } from '@/types';
 import {
   EditableText,
@@ -30,6 +31,7 @@ import {
   useEditing,
 } from '../editing';
 import { ProductCard } from './ProductSection';
+import { PageLink, type PageLinkProps } from './SiteHeader';
 
 interface BlockProps {
   block: ShopBlock;
@@ -39,6 +41,7 @@ interface BlockProps {
   responsiveDesktop: boolean;
   onInspect?: (p: Product) => void;
   onGoToProducts: (categoryId?: number) => void;
+  pageLink: PageLinkProps;
 }
 
 const CARD =
@@ -116,17 +119,15 @@ function BlockShell({ block, children }: { block: ShopBlock; children?: ReactNod
   );
 }
 
-/** Blok tugmasi: kategoriyaga, saytga yoki telefonga olib boradi. */
+/** Blok tugmasi: kategoriyaga, sahifaga, saytga yoki telefonga olib boradi. */
 function BlockAction({
   block,
   className,
   onGoToProducts,
-}: {
-  block: ShopBlock;
-  className: string;
-  onGoToProducts: BlockProps['onGoToProducts'];
-}) {
+  pageLink,
+}: Pick<BlockProps, 'block' | 'onGoToProducts' | 'pageLink'> & { className: string }) {
   const editing = useEditing();
+  const { theme } = useTheme();
   if (editing) {
     return (
       <span className={className}>
@@ -152,6 +153,14 @@ function BlockAction({
       >
         {block.button_label}
       </a>
+    );
+  }
+  const page = findPage(theme, block.link_page_id ?? null);
+  if (page) {
+    return (
+      <PageLink {...pageLink} pageId={page.id} className={className}>
+        {block.button_label}
+      </PageLink>
     );
   }
   return (
@@ -196,10 +205,15 @@ function TextBlock({ block }: BlockProps) {
   );
 }
 
-function ButtonBlock({ block, onGoToProducts }: BlockProps) {
+function ButtonBlock({ block, onGoToProducts, pageLink }: BlockProps) {
   return (
     <section className={`px-4 pt-6 ${block.align === 'center' ? 'text-center' : ''}`}>
-      <BlockAction block={block} className={buttonClass()} onGoToProducts={onGoToProducts} />
+      <BlockAction
+        block={block}
+        className={buttonClass()}
+        onGoToProducts={onGoToProducts}
+        pageLink={pageLink}
+      />
     </section>
   );
 }
@@ -347,7 +361,7 @@ function FeaturedBlock({
   );
 }
 
-function CountdownBlock({ block, onGoToProducts }: BlockProps) {
+function CountdownBlock({ block, onGoToProducts, pageLink }: BlockProps) {
   const editing = useEditing();
   const end = Date.parse(block.ends_at ?? '');
   const [now, setNow] = useState(Date.now);
@@ -403,6 +417,7 @@ function CountdownBlock({ block, onGoToProducts }: BlockProps) {
             block={block}
             className="mt-3 inline-flex min-h-[44px] items-center px-3 text-sm font-bold underline underline-offset-4"
             onGoToProducts={onGoToProducts}
+            pageLink={pageLink}
           />
         )}
       </div>
@@ -474,7 +489,7 @@ function BenefitsBlock({ block, responsiveDesktop }: BlockProps) {
   );
 }
 
-function ImageTextBlock({ block, responsiveDesktop, onGoToProducts }: BlockProps) {
+function ImageTextBlock({ block, responsiveDesktop, onGoToProducts, pageLink }: BlockProps) {
   const editing = useEditing();
   const hasText = Boolean(block.title || block.text || block.button_label || editing);
   return (
@@ -524,6 +539,7 @@ function ImageTextBlock({ block, responsiveDesktop, onGoToProducts }: BlockProps
                 block={block}
                 className={buttonClass({ className: 'mt-4' })}
                 onGoToProducts={onGoToProducts}
+                pageLink={pageLink}
               />
             )}
           </div>

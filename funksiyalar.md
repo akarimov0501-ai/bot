@@ -44,17 +44,19 @@ buyurtma sotuvchining kanaliga tushadi.
 
 ### F-004 bo'yicha eslatmalar (kod ko'rib chiqildi)
 
-**Holat:** 1-bosqich 🧪 Sinovda bo'limida, 2 va 3-bosqich g'oya holatida.
+**Holat:** 1-bosqich va 2-bosqichning sahifalar qismi 🧪 Sinovda bo'limida, qolgani g'oya holatida.
 
 **1-bosqich: blokli muharrir**
 - [x] Bloklar kutubxonasi: matn, rasm, galereya, video, tugma, afzalliklar, mijozlar fikri, xarita, taymer
-- [x] Blok qo'shish, nusxalash, o'chirish, surib joylashtirish; bitta blokni bir necha marta ishlatish (20 tagacha)
+- [x] Blok qo'shish, nusxalash, o'chirish, surib joylashtirish; bitta blokni bir necha marta ishlatish
 - [x] Matn sahifaning o'zida yoziladi; rasm bosilsa, sozlamasi ochiladi
 - [x] Qoralama va "Chop etish" tugmasi, orqaga qaytarish
 - [x] Eski do'konlar dizayni o'zgarmasdan yangi muharrirga o'tadi
 
 **2-bosqich: to'liq sayt**
-- [ ] Bir nechta sahifa va menyu ("Biz haqimizda", "Yetkazib berish")
+- [x] Bir nechta sahifa va menyu ("Biz haqimizda", "Yetkazib berish"): 8 tagacha sahifa, jami 60 ta blok
+- [ ] Bitta sahifaga Telegram ichida ochiladigan havola (hozir `startapp=shop_...` faqat bosh sahifani ochadi)
+- [ ] Blokni boshqa sahifaga ko'chirish
 - [x] Soha bo'yicha tayyor shablonlar (bitta sahifa uchun, 8 ta soha)
 - [ ] Ariza formalari (javoblar Telegramga keladi)
 - [ ] Versiyalar tarixi
@@ -258,21 +260,24 @@ ko'radi, do'konlar o'rtasida "qarzdorlar ro'yxati" qilinmaydi (shaxsiy ma'lumot)
 - [ ] **Hammaga yoqishdan oldin:** maxfiylik siyosatining 2-bo'limiga (maqsadlar) xaridor roziligi bilan
       chegirmalar haqida xabar yuborish qo'shiladi
 
-### F-004: Tahrirxona, 1-bosqich (blokli muharrir)
+### F-004: Tahrirxona, 1-bosqich (blokli muharrir) va sahifalar
 - **Kimga:** sotuvchi
 - **Nima qiladi:** do'kon sahifasi o'z ko'rinishida ochiladi: matn ustiga bosib yoziladi, bloklar qo'shiladi,
   suriladi, nusxalanadi va o'chiriladi. O'zgarishlar qoralamada turadi, xaridorga "Chop etish"dan keyin chiqadi
+- **Sahifalar:** "Sahifalar" bo'limida yangi sahifa ochiladi (tayyor yoki o'z nomi bilan), menyudagi joyi suriladi.
+  Manzili `/shop/<do'kon>/<sahifa>`, nomi o'zgarsa ham manzil o'zgarmaydi. To'ldirilmagan sahifa menyuda chiqmaydi
 - **Qayerda:** Konstruktor → "Tahrirxona" kartasi (`/editor/:slug`), faqat do'kon egasiga
 - **Kalit:** `page_editor`. Vitrina uslublari, soha shablonlari va blok qo'shish ham shu kalit ortida
 - **Branch:** `claude/clever-edison-mbyay6` (uslub, blok va shablonlar `claude/tender-johnson-7bix1p`dan qo'shilgan)
 
 **Sinov**
 - [x] Backend testlari o'tdi, migratsiya (`0013`) PostgreSQL'da oldinga va orqaga sinaldi
-- [x] Frontend yig'ildi, brauzer testlari yozildi (`frontend/e2e/page-editor.spec.ts`)
+- [x] Frontend yig'ildi, brauzer testlari yozildi (`frontend/e2e/page-editor.spec.ts`, `shop-pages.spec.ts`)
 - [x] Telefon va kompyuter o'lchamida brauzerda sinaldi
 - [ ] Haqiqiy botda (Telegramda) telefonda sinaldi: matn yozish, klaviatura ochilganda ko'rinish, surish
 - [ ] Yandex xarita va YouTube video haqiqiy do'konda ochildi
 - [ ] Rasm yuklash haqiqiy serverda sinaldi
+- [ ] Telegramda sahifalar orasida yurish va telefonning "orqaga" tugmasi sinaldi
 
 ## ✅ Tayyor, chiqarish navbatida
 

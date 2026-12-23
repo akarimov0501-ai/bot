@@ -171,6 +171,7 @@ export function SectionsTab({
                     patch={(update) => patchBlock(block.id, update)}
                     categories={categories}
                     products={products}
+                    pages={theme.pages ?? []}
                   />
                   {confirmId === block.id ? (
                     <div className="flex flex-wrap items-center gap-2 text-sm">

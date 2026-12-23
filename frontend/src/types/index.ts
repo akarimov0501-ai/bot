@@ -64,8 +64,9 @@ export interface ShopBlock {
   text?: string;
   image_url?: string;
   button_label?: string;
-  /** Tashqi havola yoki tel:. Bo'lsa, `link_category_id` ishlatilmaydi. */
+  /** Tugma manzili: tashqi havola (yoki tel:), do'kon sahifasi yoki kategoriya. Faqat bittasi bo'ladi. */
   link_url?: string;
+  link_page_id?: string;
   link_category_id?: number;
   /** YouTube havolasi (data/shopLinks.ts). */
   video_url?: string;
@@ -77,6 +78,16 @@ export interface ShopBlock {
   benefits?: BenefitItem[];
   /** Toshkent vaqti bilan: 2026-12-31T23:59:00+05:00 */
   ends_at?: string;
+}
+
+/** Qo'shimcha sahifa. Bosh sahifa bu ro'yxatda yo'q: u `ThemeConfig`ning o'zida. */
+export interface ShopPage {
+  /** Manzili ham shu: /shop/<do'kon>/<id>. Sahifa nomi o'zgarsa ham o'zgarmaydi. */
+  id: string;
+  title: string;
+  in_menu: boolean;
+  sections_order: SectionId[];
+  sections_hidden: SectionId[];
 }
 
 export interface PromoBanner {
@@ -125,6 +136,8 @@ export interface ThemeConfig {
   sections_order: SectionId[];
   /** Ko'rsatilmaydigan bloklar (reja 4.1.4 — blokni yoqib/o'chirish). */
   sections_hidden?: SectionId[];
+  /** Bloklar hamma sahifalar uchun bitta `blocks` ro'yxatida, joyi esa sahifa tartibida turadi. */
+  pages?: ShopPage[];
 }
 
 export interface Category {

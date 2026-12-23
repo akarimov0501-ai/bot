@@ -1,5 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { patchBlock } from '@/data/shopBlocks';
+import { MAX_PAGE_TITLE, patchPage } from '@/data/shopPages';
 import type { BenefitItem, ReviewItem, SectionId, ShopBlock, ThemeConfig } from '@/types';
 
 /**
@@ -10,6 +11,8 @@ export interface StorefrontEditing {
   /** `key` bir xil bo'lgan ketma-ket o'zgarishlar bitta "orqaga" qadamiga birlashadi. */
   update: (change: (config: ThemeConfig) => ThemeConfig, key?: string) => void;
   frame: (section: SectionId, node: ReactNode) => ReactNode;
+  /** Sahifada hali blok yo'q bo'lsa, uning o'rnida chiqadi. */
+  emptyPage: ReactNode;
 }
 
 export const EditingContext = createContext<StorefrontEditing | null>(null);
@@ -29,6 +32,11 @@ type PlainTextKey = Exclude<keyof ThemeConfig['texts'], 'faqs'>;
 export const shopText = (name: PlainTextKey): TextTarget => ({
   key: `texts.${name}`,
   apply: (c, value) => ({ ...c, texts: { ...c.texts, [name]: value } }),
+});
+
+export const pageTitle = (id: string): TextTarget => ({
+  key: `page.${id}.title`,
+  apply: (c, title) => patchPage(c, id, { title: title.slice(0, MAX_PAGE_TITLE) }),
 });
 
 export const promoTitle = (id: number): TextTarget => ({

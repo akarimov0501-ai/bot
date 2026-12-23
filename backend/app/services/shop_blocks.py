@@ -1,6 +1,7 @@
-"""Sotuvchi vitrinaga qo'shadigan bloklarni tekshirish va tozalash.
+"""Sotuvchi vitrinaga qo'shadigan blok va sahifalarni tekshirish va tozalash.
 
-Turlar va chegaralar `frontend/src/data/shopBlocks.ts` bilan bir xil bo'lishi shart.
+Turlar va chegaralar `frontend/src/data/shopBlocks.ts` va `shopPages.ts` bilan bir xil bo'lishi
+shart.
 """
 
 import re
@@ -22,12 +23,17 @@ BLOCK_TYPES = (
 )
 BLOCK_BACKGROUNDS = ("card", "soft")
 BENEFIT_ICONS = ("truck", "shield", "clock", "card", "spark", "tag", "package", "phone")
-MAX_BLOCKS = 20
+# Hamma sahifalar uchun birga
+MAX_BLOCKS = 60
+MAX_PAGES = 8
+MAX_PAGE_TITLE = 40
 MAX_FEATURED = 12
 MAX_GALLERY = 9
 MAX_REVIEWS = 10
 MAX_BENEFITS = 6
 
+# Sahifa id si uning manzili ham: /shop/<do'kon>/<sahifa>
+_PAGE_ID_RE = re.compile(r"(?=.{1,40}$)[a-z0-9]+(-[a-z0-9]+)*")
 _BLOCK_ID_RE = re.compile(r"[a-z0-9]{1,16}")
 _TASHKENT = timezone(timedelta(hours=5))
 _DOMAIN_RE = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+", re.I)
@@ -133,7 +139,11 @@ def _normalize_block(raw: dict[str, Any]) -> dict[str, Any]:
         block["button_label"] = _text(raw.get("button_label"), 40)
         block["link_url"] = normalize_link(raw.get("link_url"))
         if block["link_url"] is None:
-            block["link_category_id"] = _int(raw.get("link_category_id"))
+            page_id = raw.get("link_page_id")
+            if isinstance(page_id, str) and _PAGE_ID_RE.fullmatch(page_id):
+                block["link_page_id"] = page_id
+            else:
+                block["link_category_id"] = _int(raw.get("link_category_id"))
     if kind == "video":
         block["video_url"] = normalize_video(raw.get("video_url"))
     elif kind == "map":
@@ -202,3 +212,37 @@ def normalize_blocks(raw: Any) -> list[dict[str, Any]]:
         if len(blocks) == MAX_BLOCKS:
             break
     return blocks
+
+
+def _section_list(value: Any, allowed: set[str]) -> list[str]:
+    """Ro'yxatdagi ruxsat etilgan bo'limlar, takrorlanmasdan."""
+    if not isinstance(value, list):
+        return []
+    return list(dict.fromkeys(s for s in value if isinstance(s, str) and s in allowed))
+
+
+def normalize_pages(raw: Any, free_blocks: set[str]) -> list[dict[str, Any]]:
+    """Qo'shimcha sahifalar. Bitta blok faqat bitta sahifada turadi.
+
+    `free_blocks` - bosh sahifada ishlatilmagan bloklar bo'limlari (`block:<id>`).
+    """
+    pages: list[dict[str, Any]] = []
+    free = set(free_blocks)
+    for item in _dicts(raw, MAX_PAGES):
+        page_id = item.get("id")
+        if not isinstance(page_id, str) or not _PAGE_ID_RE.fullmatch(page_id):
+            continue
+        if any(p["id"] == page_id for p in pages):
+            continue
+        order = _section_list(item.get("sections_order"), free)
+        free.difference_update(order)
+        pages.append(
+            {
+                "id": page_id,
+                "title": _text(item.get("title"), MAX_PAGE_TITLE) or "Sahifa",
+                "in_menu": item.get("in_menu") is not False,
+                "sections_order": order,
+                "sections_hidden": _section_list(item.get("sections_hidden"), set(order)),
+            }
+        )
+    return pages

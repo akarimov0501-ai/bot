@@ -17,7 +17,7 @@ import {
   type UpdateBlock,
 } from '@/data/shopBlocks';
 import { normalizeLink, normalizeVideo, parseMapPoint } from '@/data/shopLinks';
-import type { BenefitIcon, Category, Product, ShopBlock } from '@/types';
+import type { BenefitIcon, Category, Product, ShopBlock, ShopPage } from '@/types';
 
 /** Rasm yuklash tugaguncha blok o'zgarishi mumkin, shuning uchun yangilash funksiya orqali. */
 export type PatchBlock = (update: UpdateBlock) => void;
@@ -27,6 +27,7 @@ interface EditorProps {
   patch: PatchBlock;
   categories: Category[];
   products: Product[];
+  pages: ShopPage[];
 }
 
 const inputClass =
@@ -305,7 +306,7 @@ function FeaturedFields({ block, patch, products }: EditorProps) {
   );
 }
 
-function ButtonFields({ block, patch, categories }: EditorProps) {
+function ButtonFields({ block, patch, categories, pages }: EditorProps) {
   const selectId = useId();
   const [external, setExternal] = useState(Boolean(block.link_url));
 
@@ -325,13 +326,21 @@ function ButtonFields({ block, patch, categories }: EditorProps) {
         <Field label="Tugma qayerga olib boradi" htmlFor={selectId}>
           <select
             id={selectId}
-            value={external ? 'link' : (block.link_category_id ?? '')}
+            value={
+              external
+                ? 'link'
+                : block.link_page_id
+                  ? `page:${block.link_page_id}`
+                  : (block.link_category_id ?? '')
+            }
             onChange={(e) => {
               const { value } = e.target;
+              const pageId = value.startsWith('page:') ? value.slice('page:'.length) : undefined;
               setExternal(value === 'link');
               patch(() => ({
                 link_url: undefined,
-                link_category_id: value && value !== 'link' ? Number(value) : undefined,
+                link_page_id: pageId,
+                link_category_id: Number(value) || undefined,
               }));
             }}
             className={inputClass}
@@ -343,6 +352,15 @@ function ButtonFields({ block, patch, categories }: EditorProps) {
                 {c.name}
               </option>
             ))}
+            {pages.length > 0 && (
+              <optgroup label="Sahifalar">
+                {pages.map((p) => (
+                  <option key={p.id} value={`page:${p.id}`}>
+                    {p.title}
+                  </option>
+                ))}
+              </optgroup>
+            )}
             <option value="link">Havola yoki telefon...</option>
           </select>
         </Field>

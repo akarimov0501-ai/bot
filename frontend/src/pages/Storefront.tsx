@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ApiError, fetchStorefront } from '@/api/client';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
@@ -15,14 +15,17 @@ import {
   saveLocalCatalog,
   saveShopConfig,
 } from '@/data/shopStore';
+import { findPage, shopPath } from '@/data/shopPages';
+import type { PageId } from '@/data/shopBlocks';
 import { ArrowLeftIcon, PackageIcon, SearchIcon, StoreIcon } from '@/components/ui/icons';
 import { syncShopThemeColors } from '@/sdk/telegram';
 import { resolveAppRole } from '@/utils/role';
 import type { Category, Product, Shop } from '@/types';
 
 export default function Storefront() {
-  const { slug } = useParams<{ slug: string }>();
+  const { slug, page: pageId = null } = useParams<{ slug: string; page: string }>();
   const location = useLocation();
+  const navigate = useNavigate();
   const { setOpen, setActiveShopId, refreshProducts } = useCart();
 
   useEffect(() => {
@@ -150,10 +153,21 @@ export default function Storefront() {
 
   if (!shop) return null;
 
+  // Sahifa o'chirilgan bo'lsa, eski havola do'konning o'zini ochadi
+  if (loaded && pageId && !findPage(shop.theme_config, pageId)) {
+    return <Navigate to={shopPath(shop.slug)} replace state={location.state} />;
+  }
+
+  const openPage = (id: PageId) => {
+    // Holat saqlanadi: "Bozorga qaytish" ichki sahifada ham ishlasin
+    navigate(shopPath(shop.slug, id), { state: location.state });
+    window.scrollTo(0, 0);
+  };
+
   return (
     <ThemeProvider theme={shop.theme_config}>
       <div className="relative min-h-[100dvh] w-full max-w-full overflow-x-clip bg-[#D7E5E2]/65 sm:px-4 sm:py-6">
-        <div className="relative mx-auto min-h-[100dvh] w-full max-w-[480px] overflow-x-clip sm:min-h-[calc(100dvh-3rem)] sm:max-w-[540px] md:max-w-[760px] lg:max-w-[920px] sm:rounded-xl sm:border sm:border-[#102542]/12">
+        <div className="relative mx-auto flex min-h-[100dvh] w-full max-w-[480px] flex-col overflow-x-clip sm:min-h-[calc(100dvh-3rem)] sm:max-w-[540px] md:max-w-[760px] lg:max-w-[920px] sm:rounded-xl sm:border sm:border-[#102542]/12">
           <div className="flex items-center justify-between gap-2 border-b border-[#102542]/10 bg-white/90 px-3 py-2 text-xs backdrop-blur-sm">
             {backTo ? (
               <Link
@@ -185,6 +199,8 @@ export default function Storefront() {
             products={products}
             responsiveDesktop
             openProductId={loaded ? linkedProductId : null}
+            pageId={pageId}
+            onOpenPage={openPage}
           />
         </div>
       </div>

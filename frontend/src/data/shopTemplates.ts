@@ -1,4 +1,4 @@
-import { addBlocks, createBlock } from './shopBlocks';
+import { addBlocks, createBlock, getHomeBlocks } from './shopBlocks';
 import { getShopStyle } from './shopStyles';
 import type {
   BenefitItem,
@@ -152,11 +152,11 @@ export function applyTemplate(
   template: ShopTemplate,
   products: Product[],
 ): ThemeConfig {
-  const existing = config.blocks ?? [];
+  const existing = getHomeBlocks(config);
   const fresh: ShopBlock[] = [];
   for (const { type, title } of template.blocks) {
     if (existing.some((b) => b.type === type)) continue;
-    const block = createBlock(type, [...existing, ...fresh]);
+    const block = createBlock(type, [...(config.blocks ?? []), ...fresh]);
     if (title) block.title = title;
     if (type === 'benefits') block.benefits = PLATFORM_BENEFITS.map((b) => ({ ...b }));
     if (type === 'reviews') block.reviews = [];
