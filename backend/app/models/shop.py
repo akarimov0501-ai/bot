@@ -81,6 +81,13 @@ class Shop(Base):
     )
     last_order_number: Mapped[int] = mapped_column(Integer, default=100, server_default="100")
     theme_config: Mapped[dict[str, Any]] = mapped_column(JSONBType, default=default_theme_config)
+    # Chop etilgan dizayn har o'zgarganda oshadi: Tahrirxona eskirgan qoralamani shundan biladi
+    theme_rev: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Tahrirxona qoralamasi: {"config", "base_rev", "saved_at"} (app/services/page_editor.py).
+    # Faqat Tahrirxonaga kerak, shuning uchun do'kon bilan birga yuklanmaydi
+    theme_draft: Mapped[Optional[dict[str, Any]]] = mapped_column(
+        JSONBType, nullable=True, deferred=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     categories: Mapped[list["ShopCategory"]] = relationship(

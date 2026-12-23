@@ -22,7 +22,13 @@ The frontend operates on two clearly separated visual layers:
 
 ### Storefront blocks (`theme_config.blocks`)
 - Merchant-added blocks are placed in `sections_order` / `sections_hidden` as `block:<id>`. Types and limits live in `src/data/shopBlocks.ts` and must match `backend/app/services/shop_blocks.py`.
-- Incomplete or expired blocks are hidden from buyers; `getBlockIssue` supplies the reason shown in the Constructor.
+- Incomplete or expired blocks are hidden from buyers; `getBlockIssue` supplies the reason shown in the Constructor and the page editor.
+- `link_url` and `video_url` are normalized on both sides (`src/data/shopLinks.ts`, `shop_blocks.py`): only http(s), `tel:` and Telegram targets, only YouTube videos. Never render a merchant URL that skipped this.
+
+### Page editor (`/editor/:slug`, flag `page_editor`)
+- The canvas is the real `StorefrontView`. Text becomes editable only inside `EditingContext`, through `EditableText`; the buyer storefront has no provider and renders plain text. New storefront text a merchant owns should use `EditableText`.
+- Every change goes through `usePageDraft().update`, so undo, autosave and publish keep working. Never call the theme API directly from the editor.
+- Drag handles must also work from the keyboard (arrow keys).
 
 ### Industry templates (`src/data/shopTemplates.ts`)
 - One template per `SHOP_CATEGORY_TYPES` value. Applying one keeps the merchant's texts and blocks and only fills gaps.

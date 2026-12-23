@@ -3,9 +3,13 @@ import { expect, test } from '@playwright/test';
 const SHOP = '/shop/madina-tortlari';
 const CONFIG_KEY = 'shop-config-madina-tortlari';
 
+/** Uslub, shablon va bloklar "page_editor" bayrog'i ortida. */
+const FEATURES = ['page_editor'];
+
 test.beforeEach(async ({ page }) => {
   // Backend ishlamagan holat: konstruktor mahalliy saqlashga o'tadi
   await page.route('**/api/v1/**', (route) => route.abort());
+  await page.route('**/api/v1/features', (route) => route.fulfill({ json: FEATURES }));
 });
 
 test('Uslub tanlash, saqlash va avvalgi ko‘rinishga qaytish', async ({ page }) => {

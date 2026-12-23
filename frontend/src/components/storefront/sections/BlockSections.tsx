@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { BottomSheet } from '@/components/ui/BottomSheet';
-import { Button } from '@/components/ui/Button';
+import { buttonClass } from '@/components/ui/Button';
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
   CardIcon,
   ClockIcon,
+  MapPinIcon,
   PackageIcon,
   PhoneIcon,
+  PlayIcon,
   ShieldCheckIcon,
   SparkIcon,
   StarIcon,
@@ -17,7 +19,16 @@ import {
 } from '@/components/ui/icons';
 import { useTheme } from '@/context/ThemeContext';
 import { getBlockIssue, getFeaturedProducts } from '@/data/shopBlocks';
+import { normalizeLink, parseVideo } from '@/data/shopLinks';
 import type { BenefitIcon, Product, ShopBlock } from '@/types';
+import {
+  EditableText,
+  EmptyBlock,
+  benefitText,
+  blockText,
+  reviewText,
+  useEditing,
+} from '../editing';
 import { ProductCard } from './ProductSection';
 
 interface BlockProps {
@@ -35,9 +46,33 @@ const CARD =
 
 export function BlockSection(props: BlockProps) {
   const { block, products } = props;
+  const editing = useEditing();
   // To'ldirilmagan yoki muddati tugagan blok xaridorga ko'rsatilmaydi
-  if (getBlockIssue(block, products)) return null;
-  switch (block.type) {
+  if (!editing && getBlockIssue(block, products)) return null;
+  const body = <BlockBody {...props} />;
+  return block.bg ? (
+    <div
+      className={`mt-6 pb-6 ${
+        block.bg === 'card' ? 'bg-[var(--shop-card)]' : 'bg-[var(--shop-primary-soft)]'
+      }`}
+    >
+      {body}
+    </div>
+  ) : (
+    body
+  );
+}
+
+function BlockBody(props: BlockProps) {
+  switch (props.block.type) {
+    case 'text':
+      return <TextBlock {...props} />;
+    case 'button':
+      return <ButtonBlock {...props} />;
+    case 'video':
+      return <VideoBlock {...props} />;
+    case 'map':
+      return <MapBlock {...props} />;
     case 'featured':
       return <FeaturedBlock {...props} />;
     case 'countdown':
@@ -53,16 +88,219 @@ export function BlockSection(props: BlockProps) {
   }
 }
 
-function BlockShell({ title, children }: { title?: string; children: ReactNode }) {
+function BlockTitle({ block }: { block: ShopBlock }) {
   return (
-    <section className="pt-6" aria-label={title}>
-      {title && (
-        <h2 className="shop-heading mb-3 px-4 text-base font-extrabold tracking-tight sm:text-lg">
-          {title}
+    <EditableText
+      value={block.title}
+      target={blockText(block, 'title')}
+      placeholder="Sarlavha yozing"
+    />
+  );
+}
+
+function BlockShell({ block, children }: { block: ShopBlock; children?: ReactNode }) {
+  const editing = useEditing();
+  return (
+    <section className="pt-6" aria-label={block.title}>
+      {(block.title || editing) && (
+        <h2
+          className={`shop-heading mb-3 px-4 text-base font-extrabold tracking-tight sm:text-lg ${
+            block.align === 'center' ? 'text-center' : ''
+          }`}
+        >
+          <BlockTitle block={block} />
         </h2>
       )}
       {children}
     </section>
+  );
+}
+
+/** Blok tugmasi: kategoriyaga, saytga yoki telefonga olib boradi. */
+function BlockAction({
+  block,
+  className,
+  onGoToProducts,
+}: {
+  block: ShopBlock;
+  className: string;
+  onGoToProducts: BlockProps['onGoToProducts'];
+}) {
+  const editing = useEditing();
+  if (editing) {
+    return (
+      <span className={className}>
+        <EditableText
+          value={block.button_label}
+          target={blockText(block, 'button_label')}
+          placeholder="Tugma matni"
+          maxLength={40}
+        />
+      </span>
+    );
+  }
+  if (!block.button_label?.trim()) return null;
+  const link = normalizeLink(block.link_url);
+  if (link) {
+    const external = link.startsWith('http');
+    return (
+      <a
+        href={link}
+        target={external ? '_blank' : undefined}
+        rel={external ? 'noreferrer' : undefined}
+        className={className}
+      >
+        {block.button_label}
+      </a>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => onGoToProducts(block.link_category_id)}
+      className={className}
+    >
+      {block.button_label}
+    </button>
+  );
+}
+
+function TextBlock({ block }: BlockProps) {
+  const editing = useEditing();
+  return (
+    <section
+      className={`px-4 pt-6 ${block.align === 'center' ? 'text-center' : ''}`}
+      aria-label={block.title}
+    >
+      {(block.title || editing) && (
+        <h2 className="shop-heading break-words text-xl font-extrabold leading-tight tracking-tight">
+          <BlockTitle block={block} />
+        </h2>
+      )}
+      {(block.text || editing) && (
+        <p
+          className={`max-w-prose whitespace-pre-line break-words text-[15px] leading-relaxed ${
+            block.align === 'center' ? 'mx-auto' : ''
+          } ${block.title || editing ? 'mt-2' : ''}`}
+        >
+          <EditableText
+            value={block.text}
+            target={blockText(block, 'text')}
+            placeholder="Matn yozing"
+            maxLength={4000}
+            multiline
+          />
+        </p>
+      )}
+    </section>
+  );
+}
+
+function ButtonBlock({ block, onGoToProducts }: BlockProps) {
+  return (
+    <section className={`px-4 pt-6 ${block.align === 'center' ? 'text-center' : ''}`}>
+      <BlockAction block={block} className={buttonClass()} onGoToProducts={onGoToProducts} />
+    </section>
+  );
+}
+
+function VideoBlock({ block }: BlockProps) {
+  const [playing, setPlaying] = useState(false);
+  const video = parseVideo(block.video_url);
+  if (!video) {
+    return (
+      <BlockShell block={block}>
+        <EmptyBlock>YouTube havolasini qo&apos;ying</EmptyBlock>
+      </BlockShell>
+    );
+  }
+  const label = block.title || 'Video';
+  return (
+    <BlockShell block={block}>
+      <div className="px-4">
+        <div
+          className={`relative overflow-hidden rounded-[var(--shop-radius)] bg-black ${
+            video.vertical ? 'mx-auto aspect-[9/16] max-w-[280px]' : 'aspect-video'
+          }`}
+        >
+          {/* YouTube faqat xaridor bosgandagina yuklanadi: sahifa sekinlashmaydi */}
+          {playing ? (
+            <iframe
+              src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&playsinline=1&rel=0`}
+              title={label}
+              allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+              referrerPolicy="strict-origin-when-cross-origin"
+              className="absolute inset-0 h-full w-full border-0"
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setPlaying(true)}
+              aria-label={`${label}: ko'rish`}
+              className="absolute inset-0 grid place-items-center"
+            >
+              <img
+                src={`https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`}
+                alt=""
+                loading="lazy"
+                className="absolute inset-0 h-full w-full object-cover"
+              />
+              <span className="relative grid h-16 w-16 place-items-center rounded-full bg-black/70 text-2xl text-white">
+                <PlayIcon />
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+    </BlockShell>
+  );
+}
+
+function MapBlock({ block }: BlockProps) {
+  const editing = useEditing();
+  const { lat, lng } = block;
+  if (lat === undefined || lng === undefined) {
+    return (
+      <BlockShell block={block}>
+        <EmptyBlock>Do&apos;kon joylashuvini belgilang</EmptyBlock>
+      </BlockShell>
+    );
+  }
+  return (
+    <BlockShell block={block}>
+      <div className={`mx-4 overflow-hidden ${CARD}`}>
+        <iframe
+          src={`https://yandex.uz/map-widget/v1/?ll=${lng},${lat}&z=16&pt=${lng},${lat},pm2rdm`}
+          title={block.title || 'Xarita'}
+          loading="lazy"
+          className="block h-56 w-full border-0"
+        />
+        <div className="flex items-center justify-between gap-3 p-3.5">
+          <p className="flex min-w-0 items-start gap-2 text-[13px] font-semibold leading-snug">
+            <MapPinIcon className="mt-0.5 shrink-0 text-[var(--shop-primary)]" />
+            {(block.text || editing) && (
+              <span className="min-w-0 whitespace-pre-line break-words">
+                <EditableText
+                  value={block.text}
+                  target={blockText(block, 'text')}
+                  placeholder="Manzil va mo'ljal"
+                  maxLength={300}
+                  multiline
+                />
+              </span>
+            )}
+          </p>
+          <a
+            href={`https://yandex.uz/maps/?rtext=~${lat},${lng}&rtt=auto`}
+            target="_blank"
+            rel="noreferrer"
+            className={buttonClass({ variant: 'soft', className: 'shrink-0' })}
+          >
+            Yo&apos;l ko&apos;rsatish
+          </a>
+        </div>
+      </div>
+    </BlockShell>
   );
 }
 
@@ -77,10 +315,18 @@ function FeaturedBlock({
   responsiveDesktop,
   onInspect,
 }: BlockProps) {
+  const featured = getFeaturedProducts(block, products);
+  if (!featured.length) {
+    return (
+      <BlockShell block={block}>
+        <EmptyBlock>Mahsulotlarni tanlang</EmptyBlock>
+      </BlockShell>
+    );
+  }
   return (
-    <BlockShell title={block.title}>
+    <BlockShell block={block}>
       <div className={STRIP}>
-        {getFeaturedProducts(block, products).map((p) => (
+        {featured.map((p) => (
           <div
             key={p.id}
             className={`grid w-[46%] min-w-[164px] shrink-0 snap-start ${
@@ -102,6 +348,7 @@ function FeaturedBlock({
 }
 
 function CountdownBlock({ block, onGoToProducts }: BlockProps) {
+  const editing = useEditing();
   const end = Date.parse(block.ends_at ?? '');
   const [now, setNow] = useState(Date.now);
 
@@ -110,8 +357,8 @@ function CountdownBlock({ block, onGoToProducts }: BlockProps) {
     return () => window.clearInterval(timer);
   }, []);
 
-  const left = Math.floor((end - now) / 1000);
-  if (left <= 0) return null;
+  const left = Math.max(0, Math.floor((end - now) / 1000) || 0);
+  if (!left && !editing) return null;
 
   const units = [
     { label: 'kun', value: Math.floor(left / 86400) },
@@ -123,10 +370,21 @@ function CountdownBlock({ block, onGoToProducts }: BlockProps) {
   return (
     <section className="px-4 pt-3.5" aria-label={block.title || 'Aksiya taymeri'}>
       <div className="rounded-[var(--shop-radius)] bg-[var(--shop-primary)] p-4 text-center text-[var(--shop-on-primary)]">
-        {block.title && (
-          <h2 className="shop-heading text-lg font-extrabold leading-tight">{block.title}</h2>
+        {(block.title || editing) && (
+          <h2 className="shop-heading text-lg font-extrabold leading-tight">
+            <BlockTitle block={block} />
+          </h2>
         )}
-        {block.text && <p className="mt-1 text-[13px] leading-relaxed">{block.text}</p>}
+        {(block.text || editing) && (
+          <p className="mt-1 text-[13px] leading-relaxed">
+            <EditableText
+              value={block.text}
+              target={blockText(block, 'text')}
+              placeholder="Aksiya sharti"
+              maxLength={1000}
+            />
+          </p>
+        )}
         <div role="timer" className="mx-auto mt-3 grid max-w-xs grid-cols-4 gap-2">
           {units.map((u) => (
             <div
@@ -140,15 +398,12 @@ function CountdownBlock({ block, onGoToProducts }: BlockProps) {
             </div>
           ))}
         </div>
-        {block.button_label && (
-          <button
-            type="button"
-            onClick={() => onGoToProducts(block.link_category_id)}
-            className="mt-3 inline-flex min-h-[44px] items-center gap-1.5 px-3 text-sm font-bold underline underline-offset-4"
-          >
-            {block.button_label}
-            <ArrowRightIcon className="text-xs" />
-          </button>
+        {(block.button_label || editing) && (
+          <BlockAction
+            block={block}
+            className="mt-3 inline-flex min-h-[44px] items-center px-3 text-sm font-bold underline underline-offset-4"
+            onGoToProducts={onGoToProducts}
+          />
         )}
       </div>
     </section>
@@ -167,24 +422,47 @@ const benefitIconMap: Record<BenefitIcon, typeof TruckIcon> = {
 };
 
 function BenefitsBlock({ block, responsiveDesktop }: BlockProps) {
-  const items = (block.benefits ?? []).filter((b) => b.title.trim());
+  const editing = useEditing();
+  // Tartib raqami saqlanadi: sahifada yozilgan matn aynan o'sha qatorga tushadi
+  const items = (block.benefits ?? [])
+    .map((b, index) => ({ ...b, index }))
+    .filter((b) => editing || b.title.trim());
+  if (!items.length) {
+    return (
+      <BlockShell block={block}>
+        <EmptyBlock>Afzalliklarni yozing</EmptyBlock>
+      </BlockShell>
+    );
+  }
   return (
-    <BlockShell title={block.title}>
+    <BlockShell block={block}>
       <ul
         className={`mx-4 grid gap-x-4 gap-y-3.5 p-4 ${CARD} ${
           items.length > 1 ? 'grid-cols-2' : ''
         } ${responsiveDesktop && items.length > 2 ? 'md:grid-cols-3' : ''}`}
       >
-        {items.map((b, i) => {
+        {items.map((b) => {
           const Icon = benefitIconMap[b.icon];
           return (
-            <li key={i} className="flex min-w-0 items-start gap-2.5">
+            <li key={b.index} className="flex min-w-0 items-start gap-2.5">
               <Icon className="mt-0.5 shrink-0 text-xl text-[var(--shop-primary)]" />
               <div className="min-w-0">
-                <p className="break-words text-[13px] font-bold leading-snug">{b.title}</p>
-                {b.text && (
+                <p className="break-words text-[13px] font-bold leading-snug">
+                  <EditableText
+                    value={b.title}
+                    target={benefitText(block, b.index, 'title')}
+                    placeholder="Afzallik nomi"
+                    maxLength={60}
+                  />
+                </p>
+                {(b.text || editing) && (
                   <p className="mt-0.5 break-words text-xs leading-snug text-[var(--shop-muted)]">
-                    {b.text}
+                    <EditableText
+                      value={b.text}
+                      target={benefitText(block, b.index, 'text')}
+                      placeholder="Qisqa izoh"
+                      maxLength={160}
+                    />
                   </p>
                 )}
               </div>
@@ -197,7 +475,8 @@ function BenefitsBlock({ block, responsiveDesktop }: BlockProps) {
 }
 
 function ImageTextBlock({ block, responsiveDesktop, onGoToProducts }: BlockProps) {
-  const hasText = Boolean(block.title || block.text || block.button_label);
+  const editing = useEditing();
+  const hasText = Boolean(block.title || block.text || block.button_label || editing);
   return (
     <section className="px-4 pt-6" aria-label={block.title}>
       <div
@@ -205,6 +484,11 @@ function ImageTextBlock({ block, responsiveDesktop, onGoToProducts }: BlockProps
           responsiveDesktop && block.image_url && hasText ? 'md:grid md:grid-cols-2' : ''
         }`}
       >
+        {!block.image_url && editing && (
+          <div className="pb-3">
+            <EmptyBlock>Rasm qo&apos;shing</EmptyBlock>
+          </div>
+        )}
         {block.image_url && (
           <img
             src={block.image_url}
@@ -214,21 +498,33 @@ function ImageTextBlock({ block, responsiveDesktop, onGoToProducts }: BlockProps
           />
         )}
         {hasText && (
-          <div className="flex flex-col items-start justify-center p-4 sm:p-5">
-            {block.title && (
+          <div
+            className={`flex flex-col justify-center p-4 sm:p-5 ${
+              block.align === 'center' ? 'items-center text-center' : 'items-start'
+            }`}
+          >
+            {(block.title || editing) && (
               <h2 className="shop-heading break-words text-lg font-extrabold leading-tight tracking-tight">
-                {block.title}
+                <BlockTitle block={block} />
               </h2>
             )}
-            {block.text && (
+            {(block.text || editing) && (
               <p className="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-[var(--shop-muted)]">
-                {block.text}
+                <EditableText
+                  value={block.text}
+                  target={blockText(block, 'text')}
+                  placeholder="Matn yozing"
+                  maxLength={1000}
+                  multiline
+                />
               </p>
             )}
-            {block.button_label && (
-              <Button className="mt-4" onClick={() => onGoToProducts(block.link_category_id)}>
-                {block.button_label}
-              </Button>
+            {(block.button_label || editing) && (
+              <BlockAction
+                block={block}
+                className={buttonClass({ className: 'mt-4' })}
+                onGoToProducts={onGoToProducts}
+              />
             )}
           </div>
         )}
@@ -248,8 +544,15 @@ function GalleryBlock({ block, interactive, responsiveDesktop }: BlockProps) {
   const navButton =
     'grid h-11 w-11 place-items-center rounded-full border border-[var(--shop-border)] bg-[var(--shop-card)]';
 
+  if (!images.length) {
+    return (
+      <BlockShell block={block}>
+        <EmptyBlock>Rasmlarni qo&apos;shing</EmptyBlock>
+      </BlockShell>
+    );
+  }
   return (
-    <BlockShell title={block.title}>
+    <BlockShell block={block}>
       <div
         className={`grid gap-1.5 px-4 ${
           images.length === 1
@@ -317,13 +620,23 @@ function GalleryBlock({ block, interactive, responsiveDesktop }: BlockProps) {
 }
 
 function ReviewsBlock({ block, responsiveDesktop }: BlockProps) {
-  const items = (block.reviews ?? []).filter((r) => r.text.trim());
+  const editing = useEditing();
+  const items = (block.reviews ?? [])
+    .map((r, index) => ({ ...r, index }))
+    .filter((r) => editing || r.text.trim());
+  if (!items.length) {
+    return (
+      <BlockShell block={block}>
+        <EmptyBlock>Mijozlar fikrini qo&apos;shing</EmptyBlock>
+      </BlockShell>
+    );
+  }
   return (
-    <BlockShell title={block.title}>
+    <BlockShell block={block}>
       <div className={STRIP}>
-        {items.map((r, i) => (
+        {items.map((r) => (
           <figure
-            key={i}
+            key={r.index}
             className={`flex shrink-0 snap-start flex-col p-4 ${CARD} ${
               items.length === 1 ? 'w-full' : 'w-[80%]'
             } ${responsiveDesktop && items.length > 1 ? 'max-w-[320px]' : ''}`}
@@ -338,10 +651,21 @@ function ReviewsBlock({ block, responsiveDesktop }: BlockProps) {
               ))}
             </div>
             <blockquote className="mt-2 flex-1 whitespace-pre-line break-words text-sm leading-relaxed">
-              {r.text}
+              <EditableText
+                value={r.text}
+                target={reviewText(block, r.index, 'text')}
+                placeholder="Mijoz yozgan fikr"
+                maxLength={600}
+                multiline
+              />
             </blockquote>
             <figcaption className="mt-3 text-xs font-bold text-[var(--shop-muted)]">
-              {r.name.trim() || 'Xaridor'}
+              <EditableText
+                value={r.name}
+                target={reviewText(block, r.index, 'name')}
+                fallback="Xaridor"
+                maxLength={60}
+              />
             </figcaption>
           </figure>
         ))}

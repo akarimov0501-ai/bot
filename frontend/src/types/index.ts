@@ -18,12 +18,18 @@ export type BlockSectionId = `block:${string}`;
 export type SectionId = SectionKey | BlockSectionId;
 
 export type BlockType =
+  | 'text'
+  | 'image_text'
+  | 'button'
   | 'featured'
   | 'countdown'
   | 'benefits'
-  | 'image_text'
   | 'gallery'
-  | 'reviews';
+  | 'video'
+  | 'reviews'
+  | 'map';
+
+export type BlockBackground = 'card' | 'soft';
 
 export type BenefitIcon =
   | 'truck'
@@ -51,11 +57,20 @@ export interface BenefitItem {
 export interface ShopBlock {
   id: string;
   type: BlockType;
+  /** Blok ostidagi fon; bo'lmasa sahifa foni ko'rinadi. */
+  bg?: BlockBackground;
+  align?: 'center';
   title?: string;
   text?: string;
   image_url?: string;
   button_label?: string;
+  /** Tashqi havola yoki tel:. Bo'lsa, `link_category_id` ishlatilmaydi. */
+  link_url?: string;
   link_category_id?: number;
+  /** YouTube havolasi (data/shopLinks.ts). */
+  video_url?: string;
+  lat?: number;
+  lng?: number;
   product_ids?: number[];
   images?: string[];
   reviews?: ReviewItem[];

@@ -52,6 +52,11 @@ _ALL: list[Feature] = [
         "Bozorda arzonlashtirilganlar bo'limi va xaridorga hududidagi yangi chegirmalar haqida kunlik "
         "xabar. Umumiy bozor va Arzonlashtirish sababi ham yoqilgan bo'lishi kerak",
     ),
+    Feature(
+        "page_editor",
+        "Tahrirxona",
+        "Sotuvchi do'kon sahifasini bosib tahrirlaydi: bloklar, uslub va shablonlar, qoralama va chop etish",
+    ),
 ]
 
 FEATURES: dict[str, Feature] = {f.key: f for f in _ALL}

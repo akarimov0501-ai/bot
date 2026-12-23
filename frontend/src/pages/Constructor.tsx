@@ -25,7 +25,7 @@ import {
   type CustomBotInfo,
   type PaymentProvidersInfo,
 } from '@/api/client';
-import { isLightHex, ThemeProvider } from '@/context/ThemeContext';
+import { ThemeProvider } from '@/context/ThemeContext';
 import { StorefrontView } from '@/components/storefront/StorefrontView';
 import { AiSetupModal, applyBlocksFromAi, applyThemeFromAi, type AiSetupPayload } from '@/components/constructor/AiSetupModal';
 import { MarketingPanel } from '@/components/constructor/MarketingPanel';
@@ -46,7 +46,14 @@ import { PlanBotTab } from '@/components/constructor/tabs/PlanBotTab';
 import { useFeature } from '@/utils/features';
 import { SHOP_CATEGORY_TYPES, UZ_REGIONS, getDistrictsForRegion } from '@/data/constants';
 import { defaultTheme, demoShop, formatPrice } from '@/data/mock';
-import { addBlocks, blockSectionId, createBlock } from '@/data/shopBlocks';
+import {
+  addBlocks,
+  createBlock,
+  moveSection,
+  patchBlock,
+  removeBlock,
+  toggleSection,
+} from '@/data/shopBlocks';
 import { applyTemplate, getTemplateFor, type ShopTemplate } from '@/data/shopTemplates';
 import {
   clearShopConfig,
@@ -79,6 +86,7 @@ import {
   EyeIcon,
   EyeOffIcon,
   PackageIcon,
+  PencilIcon,
   PlusIcon,
   RotateCcwIcon,
   SearchIcon,
@@ -91,9 +99,6 @@ import type {
   BlockType,
   Category,
   Product,
-  PromoBanner,
-  SectionId,
-  ShopBlock,
   Shop,
   ThemeConfig,
   ThemeMode,
@@ -156,8 +161,6 @@ const dayOptions = [
   { value: 7, label: 'Yak' },
 ];
 
-const MAX_PROMOS = 5;
-
 export default function Constructor() {
   const location = useLocation();
   const role = resolveAppRole(location.search, 'seller');
@@ -182,6 +185,7 @@ function ConstructorContent() {
   const [onlineLoaded, setOnlineLoaded] = useState(false);
   const [isOwner, setIsOwner] = useState(true);
   const debtLedgerEnabled = useFeature('debt_ledger');
+  const editorEnabled = useFeature('page_editor');
   const [authWarning, setAuthWarning] = useState('');
 
   const [categories, setCategories] = useState<Category[]>(initialCatalog.categories);
@@ -223,7 +227,7 @@ function ConstructorContent() {
   const [prodFilterCat, setProdFilterCat] = useState<'all' | 'none' | number>('all');
 
   const [tab, setTab] = useState<TabKey>(() =>
-    searchParams.get('tab') === 'bot' ? 'bot' : 'theme',
+    tabs.find((t) => t.key === searchParams.get('tab'))?.key ?? 'theme',
   );
   const [mobilePane, setMobilePane] = useState<'edit' | 'preview'>('edit');
   const [saving, setSaving] = useState(false);
@@ -418,51 +422,12 @@ function ConstructorContent() {
     shop: (p: Partial<Shop>) => setShop((s) => ({ ...s, ...p })),
   };
 
-  const handleModeChange = (mode: ThemeMode) => {
-    const bgIsLight = isLightHex(theme.theme.background_color);
-    if (mode === 'light' && !bgIsLight) {
-      patch.theme({
-        mode: 'light',
-        background_color: '#F8FAFC',
-        card_color: '#FFFFFF',
-        text_color: '#0F172A',
-      });
-    } else if (mode === 'dark' && bgIsLight) {
-      patch.theme({
-        mode: 'dark',
-        background_color: '#0B0F17',
-        card_color: '#151B28',
-        text_color: '#F8FAFC',
-      });
-    } else {
-      patch.theme({ mode });
-    }
-  };
-
-  const handleBackgroundColorChange = (background_color: string) => {
-    if (theme.theme.mode !== 'auto' && /^#[0-9A-Fa-f]{6}$/.test(background_color)) {
-      patch.theme({
-        background_color,
-        mode: isLightHex(background_color) ? 'light' : 'dark',
-      });
-    } else {
-      patch.theme({ background_color });
-    }
-  };
-
-  const moveSection = (index: number, dir: -1 | 1) => {
-    setShop((s) => {
-      const order = [...s.theme_config.sections_order];
-      const target = index + dir;
-      if (target < 0 || target >= order.length) return s;
-      [order[index], order[target]] = [order[target], order[index]];
-      return { ...s, theme_config: { ...s.theme_config, sections_order: order } };
-    });
-  };
+  const updateTheme = (change: (config: ThemeConfig) => ThemeConfig) =>
+    setShop((s) => ({ ...s, theme_config: change(s.theme_config) }));
 
   const addBlock = (type: BlockType): string => {
     const block = createBlock(type, theme.blocks ?? []);
-    setShop((s) => ({ ...s, theme_config: addBlocks(s.theme_config, [block]) }));
+    updateTheme((config) => addBlocks(config, [block]));
     return block.id;
   };
 
@@ -482,40 +447,6 @@ function ConstructorContent() {
     setTemplateRun(null);
   };
 
-  const patchBlock = (id: string, update: (block: ShopBlock) => Partial<ShopBlock>) =>
-    setShop((s) => ({
-      ...s,
-      theme_config: {
-        ...s.theme_config,
-        blocks: s.theme_config.blocks?.map((b) => (b.id === id ? { ...b, ...update(b) } : b)),
-      },
-    }));
-
-  const removeBlock = (id: string) =>
-    setShop((s) => {
-      const section = blockSectionId(id);
-      const { blocks, sections_order, sections_hidden } = s.theme_config;
-      return {
-        ...s,
-        theme_config: {
-          ...s.theme_config,
-          blocks: blocks?.filter((b) => b.id !== id),
-          sections_order: sections_order.filter((k) => k !== section),
-          sections_hidden: sections_hidden?.filter((k) => k !== section),
-        },
-      };
-    });
-
-  const toggleSection = (key: SectionId) => {
-    setShop((s) => {
-      const hidden = s.theme_config.sections_hidden ?? [];
-      const next = hidden.includes(key)
-        ? hidden.filter((k) => k !== key)
-        : [...hidden, key];
-      return { ...s, theme_config: { ...s.theme_config, sections_hidden: next } };
-    });
-  };
-
   const toggleDay = (day: number) => {
     const wh = shop.work_hours_json ?? { enabled: true, open: '09:00', close: '20:00', days: [] };
     patch.shop({
@@ -527,34 +458,6 @@ function ConstructorContent() {
       },
     });
   };
-
-  const patchPromo = (id: number, p: Partial<PromoBanner>) =>
-    patch.branding({
-      promo_banners: theme.branding.promo_banners.map((b) => (b.id === id ? { ...b, ...p } : b)),
-    });
-
-  const movePromo = (index: number, dir: -1 | 1) => {
-    const list = [...theme.branding.promo_banners];
-    const target = index + dir;
-    if (target < 0 || target >= list.length) return;
-    [list[index], list[target]] = [list[target], list[index]];
-    patch.branding({ promo_banners: list });
-  };
-
-  const addPromo = () => {
-    if (theme.branding.promo_banners.length >= MAX_PROMOS) return;
-    patch.branding({
-      promo_banners: [
-        ...theme.branding.promo_banners,
-        { id: Date.now(), title: 'Yangi aksiya' },
-      ],
-    });
-  };
-
-  const removePromo = (id: number) =>
-    patch.branding({
-      promo_banners: theme.branding.promo_banners.filter((b) => b.id !== id),
-    });
 
   const validateShopBeforeSave = (): string | null => {
     if (shop.name.trim().length < 2) return "Do'kon nomi kamida 2 ta belgidan iborat bo'lishi kerak";
@@ -1017,7 +920,10 @@ function ConstructorContent() {
     }
   };
 
-  const handleApplyAiSetup = async (ai: AiSetupPayload): Promise<string> => {
+  const handleApplyAiSetup = async (payload: AiSetupPayload): Promise<string> => {
+    const ai: AiSetupPayload = editorEnabled
+      ? payload
+      : { ...payload, blocks: undefined, theme: { ...payload.theme, style: undefined } };
     setShop((s) => {
       const nextTheme = applyThemeFromAi(s.theme_config, ai);
       if (ai.shop?.phone && !nextTheme.texts.contact_phone) {
@@ -1196,7 +1102,7 @@ function ConstructorContent() {
         category_type: newShopCatType,
         is_public: newShopPublic,
       });
-      if (newShopTemplate) {
+      if (editorEnabled && newShopTemplate) {
         const themed = applyTemplate(
           normalizeThemeConfig(created.theme_config),
           getTemplateFor(newShopCatType),
@@ -1490,6 +1396,27 @@ function ConstructorContent() {
             </div>
           )}
 
+          {editorEnabled && onlineLoaded && isOwner && !authWarning && (
+            <Link
+              to={`/editor/${shop.slug}`}
+              onClick={(e) => {
+                if (!isDirty) return;
+                e.preventDefault();
+                setSaveError("Avval o'zgarishlarni saqlang, so'ng Tahrirxonani oching.");
+              }}
+              className="mb-3 flex min-h-[56px] items-center gap-3 rounded-2xl border border-[#2AA3AD]/50 bg-[#1A6B72]/20 px-4 py-3 transition hover:bg-[#1A6B72]/35"
+            >
+              <PencilIcon className="shrink-0 text-lg text-[#5FC9D1]" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-bold">Tahrirxona</span>
+                <span className="block text-xs text-zinc-300">
+                  Sahifani bosib tahrirlang, tayyor bo&apos;lganda chop eting
+                </span>
+              </span>
+              <span className="shrink-0 text-xs font-bold text-[#8ADDE3]">Ochish</span>
+            </Link>
+          )}
+
           <div className="no-scrollbar scroll-x-strip mb-4 flex w-full max-w-full shrink-0 gap-1 overflow-x-auto rounded-2xl border border-white/10 bg-zinc-900/90 p-1">
             {tabs.map((t) => (
               <button
@@ -1516,8 +1443,7 @@ function ConstructorContent() {
                 onApplyTemplate={handleApplyTemplate}
                 onUndoTemplate={handleUndoTemplate}
                 patchTheme={patch.theme}
-                onModeChange={handleModeChange}
-                onBackgroundColorChange={handleBackgroundColorChange}
+                stylesEnabled={editorEnabled}
               />
             )}
 
@@ -1526,10 +1452,12 @@ function ConstructorContent() {
                 theme={theme}
                 categories={categories}
                 patchBranding={patch.branding}
-                addPromo={addPromo}
-                patchPromo={patchPromo}
-                movePromo={movePromo}
-                removePromo={removePromo}
+                updatePromos={(update) =>
+                  updateTheme((c) => ({
+                    ...c,
+                    branding: { ...c.branding, promo_banners: update(c.branding.promo_banners) },
+                  }))
+                }
               />
             )}
 
@@ -1542,11 +1470,12 @@ function ConstructorContent() {
                 theme={theme}
                 categories={categories}
                 products={products}
-                toggleSection={toggleSection}
-                moveSection={moveSection}
+                toggleSection={(key) => updateTheme((c) => toggleSection(c, key))}
+                moveSection={(idx, dir) => updateTheme((c) => moveSection(c, idx, idx + dir))}
                 addBlock={addBlock}
-                patchBlock={patchBlock}
-                removeBlock={removeBlock}
+                patchBlock={(id, update) => updateTheme((c) => patchBlock(c, id, update))}
+                removeBlock={(id) => updateTheme((c) => removeBlock(c, id))}
+                canAddBlocks={editorEnabled}
               />
             )}
 
@@ -1753,12 +1682,14 @@ function ConstructorContent() {
                 ))}
               </select>
             </Field>
-            <Toggle
-              label="Tayyor shablon bilan boshlash"
-              checked={newShopTemplate}
-              onChange={setNewShopTemplate}
-              hint={`"${getTemplateFor(newShopCatType).name}": sohangizga mos uslub va bloklar`}
-            />
+            {editorEnabled && (
+              <Toggle
+                label="Tayyor shablon bilan boshlash"
+                checked={newShopTemplate}
+                onChange={setNewShopTemplate}
+                hint={`"${getTemplateFor(newShopCatType).name}": sohangizga mos uslub va bloklar`}
+              />
+            )}
             <Toggle
               label="Umumiy katalogda ko'rinsin"
               checked={newShopPublic}
@@ -1795,6 +1726,7 @@ function ConstructorContent() {
         open={showAiSetup}
         onClose={() => setShowAiSetup(false)}
         onApply={handleApplyAiSetup}
+        blocksEnabled={editorEnabled}
       />
     </div>
   );

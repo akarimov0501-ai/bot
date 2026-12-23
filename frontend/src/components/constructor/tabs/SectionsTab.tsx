@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { BlockEditor, type PatchBlock } from '@/components/constructor/BlockEditor';
+import { BlockEditor } from '@/components/constructor/BlockEditor';
+import { BlockPicker } from '@/components/constructor/BlockPicker';
 import {
   ChevronDownIcon,
   ChevronUpIcon,
@@ -9,25 +10,15 @@ import {
   SlidersIcon,
   TrashIcon,
 } from '@/components/ui/icons';
-import { MAX_BLOCKS, blockTypeByKey, blockTypes, findBlock, getBlockIssue } from '@/data/shopBlocks';
-import type {
-  BlockType,
-  Category,
-  Product,
-  SectionId,
-  SectionKey,
-  ThemeConfig,
-} from '@/types';
-
-const sectionLabels: Record<SectionKey, string> = {
-  hero: 'Sarlavha (Hero)',
-  announcement: "E'lon",
-  promos: 'Aksiyalar',
-  categories: 'Kategoriyalar',
-  products: 'Mahsulotlar',
-  info: "Ma'lumotnoma",
-  footer: 'Footer',
-};
+import {
+  MAX_BLOCKS,
+  blockTypeByKey,
+  findBlock,
+  getBlockIssue,
+  getSectionLabel,
+  type UpdateBlock,
+} from '@/data/shopBlocks';
+import type { BlockType, Category, Product, SectionId, ThemeConfig } from '@/types';
 
 const iconButton =
   'grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-white/10 text-zinc-300 transition hover:bg-white/5 disabled:opacity-25';
@@ -40,8 +31,10 @@ export interface SectionsTabProps {
   moveSection: (idx: number, dir: -1 | 1) => void;
   /** Yangi blok qo'shadi va uning id sini qaytaradi. */
   addBlock: (type: BlockType) => string;
-  patchBlock: (id: string, update: Parameters<PatchBlock>[0]) => void;
+  patchBlock: (id: string, update: UpdateBlock) => void;
   removeBlock: (id: string) => void;
+  /** Yangi blok qo'shish Tahrirxona funksiyasi bilan birga ochiladi. */
+  canAddBlocks: boolean;
 }
 
 export function SectionsTab({
@@ -53,6 +46,7 @@ export function SectionsTab({
   addBlock,
   patchBlock,
   removeBlock,
+  canAddBlocks,
 }: SectionsTabProps) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -73,10 +67,12 @@ export function SectionsTab({
   return (
     <>
       <p className="text-xs leading-relaxed text-zinc-400">
-        Bo&apos;limlarni yoqing, o&apos;chiring, joyini almashtiring yoki yangi blok qo&apos;shing.
+        {canAddBlocks
+          ? "Bo'limlarni yoqing, o'chiring, joyini almashtiring yoki yangi blok qo'shing."
+          : "Bo'limlarni yoqing, o'chiring yoki joyini almashtiring."}
       </p>
 
-      {picking ? (
+      {!canAddBlocks ? null : picking ? (
         <div className="rounded-xl border border-[#2AA3AD]/50 bg-zinc-950/60 p-3">
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <span className="text-sm font-bold">Qaysi blokni qo&apos;shamiz?</span>
@@ -88,19 +84,7 @@ export function SectionsTab({
               Bekor qilish
             </button>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            {blockTypes.map((t) => (
-              <button
-                key={t.type}
-                type="button"
-                onClick={() => handleAdd(t.type)}
-                className="rounded-xl border border-white/10 bg-zinc-900 p-3 text-left transition hover:border-[#2AA3AD]"
-              >
-                <span className="block text-sm font-bold leading-snug text-zinc-100">{t.name}</span>
-                <span className="mt-1 block text-xs leading-snug text-zinc-400">{t.hint}</span>
-              </button>
-            ))}
-          </div>
+          <BlockPicker onPick={handleAdd} />
         </div>
       ) : (
         <button
@@ -118,7 +102,7 @@ export function SectionsTab({
           const isHidden = (theme.sections_hidden ?? []).includes(key);
           const block = findBlock(blocks, key);
           const typeName = block && blockTypeByKey.get(block.type)?.name;
-          const label = block ? block.title?.trim() || typeName : sectionLabels[key as SectionKey];
+          const label = getSectionLabel(key, block);
           const issue = block && getBlockIssue(block, products);
           const isOpen = Boolean(block) && openId === block?.id;
           return (

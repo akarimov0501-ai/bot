@@ -3,8 +3,12 @@ import { expect, test } from '@playwright/test';
 const CONSTRUCTOR = '/constructor/madina-tortlari';
 const CONFIG_KEY = 'shop-config-madina-tortlari';
 
+/** Uslub, shablon va bloklar "page_editor" bayrog'i ortida. */
+const FEATURES = ['page_editor'];
+
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/**', (route) => route.abort());
+  await page.route('**/api/v1/features', (route) => route.fulfill({ json: FEATURES }));
 });
 
 test('Shablon qo‘yish, boshqasiga almashtirish va bekor qilish', async ({ page }) => {
@@ -106,8 +110,8 @@ test('AI: uslub va bloklar qo‘yiladi, soxta fikrlar rad etiladi, takrorlanmayd
 
   // Promptdagi namuna JSON yaroqli bo'lishi shart
   const example = await page.evaluate(async () => {
-    const { AI_SETUP_PROMPT } = await import('/src/components/constructor/AiSetupModal.tsx' as string);
-    return JSON.parse(AI_SETUP_PROMPT.match(/```json\n([\s\S]*?)```/)[1]);
+    const { buildSetupPrompt } = await import('/src/components/constructor/AiSetupModal.tsx' as string);
+    return JSON.parse(buildSetupPrompt(true).match(/```json\n([\s\S]*?)```/)[1]);
   });
   expect(example.blocks).toHaveLength(4);
 });

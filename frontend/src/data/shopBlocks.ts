@@ -1,3 +1,4 @@
+import { normalizeLink, normalizeVideo } from './shopLinks';
 import type {
   BenefitIcon,
   BlockSectionId,
@@ -13,7 +14,7 @@ import type {
  * Sotuvchi qo'shadigan bloklar. Tur yoki chegara o'zgarsa, backenddagi
  * `app/services/shop_blocks.py` ham yangilanishi shart.
  */
-export const MAX_BLOCKS = 12;
+export const MAX_BLOCKS = 20;
 export const MAX_FEATURED = 12;
 export const MAX_GALLERY = 9;
 export const MAX_REVIEWS = 10;
@@ -23,12 +24,40 @@ export interface BlockTypeDef {
   type: BlockType;
   name: string;
   hint: string;
-  /** Yangi blok shu bo'limdan oldin qo'yiladi. */
+  /** Joyi tanlanmagan yangi blok shu bo'limdan oldin qo'yiladi. */
   before: SectionKey;
   create: () => Omit<ShopBlock, 'id' | 'type'>;
 }
 
 export const blockTypes: BlockTypeDef[] = [
+  {
+    type: 'text',
+    name: 'Matn',
+    hint: 'Sarlavha va oddiy matn',
+    before: 'info',
+    create: () => ({}),
+  },
+  {
+    type: 'button',
+    name: 'Tugma',
+    hint: 'Kategoriya, sayt yoki telefon',
+    before: 'info',
+    create: () => ({ button_label: 'Mahsulotlarni ko‘rish', align: 'center' }),
+  },
+  {
+    type: 'video',
+    name: 'Video',
+    hint: 'YouTube video yoki Shorts',
+    before: 'info',
+    create: () => ({}),
+  },
+  {
+    type: 'map',
+    name: 'Xarita',
+    hint: 'Do‘kon joylashuvi',
+    before: 'info',
+    create: () => ({ title: 'Bizni qanday topasiz' }),
+  },
   {
     type: 'featured',
     name: 'Tanlangan mahsulotlar',
@@ -85,6 +114,22 @@ export const benefitIcons: { value: BenefitIcon; label: string }[] = [
 ];
 
 export const blockTypeByKey = new Map(blockTypes.map((b) => [b.type, b]));
+
+export const sectionLabels: Record<SectionKey, string> = {
+  hero: 'Sarlavha (Hero)',
+  announcement: "E'lon",
+  promos: 'Aksiyalar',
+  categories: 'Kategoriyalar',
+  products: 'Mahsulotlar',
+  info: "Ma'lumotnoma",
+  footer: 'Footer',
+};
+
+export function getSectionLabel(section: SectionId, block?: ShopBlock): string {
+  if (!block) return sectionLabels[section as SectionKey] ?? 'Blok';
+  return block.title?.trim() || blockTypeByKey.get(block.type)?.name || 'Blok';
+}
+
 const benefitIconSet = new Set<string>(benefitIcons.map((i) => i.value));
 
 export const blockSectionId = (id: string): BlockSectionId => `block:${id}`;
@@ -123,6 +168,50 @@ export function addBlocks(config: ThemeConfig, added: ShopBlock[]): ThemeConfig 
   return { ...config, blocks, sections_order: order };
 }
 
+/** Tahrirlash amallari: hammasi yangi konfiguratsiya qaytaradi, eskisi o'zgarmaydi. */
+export type UpdateBlock = (block: ShopBlock) => Partial<ShopBlock>;
+
+/** Blokni `index` o'rniga qo'yadi (Tahrirxonada joyini sotuvchi tanlaydi). */
+export function insertBlockAt(config: ThemeConfig, block: ShopBlock, index: number): ThemeConfig {
+  const order = [...config.sections_order];
+  order.splice(index, 0, blockSectionId(block.id));
+  return { ...config, blocks: [...(config.blocks ?? []), block], sections_order: order };
+}
+
+export function patchBlock(config: ThemeConfig, id: string, update: UpdateBlock): ThemeConfig {
+  return {
+    ...config,
+    blocks: config.blocks?.map((b) => (b.id === id ? { ...b, ...update(b) } : b)),
+  };
+}
+
+export function removeBlock(config: ThemeConfig, id: string): ThemeConfig {
+  const section = blockSectionId(id);
+  return {
+    ...config,
+    blocks: config.blocks?.filter((b) => b.id !== id),
+    sections_order: config.sections_order.filter((k) => k !== section),
+    sections_hidden: config.sections_hidden?.filter((k) => k !== section),
+  };
+}
+
+export function toggleSection(config: ThemeConfig, section: SectionId): ThemeConfig {
+  const hidden = config.sections_hidden ?? [];
+  return {
+    ...config,
+    sections_hidden: hidden.includes(section)
+      ? hidden.filter((k) => k !== section)
+      : [...hidden, section],
+  };
+}
+
+export function moveSection(config: ThemeConfig, from: number, to: number): ThemeConfig {
+  const order = [...config.sections_order];
+  if (from === to || !order[from] || !order[to]) return config;
+  order.splice(to, 0, ...order.splice(from, 1));
+  return { ...config, sections_order: order };
+}
+
 export function getFeaturedProducts(block: ShopBlock, products: Product[]): Product[] {
   return (block.product_ids ?? [])
     .map((id) => products.find((p) => p.id === id))
@@ -139,6 +228,14 @@ export function getBlockIssue(block: ShopBlock, products: Product[]): string | n
       return block.title?.trim() || block.text?.trim() || block.image_url
         ? null
         : 'Rasm yoki matn qo‘shing';
+    case 'text':
+      return block.title?.trim() || block.text?.trim() ? null : 'Matn yozing';
+    case 'button':
+      return block.button_label?.trim() ? null : 'Tugma matnini yozing';
+    case 'video':
+      return normalizeVideo(block.video_url) ? null : 'Video havolasini qo‘ying';
+    case 'map':
+      return block.lat !== undefined && block.lng !== undefined ? null : 'Joylashuvni belgilang';
     case 'gallery':
       return block.images?.length ? null : 'Rasm yuklang';
     case 'reviews':
@@ -155,6 +252,8 @@ export function getBlockIssue(block: ShopBlock, products: Product[]): string | n
 
 const str = (v: unknown): string | undefined =>
   typeof v === 'string' && v !== '' ? v : undefined;
+const num = (v: unknown, limit: number): number | undefined =>
+  typeof v === 'number' && Math.abs(v) <= limit ? v : undefined;
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const isObj = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object';
 
@@ -165,9 +264,19 @@ export function normalizeBlocks(raw: unknown): ShopBlock[] {
     if (!blockTypeByKey.has(b.type as BlockType) || blocks.some((x) => x.id === b.id)) continue;
     const type = b.type as BlockType;
     const block: ShopBlock = { id: b.id, type, title: str(b.title) };
-    if (type === 'image_text' || type === 'countdown') {
+    if (b.bg === 'card' || b.bg === 'soft') block.bg = b.bg;
+    if (b.align === 'center') block.align = 'center';
+    if (type === 'text' || type === 'image_text' || type === 'countdown' || type === 'map') {
       block.text = str(b.text);
+    }
+    if (type === 'video') block.video_url = normalizeVideo(str(b.video_url)) ?? undefined;
+    if (type === 'map') {
+      block.lat = num(b.lat, 90);
+      block.lng = num(b.lng, 180);
+    }
+    if (type === 'image_text' || type === 'countdown' || type === 'button') {
       block.button_label = str(b.button_label);
+      block.link_url = normalizeLink(str(b.link_url)) ?? undefined;
       block.link_category_id =
         typeof b.link_category_id === 'number' ? b.link_category_id : undefined;
     }

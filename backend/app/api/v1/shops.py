@@ -519,7 +519,10 @@ async def update_shop_theme(
     db: AsyncSession = Depends(get_db),
 ):
     shop = await _get_owned_shop(db, slug, user)
-    shop.theme_config = _normalize_theme_config(payload.theme_config)
+    new_config = _normalize_theme_config(payload.theme_config)
+    if new_config != _normalize_theme_config(shop.theme_config):
+        shop.theme_rev = Shop.theme_rev + 1
+    shop.theme_config = new_config
     await db.commit()
     await db.refresh(shop)
     return shop

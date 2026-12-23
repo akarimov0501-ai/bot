@@ -6,10 +6,23 @@ Turlar va chegaralar `frontend/src/data/shopBlocks.ts` bilan bir xil bo'lishi sh
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
+from urllib.parse import urlsplit
 
-BLOCK_TYPES = ("featured", "countdown", "benefits", "image_text", "gallery", "reviews")
+BLOCK_TYPES = (
+    "text",
+    "image_text",
+    "button",
+    "featured",
+    "countdown",
+    "benefits",
+    "gallery",
+    "video",
+    "reviews",
+    "map",
+)
+BLOCK_BACKGROUNDS = ("card", "soft")
 BENEFIT_ICONS = ("truck", "shield", "clock", "card", "spark", "tag", "package", "phone")
-MAX_BLOCKS = 12
+MAX_BLOCKS = 20
 MAX_FEATURED = 12
 MAX_GALLERY = 9
 MAX_REVIEWS = 10
@@ -17,6 +30,14 @@ MAX_BENEFITS = 6
 
 _BLOCK_ID_RE = re.compile(r"[a-z0-9]{1,16}")
 _TASHKENT = timezone(timedelta(hours=5))
+_DOMAIN_RE = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+", re.I)
+_PHONE_RE = re.compile(r"\+?[\d\s()-]{7,20}")
+_YOUTUBE_RE = re.compile(
+    r"(?:https?://)?(?:www\.|m\.)?"
+    r"(?:youtu\.be/|youtube\.com/(?:watch\?(?:[^#\s]*&)?v=|embed/|live/|(?P<shorts>shorts/)))"
+    r"(?P<id>[A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])",
+    re.I,
+)
 
 
 def block_section_id(block: dict[str, Any]) -> str:
@@ -41,6 +62,48 @@ def _int(value: Any) -> Optional[int]:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def normalize_link(value: Any) -> Optional[str]:
+    """Tugma havolasi: sayt, @username yoki telefon. Boshqa sxemalar (javascript: ...) o'tmaydi.
+
+    Qoidalar `frontend/src/data/shopLinks.ts` bilan bir xil.
+    """
+    if not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if not raw or len(raw) > 500:
+        return None
+    if re.fullmatch(r"@[A-Za-z0-9_]{3,64}", raw):
+        return f"https://t.me/{raw[1:]}"
+    phone = raw[4:] if raw.lower().startswith("tel:") else raw
+    if _PHONE_RE.fullmatch(phone):
+        digits = re.sub(r"[^\d+]", "", phone)
+        return f"tel:{digits}" if len(digits) >= 7 else None
+    link = raw if re.match(r"https?://", raw, re.I) else f"https://{raw}"
+    if re.search(r"[\s<>\"'\\]", link):
+        return None
+    try:
+        host = urlsplit(link).hostname or ""
+    except ValueError:
+        return None
+    return link if _DOMAIN_RE.fullmatch(host) else None
+
+
+def normalize_video(value: Any) -> Optional[str]:
+    """YouTube havolasini bitta ko'rinishga keltiradi (oddiy video yoki Shorts)."""
+    match = _YOUTUBE_RE.match(value.strip()) if isinstance(value, str) else None
+    if match is None:
+        return None
+    if match["shorts"]:
+        return f"https://www.youtube.com/shorts/{match['id']}"
+    return f"https://youtu.be/{match['id']}"
+
+
+def _coordinate(value: Any, limit: int) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return round(float(value), 6) if -limit <= value <= limit else None
+
+
 def _deadline(value: Any) -> Optional[str]:
     if not isinstance(value, str):
         return None
@@ -57,11 +120,27 @@ def _normalize_block(raw: dict[str, Any]) -> dict[str, Any]:
     kind = raw["type"]
     block: dict[str, Any] = {"title": _text(raw.get("title"), 120)}
 
-    if kind in ("image_text", "countdown"):
+    if raw.get("bg") in BLOCK_BACKGROUNDS:
+        block["bg"] = raw["bg"]
+    if raw.get("align") == "center":
+        block["align"] = "center"
+
+    if kind == "text":
+        block["text"] = _text(raw.get("text"), 4000)
+    if kind in ("image_text", "countdown", "map"):
         block["text"] = _text(raw.get("text"), 1000)
+    if kind in ("image_text", "countdown", "button"):
         block["button_label"] = _text(raw.get("button_label"), 40)
-        block["link_category_id"] = _int(raw.get("link_category_id"))
-    if kind == "image_text":
+        block["link_url"] = normalize_link(raw.get("link_url"))
+        if block["link_url"] is None:
+            block["link_category_id"] = _int(raw.get("link_category_id"))
+    if kind == "video":
+        block["video_url"] = normalize_video(raw.get("video_url"))
+    elif kind == "map":
+        lat, lng = _coordinate(raw.get("lat"), 90), _coordinate(raw.get("lng"), 180)
+        if lat is not None and lng is not None:
+            block["lat"], block["lng"] = lat, lng
+    elif kind == "image_text":
         block["image_url"] = _url(raw.get("image_url"))
     elif kind == "countdown":
         block["ends_at"] = _deadline(raw.get("ends_at"))

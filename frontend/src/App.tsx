@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { CartProvider } from './context/CartContext';
 import Admin from './pages/Admin';
@@ -10,6 +10,9 @@ import MyOrders from './pages/MyOrders';
 import Orders from './pages/Orders';
 import Storefront from './pages/Storefront';
 import { getStartParam } from './sdk/telegram';
+
+// Faqat sotuvchiga kerak: xaridor vitrinasi bilan birga yuklanmaydi
+const PageEditor = lazy(() => import('./pages/PageEditor'));
 
 function resolveStartAppTarget(): string | null {
   const startParam = getStartParam();
@@ -62,6 +65,14 @@ export default function App() {
         <Route path="/shop/:slug" element={<Storefront />} />
         <Route path="/constructor" element={<Constructor />} />
         <Route path="/constructor/:slug" element={<Constructor />} />
+        <Route
+          path="/editor/:slug"
+          element={
+            <Suspense fallback={<div className="min-h-[100dvh] bg-[#09090B]" />}>
+              <PageEditor />
+            </Suspense>
+          }
+        />
         <Route path="/orders" element={<Orders />} />
         <Route path="/orders/:slug" element={<Orders />} />
         <Route path="/debts/:slug" element={<Debts />} />

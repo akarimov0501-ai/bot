@@ -40,6 +40,24 @@ class ThemeConfigUpdateIn(BaseModel):
     theme_config: dict[str, Any]
 
 
+class PageEditIn(ThemeConfigUpdateIn):
+    """`base_rev`: tahrirlash boshlangandagi chop etilgan dizayn raqami."""
+
+    base_rev: int
+
+
+class PageDraftOut(BaseModel):
+    config: dict[str, Any]
+    base_rev: int
+    saved_at: datetime
+
+
+class PageEditorOut(BaseModel):
+    theme_config: dict[str, Any]
+    theme_rev: int
+    draft: Optional[PageDraftOut] = None
+
+
 class CategoryIn(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     emoji: Optional[str] = Field(default=None, max_length=16)

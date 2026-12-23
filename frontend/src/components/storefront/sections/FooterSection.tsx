@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Shop } from '@/types';
 import { useTheme } from '@/context/ThemeContext';
 import { haptic } from '@/sdk/telegram';
+import { EditableText, shopText, useEditing } from '../editing';
 import {
   CardIcon,
   ChevronDownIcon,
@@ -82,9 +83,7 @@ export function InfoSection({
       ? `Kamida ${shop.min_prep_hours} soat oldin`
       : 'Tezkor yetkazish va olib ketish';
 
-  const aboutText =
-    theme.texts.about_text?.trim() ||
-    `${shop.name} — ${shop.district} hududida sifatli ${shop.category_type.toLowerCase()} mahsulotlarini qulay narxlarda taqdim etuvchi rasmiy onlayn do‘kon.`;
+  const defaultAbout = `${shop.name} — ${shop.district} hududida sifatli ${shop.category_type.toLowerCase()} mahsulotlarini qulay narxlarda taqdim etuvchi rasmiy onlayn do‘kon.`;
 
   const defaultFaqs = [
     {
@@ -160,8 +159,14 @@ export function InfoSection({
           </span>
         </div>
 
-        <p className="mt-3 text-xs leading-relaxed text-[var(--shop-muted)] sm:text-[13px]">
-          {aboutText}
+        <p className="mt-3 whitespace-pre-line text-xs leading-relaxed text-[var(--shop-muted)] sm:text-[13px]">
+          <EditableText
+            value={theme.texts.about_text}
+            target={shopText('about_text')}
+            fallback={defaultAbout}
+            maxLength={1000}
+            multiline
+          />
         </p>
 
         <div
@@ -322,6 +327,7 @@ export function FooterSection({
   note?: string;
 }) {
   const { theme } = useTheme();
+  const editing = useEditing();
   const locationText =
     shop.region === shop.district
       ? shop.region
@@ -346,10 +352,17 @@ export function FooterSection({
           )}
         </div>
         <p className="shop-heading mt-3 text-sm font-extrabold tracking-tight">{shop.name}</p>
-        {note && (
+        {(note || editing) && (
           <p className="mt-1.5 flex items-center justify-center gap-1.5 text-xs text-[var(--shop-muted)]">
             <MapPinIcon className="shrink-0 text-[var(--shop-primary)]" />
-            <span>{note}</span>
+            <span>
+              <EditableText
+                value={note}
+                target={shopText('footer_note')}
+                placeholder="Manzilingizni yozing"
+                maxLength={240}
+              />
+            </span>
           </p>
         )}
         <p className="mt-1 text-[11px] text-[var(--shop-muted)] opacity-80">

@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import type { Category, Product, Shop } from '@/types';
+import type { Category, Product, SectionId, Shop } from '@/types';
 import { useTheme } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
 import { findBlock } from '@/data/shopBlocks';
@@ -12,6 +12,7 @@ import { ProductSection } from './sections/ProductSection';
 import { ProductDetailSheet } from './sections/ProductDetailSheet';
 import { BlockSection } from './sections/BlockSections';
 import { FooterSection, InfoSection } from './sections/FooterSection';
+import { useEditing } from './editing';
 
 interface StorefrontViewProps {
   shop: Shop;
@@ -33,6 +34,7 @@ export function StorefrontView({
 }: StorefrontViewProps) {
   const { theme, cssVars } = useTheme();
   const { totalItems } = useCart();
+  const editing = useEditing();
   const texts = theme.texts;
   const layout = theme.theme.layout;
   const [activeCategory, setActiveCategory] = useState<number | null>(null);
@@ -92,6 +94,91 @@ export function StorefrontView({
     setSearchQuery('');
   };
 
+  const renderSection = (section: SectionId) => {
+    switch (section) {
+      case 'hero':
+        return (
+          <HeroSection
+            shop={shop}
+            responsiveDesktop={responsiveDesktop}
+          />
+        );
+      case 'announcement':
+        return (
+          <AnnouncementSection text={texts.announcement} />
+        );
+      case 'promos':
+        return (
+          <PromoSection
+            banners={theme.branding.promo_banners}
+            onPromoClick={handlePromoClick}
+            responsiveDesktop={responsiveDesktop}
+          />
+        );
+      case 'categories':
+        return (
+          <CategorySection
+            categories={categories}
+            active={activeCategory}
+            onSelect={setActiveCategory}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            interactive={interactive}
+          />
+        );
+      case 'products':
+        return (
+          <>
+            <DealsSection
+              products={deals}
+              addLabel={texts.add_to_cart_label}
+              interactive={interactive}
+              onInspect={interactive ? setSelectedProduct : undefined}
+            />
+            <ProductSection
+              products={visibleProducts}
+              layout={layout}
+              addLabel={texts.add_to_cart_label}
+              interactive={interactive}
+              responsiveDesktop={responsiveDesktop}
+              activeCategory={activeCategoryObj}
+              hasFilter={hasFilter}
+              onResetFilters={resetFilters}
+              onInspect={interactive ? setSelectedProduct : undefined}
+            />
+          </>
+        );
+      case 'info':
+        return (
+          <InfoSection
+            shop={shop}
+            responsiveDesktop={responsiveDesktop}
+          />
+        );
+      case 'footer':
+        return (
+          <FooterSection
+            shop={shop}
+            note={texts.footer_note}
+          />
+        );
+      default: {
+        const block = findBlock(theme.blocks, section);
+        return block ? (
+          <BlockSection
+            block={block}
+            products={products}
+            addLabel={texts.add_to_cart_label}
+            interactive={interactive}
+            responsiveDesktop={responsiveDesktop}
+            onInspect={interactive ? setSelectedProduct : undefined}
+            onGoToProducts={goToProducts}
+          />
+        ) : null;
+      }
+    }
+  };
+
   return (
     <div
       style={cssVars}
@@ -102,97 +189,13 @@ export function StorefrontView({
       }`}
     >
       {theme.sections_order
-        .filter((section) => !(theme.sections_hidden ?? []).includes(section))
-        .map((section) => {
-          switch (section) {
-            case 'hero':
-              return (
-                <HeroSection
-                  key="hero"
-                  shop={shop}
-                  responsiveDesktop={responsiveDesktop}
-                />
-              );
-            case 'announcement':
-              return (
-                <AnnouncementSection key="announcement" text={texts.announcement} />
-              );
-            case 'promos':
-              return (
-                <PromoSection
-                  key="promos"
-                  banners={theme.branding.promo_banners}
-                  onPromoClick={handlePromoClick}
-                  responsiveDesktop={responsiveDesktop}
-                />
-              );
-            case 'categories':
-              return (
-                <CategorySection
-                  key="categories"
-                  categories={categories}
-                  active={activeCategory}
-                  onSelect={setActiveCategory}
-                  searchQuery={searchQuery}
-                  onSearchChange={setSearchQuery}
-                  interactive={interactive}
-                />
-              );
-            case 'products':
-              return (
-                <Fragment key="products">
-                  <DealsSection
-                    products={deals}
-                    addLabel={texts.add_to_cart_label}
-                    interactive={interactive}
-                    onInspect={interactive ? setSelectedProduct : undefined}
-                  />
-                  <ProductSection
-                    products={visibleProducts}
-                    layout={layout}
-                    addLabel={texts.add_to_cart_label}
-                    interactive={interactive}
-                    responsiveDesktop={responsiveDesktop}
-                    activeCategory={activeCategoryObj}
-                    hasFilter={hasFilter}
-                    onResetFilters={resetFilters}
-                    onInspect={interactive ? setSelectedProduct : undefined}
-                  />
-                </Fragment>
-              );
-            case 'info':
-              return (
-                <InfoSection
-                  key="info"
-                  shop={shop}
-                  responsiveDesktop={responsiveDesktop}
-                />
-              );
-            case 'footer':
-              return (
-                <FooterSection
-                  key="footer"
-                  shop={shop}
-                  note={texts.footer_note}
-                />
-              );
-            default: {
-              const block = findBlock(theme.blocks, section);
-              return block ? (
-                <BlockSection
-                  key={section}
-                  block={block}
-                  products={products}
-                  addLabel={texts.add_to_cart_label}
-                  interactive={interactive}
-                  responsiveDesktop={responsiveDesktop}
-                  onInspect={interactive ? setSelectedProduct : undefined}
-                  onGoToProducts={goToProducts}
-                />
-              ) : null;
-            }
-          }
-        })}
+        // Tahrirxonada yashirilgan bo'lim ham ko'rinadi, aks holda uni qayta yoqib bo'lmaydi
+        .filter((section) => editing || !(theme.sections_hidden ?? []).includes(section))
+        .map((section) => (
+          <Fragment key={section}>
+            {editing ? editing.frame(section, renderSection(section)) : renderSection(section)}
+          </Fragment>
+        ))}
 
       {interactive && selectedProduct && (
         <ProductDetailSheet

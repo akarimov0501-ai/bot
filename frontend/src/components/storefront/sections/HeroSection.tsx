@@ -1,5 +1,6 @@
 import type { Shop, ShopStyle } from '@/types';
 import { useTheme } from '@/context/ThemeContext';
+import { EditableText, shopText, useEditing } from '../editing';
 import { ClockIcon, MapPinIcon, MegaphoneIcon, StoreIcon, TagIcon } from '@/components/ui/icons';
 
 function parseHHMM(val?: string): number | null {
@@ -128,6 +129,35 @@ function HeroLogo({ title, className }: { title: string; className: string }) {
   );
 }
 
+function HeroTitle({ shop }: { shop: Shop }) {
+  const { theme } = useTheme();
+  return (
+    <EditableText
+      value={theme.texts.hero_title}
+      target={shopText('hero_title')}
+      fallback={shop.name}
+    />
+  );
+}
+
+function HeroSubtitle() {
+  const { theme } = useTheme();
+  return (
+    <EditableText
+      value={theme.texts.hero_subtitle}
+      target={shopText('hero_subtitle')}
+      placeholder="Qisqa shior yozing"
+      maxLength={240}
+    />
+  );
+}
+
+function useShowSubtitle(): boolean {
+  const { theme } = useTheme();
+  const editing = useEditing();
+  return Boolean(theme.texts.hero_subtitle || editing);
+}
+
 const heroByStyle: Record<ShopStyle, (props: HeroProps) => JSX.Element> = {
   classic: ClassicHero,
   minimal: MinimalHero,
@@ -147,6 +177,7 @@ function ClassicHero({ shop, responsiveDesktop }: HeroProps) {
   const texts = theme.texts;
   const branding = theme.branding;
   const title = texts.hero_title || shop.name;
+  const showSubtitle = useShowSubtitle();
 
   return (
     <header className="px-4 pt-3.5 sm:pt-4">
@@ -222,11 +253,11 @@ function ClassicHero({ shop, responsiveDesktop }: HeroProps) {
                   responsiveDesktop ? 'text-2xl md:text-3xl' : 'text-xl'
                 } line-clamp-2`}
               >
-                {title}
+                <HeroTitle shop={shop} />
               </h1>
-              {texts.hero_subtitle && (
+              {showSubtitle && (
                 <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-white/85 sm:text-[13px]">
-                  {texts.hero_subtitle}
+                  <HeroSubtitle />
                 </p>
               )}
             </div>
@@ -244,6 +275,7 @@ function MinimalHero({ shop, responsiveDesktop }: HeroProps) {
   const { theme } = useTheme();
   const { texts, branding } = theme;
   const title = texts.hero_title || shop.name;
+  const showSubtitle = useShowSubtitle();
   return (
     <header className="px-4 pt-6">
       <div className="flex items-start justify-between gap-4">
@@ -253,11 +285,11 @@ function MinimalHero({ shop, responsiveDesktop }: HeroProps) {
               responsiveDesktop ? 'text-3xl md:text-5xl' : 'text-3xl'
             } line-clamp-3`}
           >
-            {title}
+            <HeroTitle shop={shop} />
           </h1>
-          {texts.hero_subtitle && (
+          {showSubtitle && (
             <p className="mt-2 line-clamp-3 max-w-prose text-sm leading-relaxed text-[var(--shop-muted)]">
-              {texts.hero_subtitle}
+              <HeroSubtitle />
             </p>
           )}
         </div>
@@ -285,6 +317,7 @@ function SweetHero({ shop, responsiveDesktop }: HeroProps) {
   const { theme } = useTheme();
   const { texts, branding } = theme;
   const title = texts.hero_title || shop.name;
+  const showSubtitle = useShowSubtitle();
   return (
     <header className="text-center">
       <div
@@ -310,11 +343,11 @@ function SweetHero({ shop, responsiveDesktop }: HeroProps) {
             responsiveDesktop ? 'text-[1.75rem] md:text-4xl' : 'text-[1.75rem]'
           } line-clamp-2`}
         >
-          {title}
+          <HeroTitle shop={shop} />
         </h1>
-        {texts.hero_subtitle && (
+        {showSubtitle && (
           <p className="mx-auto mt-1 line-clamp-2 max-w-md text-sm font-semibold leading-relaxed text-[var(--shop-muted)]">
-            {texts.hero_subtitle}
+            <HeroSubtitle />
           </p>
         )}
         <ShopMeta shop={shop} showPrep className="mt-4" />
@@ -328,6 +361,7 @@ function PremiumHero({ shop, responsiveDesktop }: HeroProps) {
   const { theme } = useTheme();
   const { texts, branding } = theme;
   const title = texts.hero_title || shop.name;
+  const showSubtitle = useShowSubtitle();
   const hasImage = Boolean(branding.hero_banner_url);
   return (
     <header>
@@ -361,16 +395,16 @@ function PremiumHero({ shop, responsiveDesktop }: HeroProps) {
             responsiveDesktop ? 'text-[2.1rem] md:text-5xl' : 'text-[2.1rem]'
           } line-clamp-3`}
         >
-          {title}
+          <HeroTitle shop={shop} />
         </h1>
         <span aria-hidden="true" className="relative mt-4 h-px w-12 bg-[var(--shop-primary)]" />
-        {texts.hero_subtitle && (
+        {showSubtitle && (
           <p
             className={`relative mt-4 line-clamp-3 max-w-md text-sm leading-relaxed ${
               hasImage ? 'text-white/85' : 'text-[var(--shop-muted)]'
             }`}
           >
-            {texts.hero_subtitle}
+            <HeroSubtitle />
           </p>
         )}
       </div>
@@ -384,6 +418,7 @@ function BazaarHero({ shop, responsiveDesktop }: HeroProps) {
   const { theme } = useTheme();
   const { texts, branding } = theme;
   const title = texts.hero_title || shop.name;
+  const showSubtitle = useShowSubtitle();
   return (
     <header>
       <div className="flex items-center gap-3 bg-[var(--shop-primary)] px-4 py-3.5 text-[var(--shop-on-primary)]">
@@ -393,10 +428,10 @@ function BazaarHero({ shop, responsiveDesktop }: HeroProps) {
         />
         <div className="min-w-0 flex-1">
           <h1 className="line-clamp-2 font-display text-xl font-extrabold leading-tight">
-            {title}
+            <HeroTitle shop={shop} />
           </h1>
-          {texts.hero_subtitle && (
-            <p className="mt-0.5 line-clamp-1 text-xs font-medium">{texts.hero_subtitle}</p>
+          {showSubtitle && (
+            <p className="mt-0.5 line-clamp-1 text-xs font-medium"><HeroSubtitle /></p>
           )}
         </div>
       </div>
@@ -413,7 +448,8 @@ function BazaarHero({ shop, responsiveDesktop }: HeroProps) {
 }
 
 export function AnnouncementSection({ text }: { text?: string }) {
-  if (!text) return null;
+  const editing = useEditing();
+  if (!text && !editing) return null;
   return (
     <div className="px-4 pt-3">
       <div
@@ -427,7 +463,14 @@ export function AnnouncementSection({ text }: { text?: string }) {
         <span className="grid h-7 w-7 shrink-0 place-items-center rounded-xl bg-[var(--shop-primary)] text-[var(--shop-on-primary)] shadow-[0_4px_12px_-2px_var(--shop-primary-glow)]">
           <MegaphoneIcon className="text-sm" />
         </span>
-        <span className="flex-1 text-[12px] sm:text-[13px]">{text}</span>
+        <span className="flex-1 text-[12px] sm:text-[13px]">
+          <EditableText
+            value={text}
+            target={shopText('announcement')}
+            placeholder="E'lon matnini yozing"
+            maxLength={240}
+          />
+        </span>
       </div>
     </div>
   );

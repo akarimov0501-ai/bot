@@ -65,26 +65,28 @@ export interface AiSetupPayload {
   }>;
 }
 
-export const AI_SETUP_PROMPT = `Sen Telegram do'kon konstruktori uchun yordamchisan. Men bilan oddiy o'zbek tilida gaplashib, do'konim ma'lumotlarini yig'ib ber.
+/** `withBlocks`: uslub va bloklar Tahrirxona funksiyasi bilan birga ochiladi. */
+export const buildSetupPrompt = (withBlocks: boolean) => `Sen Telegram do'kon konstruktori uchun yordamchisan. Men bilan oddiy o'zbek tilida gaplashib, do'konim ma'lumotlarini yig'ib ber.
 
 QOIDALAR:
 1. Avval mendan birma-bir yoki qisqa ro'yxatda quyidagilarni so'ra:
    - Do'koningiz nomi va nima sotasiz?
    - Qisqa shior/tavsif va aksiya/e'lon bormi?
    - Ish vaqti (ochilish/yopilish) va yetkazib berish narxi (necha so'mdan bepul)?
-   - Dizayn uslubi: "classic" (hammaga mos), "minimal" (kiyim, aksessuar), "sweet" (tort, pishiriq), "premium" (zargarlik, atir, sovg'a) yoki "bazaar" (oziq-ovqat, xo'jalik)? Asosiy rang bo'yicha istagi bormi?
+${withBlocks ? `   - Dizayn uslubi: "classic" (hammaga mos), "minimal" (kiyim, aksessuar), "sweet" (tort, pishiriq), "premium" (zargarlik, atir, sovg'a) yoki "bazaar" (oziq-ovqat, xo'jalik)? Asosiy rang bo'yicha istagi bormi?
    - Do'koningizning qanday afzalliklari bor va do'kon tarixi haqida nima yozamiz?
    - Hozir muddatli aksiya bormi (nima va qachon tugaydi)?
-   - 3–8 ta asosiy mahsulotingiz (nomi, narxi so'mda, birligi/o'lchami).
+` : `   - Dizayn qanday bo'lsin (yorug' "light" yoki qorong'u "dark", asosiy rang)?
+`}   - 3–8 ta asosiy mahsulotingiz (nomi, narxi so'mda, birligi/o'lchami).
    - Xaridorlar ko'p so'raydigan savollar (yetkazib berish, to'lov, kafolat — agar aytmasam, do'kon turiga mos 3–5 ta savol-javob o'zing tuz).
-2. Bloklar ("blocks") faqat men aytgan ma'lumotdan tuziladi:
+${withBlocks ? `2. Bloklar ("blocks") faqat men aytgan ma'lumotdan tuziladi:
    - "benefits": 2–6 ta afzallik. icon: truck, shield, clock, card, spark, tag, package yoki phone. Men aytmagan kafolat, chegirma yoki bepul xizmatni o'zingdan qo'shma.
    - "featured": "products" ro'yxatidagi 2–6 ta mahsulotning aynan o'sha nomi.
    - "image_text": do'kon haqida qisqa hikoya.
    - "countdown": faqat men aytgan aksiya va tugash vaqti bo'lsa (Toshkent vaqti).
    - Mijozlar fikrini o'ylab topma va qo'shma.
    - Ma'lumot yetmagan blokni tashlab ket.
-3. Men javob bergach, BARCHA matnlarni chiroyli sotuvchi uslubida yozib, oxirida FAQAT bitta yaroqli JSON blok qaytar (boshqa izohsiz):
+3` : '2'}. Men javob bergach, BARCHA matnlarni chiroyli sotuvchi uslubida yozib, oxirida FAQAT bitta yaroqli JSON blok qaytar (boshqa izohsiz):
 
 \`\`\`json
 {
@@ -98,8 +100,9 @@ QOIDALAR:
     "work_hours": { "enabled": true, "open": "09:00", "close": "22:00" }
   },
   "theme": {
-    "style": "classic",
-    "primary_color": "#1A6B72",
+${withBlocks ? `    "style": "classic",
+` : `    "mode": "light",
+`}    "primary_color": "#1A6B72",
     "layout": "grid_2"
   },
   "texts": {
@@ -116,13 +119,13 @@ QOIDALAR:
   },
   "products": [
     { "category": "Kategoriya", "name": "Mahsulot nomi", "price": 50000, "unit": "1 dona", "description": "Qisqa ta'rif" }
-  ],
+${withBlocks ? `  ],
   "blocks": [
     { "type": "featured", "title": "Tavsiya qilamiz", "products": ["Mahsulot nomi"] },
     { "type": "benefits", "title": "Nega aynan biz?", "benefits": [{ "icon": "truck", "title": "Afzallik nomi", "text": "Qisqa izoh" }] },
     { "type": "image_text", "title": "Biz haqimizda", "text": "Do'kon tarixi", "button_label": "Mahsulotlarni ko'rish", "category": "Kategoriya" },
     { "type": "countdown", "title": "Aksiya nomi", "text": "Aksiya sharti", "ends_at": "2030-01-31T23:59" }
-  ]
+` : ''}  ]
 }
 \`\`\``;
 
@@ -261,9 +264,10 @@ interface AiSetupModalProps {
   open: boolean;
   onClose: () => void;
   onApply: (payload: AiSetupPayload) => Promise<string>;
+  blocksEnabled: boolean;
 }
 
-export function AiSetupModal({ open, onClose, onApply }: AiSetupModalProps) {
+export function AiSetupModal({ open, onClose, onApply, blocksEnabled }: AiSetupModalProps) {
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [rawJson, setRawJson] = useState('');
   const [applying, setApplying] = useState(false);
@@ -273,7 +277,7 @@ export function AiSetupModal({ open, onClose, onApply }: AiSetupModalProps) {
   if (!open) return null;
 
   const handleCopyPrompt = () => {
-    navigator.clipboard?.writeText(AI_SETUP_PROMPT).catch(() => {});
+    navigator.clipboard?.writeText(buildSetupPrompt(blocksEnabled)).catch(() => {});
     setCopiedPrompt(true);
     setTimeout(() => setCopiedPrompt(false), 2000);
   };

@@ -3,8 +3,12 @@ import { expect, test } from '@playwright/test';
 const SHOP = '/shop/madina-tortlari';
 const CONFIG_KEY = 'shop-config-madina-tortlari';
 
+/** Uslub, shablon va bloklar "page_editor" bayrog'i ortida. */
+const FEATURES = ['page_editor'];
+
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/**', (route) => route.abort());
+  await page.route('**/api/v1/features', (route) => route.fulfill({ json: FEATURES }));
 });
 
 test('Blok qo‘shish, to‘ldirish, joyini o‘zgartirish, saqlash va o‘chirish', async ({ page }) => {

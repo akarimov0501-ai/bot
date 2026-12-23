@@ -1,6 +1,12 @@
-import { useId, useState, type ReactNode } from 'react';
-import { Field, ImageUpload, TextAreaField, TextField } from '@/components/constructor/controls';
-import { CheckIcon, PlusIcon, StarIcon, TrashIcon } from '@/components/ui/icons';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import {
+  Field,
+  ImageUpload,
+  SegmentedControl,
+  TextAreaField,
+  TextField,
+} from '@/components/constructor/controls';
+import { CheckIcon, MapPinIcon, PlusIcon, StarIcon, TrashIcon } from '@/components/ui/icons';
 import { formatPrice } from '@/data/mock';
 import {
   MAX_BENEFITS,
@@ -8,11 +14,13 @@ import {
   MAX_GALLERY,
   MAX_REVIEWS,
   benefitIcons,
+  type UpdateBlock,
 } from '@/data/shopBlocks';
+import { normalizeLink, normalizeVideo, parseMapPoint } from '@/data/shopLinks';
 import type { BenefitIcon, Category, Product, ShopBlock } from '@/types';
 
 /** Rasm yuklash tugaguncha blok o'zgarishi mumkin, shuning uchun yangilash funksiya orqali. */
-export type PatchBlock = (update: (block: ShopBlock) => Partial<ShopBlock>) => void;
+export type PatchBlock = (update: UpdateBlock) => void;
 
 interface EditorProps {
   block: ShopBlock;
@@ -36,18 +44,198 @@ export function BlockEditor(props: EditorProps) {
   const { block, patch } = props;
   return (
     <div className="space-y-4">
-      <TextField
-        label="Sarlavha"
-        value={block.title ?? ''}
-        onChange={(title) => patch(() => ({ title }))}
-      />
+      {block.type !== 'button' && (
+        <TextField
+          label="Sarlavha"
+          value={block.title ?? ''}
+          onChange={(title) => patch(() => ({ title }))}
+        />
+      )}
+      {block.type === 'text' && (
+        <TextAreaField
+          label="Matn"
+          rows={6}
+          value={block.text ?? ''}
+          onChange={(text) => patch(() => ({ text }))}
+          placeholder="Xaridorga aytmoqchi bo'lgan gapingiz"
+        />
+      )}
+      {block.type === 'button' && <ButtonFields {...props} />}
+      {block.type === 'video' && <VideoFields {...props} />}
+      {block.type === 'map' && <MapFields {...props} />}
       {block.type === 'featured' && <FeaturedFields {...props} />}
       {block.type === 'countdown' && <CountdownFields {...props} />}
       {block.type === 'image_text' && <ImageTextFields {...props} />}
       {block.type === 'gallery' && <GalleryFields {...props} />}
       {block.type === 'reviews' && <ReviewFields {...props} />}
       {block.type === 'benefits' && <BenefitFields {...props} />}
+      <LookFields {...props} />
     </div>
+  );
+}
+
+function LookFields({ block, patch }: EditorProps) {
+  return (
+    <div className="flex flex-wrap gap-4 border-t border-white/10 pt-4">
+      <SegmentedControl
+        label="Blok foni"
+        value={block.bg ?? 'none'}
+        options={[
+          { value: 'none', label: "Yo'q" },
+          { value: 'card', label: 'Karta' },
+          { value: 'soft', label: 'Rangli' },
+        ]}
+        onChange={(bg) => patch(() => ({ bg: bg === 'none' ? undefined : bg }))}
+      />
+      {block.type !== 'countdown' && (
+        <SegmentedControl
+          label={block.type === 'button' ? 'Joylashuvi' : 'Matn joylashuvi'}
+          value={block.align ?? 'left'}
+          options={[
+            { value: 'left', label: 'Chapda' },
+            { value: 'center', label: 'Markazda' },
+          ]}
+          onChange={(align) => patch(() => ({ align: align === 'center' ? align : undefined }))}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Tekshiriladigan matn maydoni: blokka faqat yaroqli qiymat yoziladi, yozib bo'linmagani
+ * shu yerda turadi va xatosi ostida ko'rinadi.
+ */
+function CheckedField({
+  label,
+  saved,
+  parse,
+  onChange,
+  placeholder,
+  hint,
+  error,
+}: {
+  label: string;
+  saved: string;
+  parse: (raw: string) => string | null;
+  onChange: (value: string | undefined) => void;
+  placeholder: string;
+  hint: string;
+  error: string;
+}) {
+  const inputId = useId();
+  const [raw, setRaw] = useState(saved);
+  const invalid = Boolean(raw.trim()) && !parse(raw);
+
+  // "Orqaga" bosilganda blok tashqaridan o'zgaradi
+  useEffect(() => {
+    setRaw((prev) => ((parse(prev) ?? '') === saved ? prev : saved));
+  }, [saved]);
+
+  return (
+    <Field label={label} htmlFor={inputId} hint={invalid ? undefined : hint}>
+      <input
+        id={inputId}
+        value={raw}
+        placeholder={placeholder}
+        aria-invalid={invalid}
+        onChange={(e) => {
+          setRaw(e.target.value);
+          onChange(parse(e.target.value) ?? undefined);
+        }}
+        className={inputClass}
+      />
+      {invalid && (
+        <p role="alert" className="mt-1.5 text-xs font-medium text-rose-300">
+          {error}
+        </p>
+      )}
+    </Field>
+  );
+}
+
+function VideoFields({ block, patch }: EditorProps) {
+  return (
+    <CheckedField
+      label="YouTube havolasi"
+      saved={block.video_url ?? ''}
+      parse={normalizeVideo}
+      onChange={(video_url) => patch(() => ({ video_url }))}
+      placeholder="https://youtu.be/..."
+      hint="Videoni YouTube'ga yuklang, so'ng havolasini shu yerga qo'ying. Shorts ham bo'ladi."
+      error="Bu YouTube video havolasi emas"
+    />
+  );
+}
+
+const pointText = (raw: string): string | null => {
+  const point = parseMapPoint(raw);
+  return point && `${point.lat}, ${point.lng}`;
+};
+
+function MapFields({ block, patch }: EditorProps) {
+  const [locating, setLocating] = useState(false);
+  const [geoError, setGeoError] = useState('');
+  const setPoint = (lat?: number, lng?: number) => patch(() => ({ lat, lng }));
+
+  const useMyLocation = () => {
+    setGeoError('');
+    if (!navigator.geolocation) {
+      setGeoError("Qurilma joylashuvni aniqlay olmadi. Xaritadagi havolani qo'ying.");
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setPoint(Number(coords.latitude.toFixed(6)), Number(coords.longitude.toFixed(6)));
+        setLocating(false);
+      },
+      () => {
+        setGeoError("Joylashuvga ruxsat berilmadi. Xaritadagi havolani qo'ying.");
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 10_000 },
+    );
+  };
+
+  return (
+    <>
+      <div>
+        <button
+          type="button"
+          disabled={locating}
+          onClick={useMyLocation}
+          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-white/20 text-sm font-semibold text-zinc-100 transition hover:border-[#2AA3AD] disabled:opacity-60"
+        >
+          <MapPinIcon /> {locating ? 'Aniqlanmoqda...' : "Hozir do'kondaman, shu joyni belgilash"}
+        </button>
+        {geoError && (
+          <p role="alert" className="mt-1.5 text-xs font-medium text-rose-300">
+            {geoError}
+          </p>
+        )}
+      </div>
+      <CheckedField
+        label="Xarita havolasi yoki koordinata"
+        saved={
+          block.lat !== undefined && block.lng !== undefined ? `${block.lat}, ${block.lng}` : ''
+        }
+        parse={pointText}
+        onChange={(value) => {
+          const point = value ? parseMapPoint(value) : null;
+          setPoint(point?.lat, point?.lng);
+        }}
+        placeholder="41.311151, 69.279737"
+        hint="Google yoki Yandex xaritadan nusxa oling."
+        error="Bu havolada nuqta yo'q. Xaritada joyni bosib, koordinatasini nusxalang (41.31, 69.27)."
+      />
+      <TextAreaField
+        label="Manzil va mo'ljal"
+        value={block.text ?? ''}
+        onChange={(text) => patch(() => ({ text }))}
+        placeholder="Masalan: Chilonzor 9-kvartal, bozor ro'parasida"
+      />
+    </>
   );
 }
 
@@ -119,34 +307,58 @@ function FeaturedFields({ block, patch, products }: EditorProps) {
 
 function ButtonFields({ block, patch, categories }: EditorProps) {
   const selectId = useId();
+  const [external, setExternal] = useState(Boolean(block.link_url));
+
+  useEffect(() => {
+    if (block.link_url) setExternal(true);
+  }, [block.link_url]);
+
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      <TextField
-        label="Tugma matni (ixtiyoriy)"
-        value={block.button_label ?? ''}
-        onChange={(button_label) => patch(() => ({ button_label }))}
-        placeholder="Masalan: Mahsulotlarni ko'rish"
-      />
-      <Field label="Tugma qayerga olib boradi" htmlFor={selectId}>
-        <select
-          id={selectId}
-          value={block.link_category_id ?? ''}
-          onChange={(e) => {
-            const id = e.target.value ? Number(e.target.value) : undefined;
-            patch(() => ({ link_category_id: id }));
-          }}
-          className={inputClass}
-        >
-          <option value="">Hamma mahsulotlar</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.emoji ? `${c.emoji} ` : ''}
-              {c.name}
-            </option>
-          ))}
-        </select>
-      </Field>
-    </div>
+    <>
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+        <TextField
+          label={block.type === 'button' ? 'Tugma matni' : 'Tugma matni (ixtiyoriy)'}
+          value={block.button_label ?? ''}
+          onChange={(button_label) => patch(() => ({ button_label }))}
+          placeholder="Masalan: Mahsulotlarni ko'rish"
+        />
+        <Field label="Tugma qayerga olib boradi" htmlFor={selectId}>
+          <select
+            id={selectId}
+            value={external ? 'link' : (block.link_category_id ?? '')}
+            onChange={(e) => {
+              const { value } = e.target;
+              setExternal(value === 'link');
+              patch(() => ({
+                link_url: undefined,
+                link_category_id: value && value !== 'link' ? Number(value) : undefined,
+              }));
+            }}
+            className={inputClass}
+          >
+            <option value="">Hamma mahsulotlar</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.emoji ? `${c.emoji} ` : ''}
+                {c.name}
+              </option>
+            ))}
+            <option value="link">Havola yoki telefon...</option>
+          </select>
+        </Field>
+      </div>
+      {external && (
+        <CheckedField
+          label="Havola yoki telefon"
+          saved={block.link_url ?? ''}
+          parse={normalizeLink}
+          onChange={(link_url) => patch(() => ({ link_url }))}
+          placeholder="@username, +998901234567 yoki sayt"
+          hint="Bo'sh qolsa, tugma hamma mahsulotlarni ochadi."
+          error="Havola noto'g'ri. Masalan: t.me/dokoningiz"
+        />
+      )}
+    </>
   );
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ColorField, Field, SegmentedControl } from '@/components/constructor/controls';
 import { CheckIcon } from '@/components/ui/icons';
+import { isLightHex } from '@/context/ThemeContext';
 import { ensureStyleFonts, getShopStyle, shopStyles, type ShopStyleDef } from '@/data/shopStyles';
 import { getTemplateFor, shopTemplates, type ShopTemplate } from '@/data/shopTemplates';
 import type { ShopStyle, ThemeConfig, ThemeMode } from '@/types';
@@ -201,8 +202,8 @@ export interface ThemeTabProps {
   onApplyTemplate: (template: ShopTemplate) => void;
   onUndoTemplate: () => void;
   patchTheme: (p: Partial<ThemeConfig['theme']>) => void;
-  onModeChange: (mode: ThemeMode) => void;
-  onBackgroundColorChange: (bg: string) => void;
+  /** Uslub va shablonlar Tahrirxona funksiyasi bilan birga ochiladi. */
+  stylesEnabled: boolean;
 }
 
 export function ThemeTab({
@@ -212,87 +213,123 @@ export function ThemeTab({
   onApplyTemplate,
   onUndoTemplate,
   patchTheme,
-  onModeChange,
-  onBackgroundColorChange,
+  stylesEnabled,
 }: ThemeTabProps) {
   const patch = { theme: patchTheme };
   const currentStyle = theme.theme.style;
   /** Uslub almashtirishdan oldingi ko'rinish — sotuvchi o'z ranglarini yo'qotmasligi uchun. */
   const [previousLook, setPreviousLook] = useState<ThemeConfig['theme'] | null>(null);
 
-  useEffect(() => shopStyles.forEach(ensureStyleFonts), []);
+  useEffect(() => {
+    if (stylesEnabled) shopStyles.forEach(ensureStyleFonts);
+  }, [stylesEnabled]);
 
   const applyStyle = (def: ShopStyleDef) => {
     if (def.id === currentStyle) return;
     setPreviousLook((prev) => prev ?? theme.theme);
     patchTheme({ ...def.theme, style: def.id });
   };
-  const handleModeChange = onModeChange;
-  const handleBackgroundColorChange = onBackgroundColorChange;
+
+  const handleModeChange = (mode: ThemeMode) => {
+    const bgIsLight = isLightHex(theme.theme.background_color);
+    if (mode === 'light' && !bgIsLight) {
+      patchTheme({
+        mode,
+        background_color: '#F8FAFC',
+        card_color: '#FFFFFF',
+        text_color: '#0F172A',
+      });
+    } else if (mode === 'dark' && bgIsLight) {
+      patchTheme({
+        mode,
+        background_color: '#0B0F17',
+        card_color: '#151B28',
+        text_color: '#F8FAFC',
+      });
+    } else {
+      patchTheme({ mode });
+    }
+  };
+
+  const handleBackgroundColorChange = (background_color: string) => {
+    if (theme.theme.mode !== 'auto' && /^#[0-9A-Fa-f]{6}$/.test(background_color)) {
+      patchTheme({
+        background_color,
+        mode: isLightHex(background_color) ? 'light' : 'dark',
+      });
+    } else {
+      patchTheme({ background_color });
+    }
+  };
+
   return (
     <>
-                <TemplatePicker
-                  categoryType={categoryType}
-                  applied={appliedTemplate}
-                  onApply={onApplyTemplate}
-                  onUndo={onUndoTemplate}
-                />
+                {stylesEnabled && (
+                  <>
+                    <TemplatePicker
+                      categoryType={categoryType}
+                      applied={appliedTemplate}
+                      onApply={onApplyTemplate}
+                      onUndo={onUndoTemplate}
+                    />
 
-                <div role="group" aria-label="Vitrina uslubi">
-                  <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-zinc-300">
-                    Vitrina uslubi
-                  </div>
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                    {shopStyles.map((def) => {
-                      const isActive = def.id === currentStyle;
-                      return (
-                        <button
-                          key={def.id}
-                          type="button"
-                          aria-pressed={isActive}
-                          onClick={() => applyStyle(def)}
-                          className={`relative overflow-hidden rounded-xl border bg-zinc-950 text-left transition ${
-                            isActive
-                              ? 'border-indigo-400 ring-2 ring-indigo-500/30'
-                              : 'border-white/10 hover:border-white/25'
-                          }`}
-                        >
-                          <StyleThumb def={def} />
-                          <div className="px-3 py-2">
-                            <div
-                              className="truncate text-sm font-bold text-zinc-100"
-                              style={{ fontFamily: def.fonts?.display ?? 'var(--font-display)' }}
+                    <div role="group" aria-label="Vitrina uslubi">
+                      <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-zinc-300">
+                        Vitrina uslubi
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                        {shopStyles.map((def) => {
+                          const isActive = def.id === currentStyle;
+                          return (
+                            <button
+                              key={def.id}
+                              type="button"
+                              aria-pressed={isActive}
+                              onClick={() => applyStyle(def)}
+                              className={`relative overflow-hidden rounded-xl border bg-zinc-950 text-left transition ${
+                                isActive
+                                  ? 'border-indigo-400 ring-2 ring-indigo-500/30'
+                                  : 'border-white/10 hover:border-white/25'
+                              }`}
                             >
-                              {def.name}
-                            </div>
-                            <div className="truncate text-xs text-zinc-400">{def.hint}</div>
-                          </div>
-                          {isActive && (
-                            <span className="absolute right-2 top-2 grid h-5 w-5 place-items-center rounded-full bg-indigo-500 text-[10px] text-white ring-2 ring-white">
-                              <CheckIcon />
-                            </span>
-                          )}
+                              <StyleThumb def={def} />
+                              <div className="px-3 py-2">
+                                <div
+                                  className="truncate text-sm font-bold text-zinc-100"
+                                  style={{ fontFamily: def.fonts?.display ?? 'var(--font-display)' }}
+                                >
+                                  {def.name}
+                                </div>
+                                <div className="truncate text-xs text-zinc-400">{def.hint}</div>
+                              </div>
+                              {isActive && (
+                                <span className="absolute right-2 top-2 grid h-5 w-5 place-items-center rounded-full bg-indigo-500 text-[10px] text-white ring-2 ring-white">
+                                  <CheckIcon />
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+                        Uslub shrift, sarlavha, kartochka va ranglarni birga almashtiradi. Ranglarni keyin
+                        pastda o'zingizga moslang.
+                      </p>
+                      {previousLook && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            patchTheme(previousLook);
+                            setPreviousLook(null);
+                          }}
+                          className="mt-2 min-h-[40px] rounded-lg border border-white/10 px-3 text-xs font-semibold text-zinc-200 transition hover:bg-white/5"
+                        >
+                          Avvalgi ko'rinishga qaytarish
                         </button>
-                      );
-                    })}
-                  </div>
-                  <p className="mt-2 text-xs leading-relaxed text-zinc-400">
-                    Uslub shrift, sarlavha, kartochka va ranglarni birga almashtiradi. Ranglarni keyin
-                    pastda o'zingizga moslang.
-                  </p>
-                  {previousLook && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        patchTheme(previousLook);
-                        setPreviousLook(null);
-                      }}
-                      className="mt-2 min-h-[40px] rounded-lg border border-white/10 px-3 text-xs font-semibold text-zinc-200 transition hover:bg-white/5"
-                    >
-                      Avvalgi ko'rinishga qaytarish
-                    </button>
-                  )}
-                </div>
+                      )}
+                    </div>
+                  </>
+                )}
 
                 <Field label="Rang palitrasi">
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">

@@ -154,6 +154,47 @@ export function saveShopThemeApi(slug: string, themeConfig: ThemeConfig): Promis
   });
 }
 
+/* ---------------- Tahrirxona ---------------- */
+
+export interface PageEditorState {
+  /** Xaridorlar ko'rib turgan dizayn. */
+  theme_config: ThemeConfig;
+  theme_rev: number;
+  draft: { config: ThemeConfig; base_rev: number; saved_at: string } | null;
+}
+
+const editorPath = (slug: string) => `/shops/${encodeURIComponent(slug)}/editor`;
+
+export function fetchPageEditorApi(slug: string): Promise<PageEditorState> {
+  return request<PageEditorState>(editorPath(slug));
+}
+
+export function savePageDraftApi(
+  slug: string,
+  themeConfig: ThemeConfig,
+  baseRev: number,
+): Promise<PageEditorState> {
+  return request<PageEditorState>(`${editorPath(slug)}/draft`, {
+    method: 'PUT',
+    body: JSON.stringify({ theme_config: themeConfig, base_rev: baseRev }),
+  });
+}
+
+export function deletePageDraftApi(slug: string): Promise<void> {
+  return request<void>(`${editorPath(slug)}/draft`, { method: 'DELETE' });
+}
+
+export function publishPageApi(
+  slug: string,
+  themeConfig: ThemeConfig,
+  baseRev: number,
+): Promise<PageEditorState> {
+  return request<PageEditorState>(`${editorPath(slug)}/publish`, {
+    method: 'POST',
+    body: JSON.stringify({ theme_config: themeConfig, base_rev: baseRev }),
+  });
+}
+
 export function updateShopApi(slug: string, patch: Partial<Shop>): Promise<Shop> {
   return request<Shop>(`/shops/${encodeURIComponent(slug)}`, {
     method: 'PATCH',

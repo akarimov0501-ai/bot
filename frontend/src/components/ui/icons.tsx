@@ -245,3 +245,51 @@ export const HelpCircleIcon = (p: P) => (
     <path d="M12 17h.01" />
   </Svg>
 );
+
+export const UndoIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M9 14 4 9l5-5" />
+    <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+  </Svg>
+);
+
+export const RedoIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m15 14 5-5-5-5" />
+    <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+  </Svg>
+);
+
+export const GripIcon = (p: P) => (
+  <Svg {...p} strokeWidth={3}>
+    <path d="M9 5h.01M9 12h.01M9 19h.01M15 5h.01M15 12h.01M15 19h.01" />
+  </Svg>
+);
+
+export const LayersIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m12 2 10 5-10 5L2 7z" />
+    <path d="m2 12 10 5 10-5" />
+    <path d="m2 17 10 5 10-5" />
+  </Svg>
+);
+
+export const PaletteIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 2a10 10 0 1 0 0 20c1.1 0 1.8-.9 1.8-1.9 0-.5-.2-.9-.5-1.2-.3-.3-.4-.7-.4-1.1 0-1 .8-1.8 1.8-1.8H17a5 5 0 0 0 5-5C22 6 17.5 2 12 2z" />
+    <path d="M7.5 11.5h.01M10.5 7.5h.01M15 7.5h.01" strokeWidth={3} />
+  </Svg>
+);
+
+export const PlayIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M7 4.5v15l12-7.5z" fill="currentColor" />
+  </Svg>
+);
+
+export const PencilIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 20h9" />
+    <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" />
+  </Svg>
+);
