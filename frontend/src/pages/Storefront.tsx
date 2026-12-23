@@ -15,7 +15,7 @@ import {
   saveLocalCatalog,
   saveShopConfig,
 } from '@/data/shopStore';
-import { PackageIcon, SearchIcon, StoreIcon } from '@/components/ui/icons';
+import { ArrowLeftIcon, PackageIcon, SearchIcon, StoreIcon } from '@/components/ui/icons';
 import { syncShopThemeColors } from '@/sdk/telegram';
 import { resolveAppRole } from '@/utils/role';
 import type { Category, Product, Shop } from '@/types';
@@ -28,6 +28,9 @@ export default function Storefront() {
   useEffect(() => {
     resolveAppRole(location.search);
   }, [location.search]);
+  // Umumiy bozordan kelgan bo'lsa: ?product= va qaytish manzili
+  const linkedProductId = Number(new URLSearchParams(location.search).get('product')) || null;
+  const backTo = (location.state as { marketUrl?: string } | null)?.marketUrl;
   const [checkoutOpen, setCheckoutOpen] = useState(false);
 
   const initialCatalog = slug ? loadLocalCatalog(slug) : { categories: demoCategories, products: demoProducts };
@@ -37,6 +40,11 @@ export default function Storefront() {
   const [loaded, setLoaded] = useState(false);
   const [inactiveMsg, setInactiveMsg] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+
+  // Ro'yxatni pastga surib kirgan xaridor do'kon boshini ko'rsin
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [slug]);
 
   useEffect(() => {
     if (!slug) return;
@@ -147,7 +155,14 @@ export default function Storefront() {
       <div className="relative min-h-[100dvh] w-full max-w-full overflow-x-clip bg-[#D7E5E2]/65 sm:px-4 sm:py-6">
         <div className="relative mx-auto min-h-[100dvh] w-full max-w-[480px] overflow-x-clip sm:min-h-[calc(100dvh-3rem)] sm:max-w-[540px] md:max-w-[760px] lg:max-w-[920px] sm:rounded-xl sm:border sm:border-[#102542]/12">
           <div className="flex items-center justify-between gap-2 border-b border-[#102542]/10 bg-white/90 px-3 py-2 text-xs backdrop-blur-sm">
-            {shop.is_public ? (
+            {backTo ? (
+              <Link
+                to={backTo}
+                className="inline-flex items-center gap-1.5 font-semibold text-[#465A73] transition hover:text-[#102542]"
+              >
+                <ArrowLeftIcon className="text-xs" /> Bozorga qaytish
+              </Link>
+            ) : shop.is_public ? (
               <Link
                 to="/catalog"
                 className="inline-flex items-center gap-1.5 font-semibold text-[#465A73] transition hover:text-[#102542]"
@@ -169,6 +184,7 @@ export default function Storefront() {
             categories={categories}
             products={products}
             responsiveDesktop
+            openProductId={loaded ? linkedProductId : null}
           />
         </div>
       </div>

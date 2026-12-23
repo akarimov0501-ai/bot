@@ -76,14 +76,16 @@ bosilsa o'zgarish darhol xaridorlarga chiqadi (qoralama yo'q).
 **Tayyor:** ochiq do'konlar katalogi, viloyat, tuman va soha bo'yicha filtr, admin do'konni
 katalogdan yashira oladi, ofertada taqiqlangan tovarlar bandi bor.
 
-**Yetishmaydi:** qidiruv faqat do'kon nomi va sohasi bo'yicha, mahsulotni topib bo'lmaydi.
-Do'koni yo'q odam hech narsa sota olmaydi.
+**Holat:** 1-bosqich 🧪 Sinovda bo'limida, 2 va 3-bosqich g'oya holatida.
+**Yetishmaydi:** do'koni yo'q odam hech narsa sota olmaydi. Qidiruv kirill va lotin yozuvini bog'lamaydi
+("торт" deb yozilsa, "tort" topilmaydi).
 
 **1-bosqich: do'konlar mahsulotlari bitta bozorda**
-- [ ] Hamma ochiq do'konlar mahsulotlari bo'yicha qidiruv ("napoleon tort")
-- [ ] Mahsulot kategoriyalari, narx va hudud filtri, saralash, sahifalab yuklash
-- [ ] Mahsulotdan do'konga o'tish va odatdagidek buyurtma berish
-- [ ] Faqat katalogga chiqishga rozi (ochiq) do'konlar ko'rinadi
+- [x] Hamma ochiq do'konlar mahsulotlari bo'yicha qidiruv ("napoleon tort")
+- [x] Kategoriya, narx va hudud filtri, saralash, sahifalab yuklash. Kategoriya hozircha do'kon sohasidan
+      olinadi: aralash mol sotadigan do'konlar ko'paysa, mahsulotning o'ziga kategoriya qo'shiladi
+- [x] Mahsulotdan do'konga o'tish va odatdagidek buyurtma berish
+- [x] Faqat katalogga chiqishga rozi (ochiq) do'konlar ko'rinadi
 
 **2-bosqich: oddiy odamlar e'loni**
 - [ ] Do'konsiz e'lon: rasm, narx, hudud, yangi yoki ishlatilgan, 30 kundan keyin yopiladi
@@ -211,6 +213,27 @@ ko'radi, do'konlar o'rtasida "qarzdorlar ro'yxati" qilinmaydi (shaxsiy ma'lumot)
 - [x] Frontend yig'ildi, sahifalar brauzerda telefon o'lchamida sinaldi
 - [ ] Haqiqiy botda: chegirmali mahsulot qo'shish, buyurtma berish va kanaldagi chekni ko'rish
 - [ ] "O'chiq" holatida hech kimga ko'rinmasligi haqiqiy botda tekshirildi
+
+### F-006: Umumiy bozor, 1-bosqich (do'konlar mahsulotlari)
+- **Kimga:** xaridor va sotuvchi
+- **Nima qiladi:**
+  - yangi "Bozor" sahifasi: hamma ochiq do'konlar mahsulotlari bitta ro'yxatda
+  - qidiruv mahsulot nomi, tavsifi, bo'limi va do'kon nomi bo'yicha; `go'sht` va `gosht` bir xil topiladi
+  - filtr: kategoriya, viloyat, tuman, narx; saralash: yangi, arzon, qimmat
+  - mahsulot bosilsa, do'konida o'sha mahsulot oynasi ochiladi va odatdagidek buyurtma beriladi
+  - botda Xaridor bo'limida "Bozor" tugmasi
+- **Kim ko'rinadi:** katalogga chiqishga rozi, to'lovi joyida bo'lgan do'konlarning sotuvdagi mahsulotlari
+- **Tarif:** bepul
+- **Kaliti:** `marketplace`
+- **Branch:** `claude/festive-babbage-qvjtlg`
+
+**Sinov**
+- [x] Backend testlari o'tdi (qidiruv, filtr, sahifalash, yopiq va to'lanmagan do'konlar, chegirma, holatlar)
+- [x] PostgreSQL'da 1000 do'kon va 50 000 mahsulot bilan sinaldi: qidiruv 0,4 soniyadan kam
+- [x] Frontend yig'ildi, sahifa brauzerda telefon va kompyuter o'lchamida sinaldi
+- [ ] Haqiqiy botda: bozordan mahsulot topib buyurtma berish
+- [ ] "O'chiq" holatida hech kimga ko'rinmasligi haqiqiy botda tekshirildi
+- [ ] **Hammaga yoqishdan oldin:** ochiq do'konlar va mahsulotlar soni yetarlimi (bo'sh bozor xavfi)
 
 ## ✅ Tayyor, chiqarish navbatida
 

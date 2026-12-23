@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { Category, Product, Shop } from '@/types';
 import { useTheme } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
@@ -17,6 +17,8 @@ interface StorefrontViewProps {
   products: Product[];
   interactive?: boolean;
   responsiveDesktop?: boolean;
+  /** Umumiy bozordan kelganda shu mahsulot oynasi ochiladi. */
+  openProductId?: number | null;
 }
 
 export function StorefrontView({
@@ -25,6 +27,7 @@ export function StorefrontView({
   products,
   interactive = true,
   responsiveDesktop = false,
+  openProductId = null,
 }: StorefrontViewProps) {
   const { theme, cssVars } = useTheme();
   const { totalItems } = useCart();
@@ -33,6 +36,12 @@ export function StorefrontView({
   const [activeCategory, setActiveCategory] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+
+  useEffect(() => {
+    if (openProductId === null) return;
+    setSelectedProduct(products.find((p) => p.id === openProductId) ?? null);
+    // Faqat bir marta: mahsulotlar qayta yuklansa, yopilgan oyna yana ochilmasin
+  }, [openProductId]);
 
   const visibleProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

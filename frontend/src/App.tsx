@@ -5,6 +5,7 @@ import Admin from './pages/Admin';
 import Catalog from './pages/Catalog';
 import Constructor from './pages/Constructor';
 import Debts from './pages/Debts';
+import Market from './pages/Market';
 import MyOrders from './pages/MyOrders';
 import Orders from './pages/Orders';
 import Storefront from './pages/Storefront';
@@ -56,6 +57,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<RootRedirect />} />
         <Route path="/catalog" element={<Catalog />} />
+        <Route path="/market" element={<Market />} />
         <Route path="/my-orders" element={<MyOrders />} />
         <Route path="/shop/:slug" element={<Storefront />} />
         <Route path="/constructor" element={<Constructor />} />

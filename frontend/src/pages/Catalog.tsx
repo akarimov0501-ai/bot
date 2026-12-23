@@ -3,7 +3,8 @@ import { Link, useLocation } from 'react-router-dom';
 import { fetchPublicCatalog } from '@/api/client';
 import { SHOP_CATEGORY_TYPES, UZ_REGIONS, getDistrictsForRegion } from '@/data/constants';
 import { demoShop } from '@/data/mock';
-import { MapPinIcon, SearchIcon, SlidersIcon, StoreIcon, TagIcon } from '@/components/ui/icons';
+import { PlatformHeader } from '@/components/ui/PlatformHeader';
+import { MapPinIcon, SearchIcon, SlidersIcon, TagIcon } from '@/components/ui/icons';
 import { resolveAppRole } from '@/utils/role';
 import type { Shop } from '@/types';
 
@@ -65,79 +66,21 @@ export default function Catalog() {
 
   return (
     <div className="min-h-[100dvh] bg-platform-bg text-platform-ink pb-[calc(5rem+env(safe-area-inset-bottom))]">
-      <header className="sticky top-0 z-30 border-b border-platform-border bg-platform-bg/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
-          <Link to="/catalog" className="flex items-center gap-2.5 text-[#102542]">
-            <span className="grid h-9 w-9 place-items-center rounded-md bg-[#102542] text-[#EEF2F5]">
-              <StoreIcon className="text-base" />
-            </span>
-            <span className="font-display text-lg font-extrabold tracking-tight">Do'konlar</span>
-          </Link>
-
-          <nav className="hidden items-center gap-6 text-sm font-medium sm:flex" aria-label="Asosiy bo'limlar">
-            <Link
-              to="/catalog"
-              className="border-b-2 border-[#1A6B72] pb-0.5 text-[#102542]"
-            >
-              Katalog
-            </Link>
-            {isSeller && (
-              <>
-                <Link
-                  to="/constructor"
-                  className="border-b-2 border-transparent pb-0.5 text-[#465A73] transition hover:text-[#102542]"
-                >
-                  Konstruktor
-                </Link>
-                <Link
-                  to="/orders"
-                  className="border-b-2 border-transparent pb-0.5 text-[#465A73] transition hover:text-[#102542]"
-                >
-                  Buyurtmalar
-                </Link>
-              </>
-            )}
-            <Link
-              to="/my-orders"
-              className="border-b-2 border-transparent pb-0.5 text-[#465A73] transition hover:text-[#102542]"
-            >
-              Mening buyurtmalarim
-            </Link>
-          </nav>
-
-          {isSeller && (
+      <PlatformHeader
+        active="catalog"
+        title="Do'konlar"
+        isSeller={isSeller}
+        action={
+          isSeller && (
             <Link
               to="/constructor?new=1"
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-md bg-platform-ink px-3.5 py-2 text-xs font-semibold text-platform-bg transition hover:bg-platform-brand"
             >
               <SlidersIcon className="text-sm" /> Do'kon ochish
             </Link>
-          )}
-        </div>
-
-        {/* Mobile navigation */}
-        <nav
-          className="no-scrollbar mx-auto flex max-w-4xl gap-5 overflow-x-auto border-t border-platform-border px-4 text-xs font-medium sm:hidden"
-          aria-label="Mobil navigatsiya"
-        >
-          <Link to="/catalog" className="inline-flex min-h-[44px] shrink-0 items-center font-semibold text-platform-brand">
-            Katalog
-          </Link>
-          {isSeller && (
-            <>
-              <Link to="/constructor" className="inline-flex min-h-[44px] shrink-0 items-center text-platform-muted">
-                Konstruktor
-              </Link>
-              <Link to="/orders" className="inline-flex min-h-[44px] shrink-0 items-center text-platform-muted">
-                Buyurtmalar
-              </Link>
-            </>
-          )}
-          <Link to="/my-orders" className="inline-flex min-h-[44px] shrink-0 items-center text-platform-muted">
-            Mening buyurtmalarim
-          </Link>
-        </nav>
-      </header>
+          )
+        }
+      />
 
       <main className="mx-auto max-w-4xl px-4 pt-8 sm:px-6 sm:pt-10">
         {/* Editorial intro */}
