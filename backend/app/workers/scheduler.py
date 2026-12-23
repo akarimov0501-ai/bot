@@ -19,6 +19,7 @@ from app.db.base import utcnow
 from app.db.session import AsyncSessionLocal
 from app.models.core import CustomBot, Subscription, User, WalletTransaction
 from app.models.shop import Shop, ShopDebtEntry, ShopDebtor, ShopOrder
+from app.services.deals import apply_due_deals
 from app.services.debts import (
     format_som,
     get_summary,
@@ -514,6 +515,15 @@ async def send_daily_shop_reports() -> int:
     return sent_count
 
 
+async def run_deal_updates() -> int:
+    """Muddati kelgan chegirmalarni tugatadi, muddati o'tgan mahsulotlarni sotuvdan oladi."""
+    async with AsyncSessionLocal() as db:
+        changed = await apply_due_deals(db)
+    if changed:
+        logger.info("%s ta mahsulotning chegirmasi yoki muddati yangilandi", changed)
+    return changed
+
+
 async def run_subscription_maintenance() -> None:
     await check_expired_trials()
     await process_expired_pro_subscriptions()
@@ -525,9 +535,10 @@ async def main() -> None:
     scheduler = AsyncIOScheduler(timezone=TASHKENT_TZ)
     scheduler.add_job(run_subscription_maintenance, CronTrigger(minute=15))
     scheduler.add_job(send_daily_shop_reports, CronTrigger(hour=21, minute=0, timezone=TASHKENT_TZ))
+    scheduler.add_job(run_deal_updates, CronTrigger(hour=0, minute=1, timezone=TASHKENT_TZ))
     scheduler.add_job(send_debt_reminders, CronTrigger(hour=10, minute=0, timezone=TASHKENT_TZ))
     scheduler.start()
-    logger.info("Do'kon Worker ishga tushdi (Trial, PRO auto-renew, Eslatmalar, CustomBot grace, nasiya eslatmalari, 21:00 hisobot)")
+    logger.info("Do'kon Worker ishga tushdi (Trial, PRO auto-renew, Eslatmalar, CustomBot grace, nasiya eslatmalari, chegirma muddatlari, 21:00 hisobot)")
     try:
         while True:
             await asyncio.sleep(3600)

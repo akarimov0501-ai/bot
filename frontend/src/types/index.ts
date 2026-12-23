@@ -64,6 +64,15 @@ export interface Category {
   sort_order: number;
 }
 
+export type DiscountReason =
+  | 'expiring'
+  | 'season_end'
+  | 'last_items'
+  | 'defect'
+  | 'packaging'
+  | 'display'
+  | 'other';
+
 export interface Product {
   id: number;
   shop_id: number;
@@ -72,6 +81,12 @@ export interface Product {
   description?: string | null;
   price: number;
   compare_at_price?: number | null;
+  discount_reason?: DiscountReason | null;
+  discount_note?: string | null;
+  /** Chegirmaning oxirgi kuni (YYYY-MM-DD). */
+  discount_ends_on?: string | null;
+  /** Yaroqlilikning oxirgi kuni (YYYY-MM-DD). */
+  expires_on?: string | null;
   unit?: string | null;
   image_url?: string | null;
   image_urls?: string[] | null;
@@ -109,6 +124,8 @@ export interface Shop {
 export interface CartItem {
   product: Product;
   quantity: number;
+  /** Buyurtma paytida yozilgan arzonlashtirish sababi (faqat buyurtmalarda). */
+  discount_info?: string | null;
 }
 
 export type PickupType = 'pickup' | 'delivery';

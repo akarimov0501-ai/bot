@@ -1,5 +1,5 @@
 import { getCurrentUser, getInitData } from '@/sdk/telegram';
-import type { Category, Order, OrderStatus, Product, Shop, ThemeConfig } from '@/types';
+import type { Category, DiscountReason, Order, OrderStatus, Product, Shop, ThemeConfig } from '@/types';
 
 const API_BASE = '/api/v1';
 
@@ -156,6 +156,7 @@ export interface ApiOrderOut {
     unit_price: string | number;
     quantity: number;
     line_total: string | number;
+    discount_info?: string | null;
   }[];
 }
 
@@ -175,6 +176,7 @@ export function mapApiOrderToUi(o: ApiOrderOut): Order {
         is_available: true,
       },
       quantity: it.quantity,
+      discount_info: it.discount_info,
     })),
     subtotal_amount: o.subtotal_amount != null ? Number(o.subtotal_amount) : undefined,
     delivery_fee: o.delivery_fee != null ? Number(o.delivery_fee) : undefined,
@@ -199,7 +201,7 @@ export function mapApiOrderToUi(o: ApiOrderOut): Order {
 export function createOrderApi(
   slug: string,
   payload: {
-    items: { product_id: number; quantity: number }[];
+    items: { product_id: number; quantity: number; expected_price?: number }[];
     pickup_type: 'pickup' | 'delivery';
     address?: string;
     latitude?: number;
@@ -391,6 +393,10 @@ export function createProductApi(
     description?: string | null;
     price: number;
     compare_at_price?: number | null;
+    discount_reason?: DiscountReason | null;
+    discount_note?: string | null;
+    discount_ends_on?: string | null;
+    expires_on?: string | null;
     unit?: string | null;
     image_url?: string | null;
     image_urls?: string[] | null;

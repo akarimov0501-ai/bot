@@ -33,6 +33,8 @@ import type { Order, PaymentMethod, PickupType, Shop } from '@/types';
 interface CheckoutModalProps {
   open: boolean;
   onClose: () => void;
+  /** Server narx o'zgarganini aytganda: vitrina va savat yangilanadi. */
+  onPriceChanged: () => void;
   shop: Shop;
 }
 
@@ -65,7 +67,7 @@ async function compressReceiptLocally(file: File, maxDim = 900): Promise<string>
   });
 }
 
-export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
+export function CheckoutModal({ open, onClose, onPriceChanged, shop }: CheckoutModalProps) {
   const { items, totalPrice, clear } = useCart();
   const { cssVars, theme } = useTheme();
 
@@ -274,7 +276,11 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
     setSubmitting(true);
     try {
       const apiOrder = await createOrderApi(shop.slug, {
-        items: items.map((it) => ({ product_id: it.product.id, quantity: it.quantity })),
+        items: items.map((it) => ({
+          product_id: it.product.id,
+          quantity: it.quantity,
+          expected_price: it.product.price,
+        })),
         pickup_type: pickupType,
         address: pickupType === 'delivery' ? address.trim() || undefined : undefined,
         latitude: pickupType === 'delivery' ? coords?.lat : undefined,
@@ -297,6 +303,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
+        if (err.status === 409) onPriceChanged();
         return;
       }
       if (import.meta.env.PROD) {
@@ -695,14 +702,6 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                 />
               </Section>
 
-              {error && (
-                <p
-                  role="alert"
-                  className="rounded-[var(--shop-radius)] border border-[var(--shop-danger)] bg-[var(--shop-danger-soft)] px-3.5 py-2.5 text-xs font-semibold text-[var(--shop-danger)]"
-                >
-                  {error}
-                </p>
-              )}
             </div>
           </div>
         )}
@@ -737,6 +736,15 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                 {formatPrice(finalTotal)}
               </span>
             </div>
+            {/* Tugma yonida: uzun formaning oxirida xabar ko'rinmay qolardi */}
+            {error && (
+              <p
+                role="alert"
+                className="mb-3 rounded-[var(--shop-radius)] border border-[var(--shop-danger)] bg-[var(--shop-danger-soft)] px-3.5 py-2.5 text-xs font-semibold text-[var(--shop-danger)]"
+              >
+                {error}
+              </p>
+            )}
             <Button
               block
               size="lg"

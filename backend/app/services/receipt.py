@@ -101,6 +101,8 @@ def format_order_receipt_html(
         lines.append(
             f"{idx}. {html.escape(it.product_name)}{unit_txt} × {it.quantity} = <b>{int(it.line_total):,} so'm</b>"
         )
+        if it.discount_info:
+            lines.append(f"    🏷 {html.escape(it.discount_info)}")
     if order.note:
         lines.append("")
         lines.append(f"💬 Izoh: <i>{html.escape(order.note)}</i>")

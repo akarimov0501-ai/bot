@@ -16,9 +16,9 @@ from sqlalchemy.orm import aliased
 
 from app.db.base import utcnow
 from app.models.core import User
-from app.models.shop import Shop, ShopDebtEntry, ShopDebtor, ShopOrder
+from app.models.shop import ShopDebtEntry, ShopDebtor, ShopOrder
 from app.schemas.debts import DebtEntryOut, DebtorDetailOut, DebtorIn, DebtorOut, DebtSummaryOut, EntryKind
-from app.services.features import get_enabled_features
+from app.services.features import is_shop_feature_enabled
 
 FEATURE_KEY = "debt_ledger"
 REMINDERS_KEY = "debt_reminders"
@@ -36,15 +36,7 @@ def format_som(amount: Decimal) -> str:
 
 
 async def reminders_enabled(db: AsyncSession, shop_id: int) -> bool:
-    """2-bosqich imkoniyatlari do'kon egasi bo'yicha yoqiladi: mijoz admin bo'lmasa ham ishlaydi."""
-    owner_telegram_id = (
-        await db.execute(
-            select(User.telegram_id).join(Shop, Shop.owner_id == User.id).where(Shop.id == shop_id)
-        )
-    ).scalar_one_or_none()
-    if owner_telegram_id is None:
-        return False
-    return {FEATURE_KEY, REMINDERS_KEY} <= set(await get_enabled_features(db, owner_telegram_id))
+    return await is_shop_feature_enabled(db, shop_id, FEATURE_KEY, REMINDERS_KEY)
 
 
 @dataclass

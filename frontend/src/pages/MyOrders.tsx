@@ -209,9 +209,14 @@ export default function MyOrders() {
                   <div className="mt-3 space-y-1.5 text-xs">
                     {order.items.map((it) => (
                       <div key={it.id} className="flex items-center justify-between gap-2">
-                        <span className="min-w-0 truncate text-[#465A73]">
-                          {it.product_name}
-                          {it.unit ? ` (${it.unit})` : ''} × {it.quantity}
+                        <span className="min-w-0 text-[#465A73]">
+                          <span className="block truncate">
+                            {it.product_name}
+                            {it.unit ? ` (${it.unit})` : ''} × {it.quantity}
+                          </span>
+                          {it.discount_info && (
+                            <span className="block break-words text-platform-warning">{it.discount_info}</span>
+                          )}
                         </span>
                         <span className="shrink-0 font-semibold tabular-nums text-[#102542]">
                           {formatPrice(Number(it.line_total))}

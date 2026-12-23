@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import type { Category, Product, Shop } from '@/types';
 import { useTheme } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
 import { AnnouncementSection, HeroSection } from './sections/HeroSection';
 import { PromoSection } from './sections/PromoSection';
 import { CategorySection } from './sections/CategorySection';
+import { isDeal } from './DealInfo';
+import { DealsSection } from './sections/DealsSection';
 import { ProductSection } from './sections/ProductSection';
 import { ProductDetailSheet } from './sections/ProductDetailSheet';
 import { FooterSection, InfoSection } from './sections/FooterSection';
@@ -43,6 +45,10 @@ export function StorefrontView({
       return true;
     });
   }, [products, activeCategory, searchQuery]);
+
+  const hasFilter = activeCategory !== null || searchQuery.trim().length > 0;
+  // Filtr yoqilganda bo'lim yashirinadi: xaridor aniq narsa qidiryapti
+  const deals = useMemo(() => (hasFilter ? [] : products.filter(isDeal)), [products, hasFilter]);
 
   const activeCategoryObj = useMemo(
     () => categories.find((c) => c.id === activeCategory) ?? null,
@@ -118,18 +124,25 @@ export function StorefrontView({
               );
             case 'products':
               return (
-                <ProductSection
-                  key="products"
-                  products={visibleProducts}
-                  layout={layout}
-                  addLabel={texts.add_to_cart_label}
-                  interactive={interactive}
-                  responsiveDesktop={responsiveDesktop}
-                  activeCategory={activeCategoryObj}
-                  hasFilter={activeCategory !== null || searchQuery.trim().length > 0}
-                  onResetFilters={resetFilters}
-                  onInspect={interactive ? setSelectedProduct : undefined}
-                />
+                <Fragment key="products">
+                  <DealsSection
+                    products={deals}
+                    addLabel={texts.add_to_cart_label}
+                    interactive={interactive}
+                    onInspect={interactive ? setSelectedProduct : undefined}
+                  />
+                  <ProductSection
+                    products={visibleProducts}
+                    layout={layout}
+                    addLabel={texts.add_to_cart_label}
+                    interactive={interactive}
+                    responsiveDesktop={responsiveDesktop}
+                    activeCategory={activeCategoryObj}
+                    hasFilter={hasFilter}
+                    onResetFilters={resetFilters}
+                    onInspect={interactive ? setSelectedProduct : undefined}
+                  />
+                </Fragment>
               );
             case 'info':
               return (

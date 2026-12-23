@@ -1,5 +1,7 @@
 import { useState, type ChangeEvent } from 'react';
 import { ApiError, uploadMediaApi } from '@/api/client';
+import { DealEditor, type DealDraft } from '@/components/constructor/DealEditor';
+import { DISCOUNT_REASONS } from '@/components/storefront/DealInfo';
 import { formatPrice } from '@/data/mock';
 import { CheckIcon, ImageIcon, PlusIcon, SearchIcon, XIcon } from '@/components/ui/icons';
 import type { Category, Product } from '@/types';
@@ -21,6 +23,8 @@ export interface ProductsTabProps {
   prodName: string;
   prodPrice: string;
   prodComparePrice: string;
+  /** Berilmasa, arzonlashtirish sababi funksiyasi o'chiq. */
+  deal?: { value: DealDraft; onChange: (v: DealDraft) => void };
   prodUnit: string;
   prodDesc: string;
   prodImgs: string[];
@@ -62,6 +66,7 @@ export function ProductsTab(props: ProductsTabProps) {
     prodName,
     prodPrice,
     prodComparePrice,
+    deal,
     prodUnit,
     prodDesc,
     prodImgs,
@@ -285,6 +290,9 @@ export function ProductsTab(props: ProductsTabProps) {
                       ))}
                     </select>
                   </div>
+                  {deal && Number(prodComparePrice) > Number(prodPrice) && Number(prodPrice) > 0 && (
+                    <DealEditor {...deal} />
+                  )}
                   <textarea
                     value={prodDesc}
                     onChange={(e) => setProdDesc(e.target.value)}
@@ -434,7 +442,7 @@ export function ProductsTab(props: ProductsTabProps) {
                     return (
                       <div
                         key={p.id}
-                        className={`flex items-center justify-between gap-2.5 rounded-xl border bg-zinc-950/60 px-3 py-2.5 ${
+                        className={`flex flex-wrap items-center gap-2.5 rounded-xl border bg-zinc-950/60 px-3 py-2.5 sm:flex-nowrap ${
                           editingProductId === p.id ? 'border-indigo-500' : 'border-white/10'
                         }`}
                       >
@@ -445,7 +453,7 @@ export function ProductsTab(props: ProductsTabProps) {
                             <span className="text-sm">{p.emoji || '🛍️'}</span>
                           )}
                         </div>
-                        <div className="min-w-0 flex-1">
+                        <div className="min-w-0 flex-1 basis-[calc(100%-3.5rem)] sm:basis-0">
                           <div className="flex items-center gap-2">
                             <p className="truncate text-xs font-bold text-white">{p.name}</p>
                             {cat && (
@@ -463,11 +471,16 @@ export function ProductsTab(props: ProductsTabProps) {
                             )}{' '}
                             {p.unit ? `· ${p.unit}` : ''}
                           </p>
+                          {deal && p.discount_reason && (
+                            <p className="truncate text-[11px] text-amber-300">
+                              {DISCOUNT_REASONS.find((r) => r.key === p.discount_reason)?.label}
+                            </p>
+                          )}
                         </div>
                         <button
                           type="button"
                           onClick={() => startEditProduct(p)}
-                          className="rounded-lg border border-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 transition hover:border-indigo-400 hover:text-white"
+                          className="ml-auto rounded-lg border border-white/10 px-2.5 py-1 text-[11px] font-semibold text-zinc-300 transition hover:border-indigo-400 hover:text-white"
                         >
                           Tahrir
                         </button>

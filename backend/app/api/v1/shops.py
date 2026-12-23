@@ -57,6 +57,16 @@ from app.schemas.shop import (
     StorefrontResponse,
     ThemeConfigUpdateIn,
 )
+from app.services.deals import (
+    EXPIRED_MESSAGE,
+    apply_due_deals,
+    deals_enabled,
+    describe_deal,
+    is_expired,
+    product_out,
+    resolve_deal,
+)
+from app.services.debts import format_som
 from app.services.receipt import (
     _get_sender_bot,
     notify_customer_order_status,
@@ -380,6 +390,7 @@ async def get_storefront(
 
     if user is None or user.id != shop.owner_id:
         await enforce_shop_active_or_joined(db, shop.id)
+    await apply_due_deals(db, shop.id)
 
     cats_res = await db.execute(
         select(ShopCategory)
@@ -392,11 +403,12 @@ async def get_storefront(
         .order_by(ShopProduct.sort_order, ShopProduct.id)
     )
     plan, sub = await get_effective_plan(db, "shop", shop.id)
+    show_deals = await deals_enabled(db, shop.id)
 
     return StorefrontResponse(
         shop=ShopOut.model_validate(shop),
         categories=[CategoryOut.model_validate(c) for c in cats_res.scalars().all()],
-        products=[ProductOut.model_validate(p) for p in prods_res.scalars().all()],
+        products=[product_out(p, show_deals) for p in prods_res.scalars().all()],
         effective_plan=plan,
         trial_ends_at=sub.trial_ends_at if sub else None,
         joined_at=sub.joined_at if sub else None,
@@ -601,6 +613,9 @@ async def create_product(
             detail="Eski narx (chegirmagacha) joriy narxdan katta bo'lishi kerak",
         )
 
+    deal = await resolve_deal(
+        db, shop.id, payload.model_dump(), has_discount=payload.compare_at_price is not None
+    )
     primary_img, gallery_imgs = _normalize_product_images(payload.image_url, payload.image_urls)
 
     product = ShopProduct(
@@ -616,11 +631,12 @@ async def create_product(
         emoji=payload.emoji,
         is_available=payload.is_available,
         sort_order=payload.sort_order,
+        **deal,
     )
     db.add(product)
     await db.commit()
     await db.refresh(product)
-    return product
+    return product_out(product, await deals_enabled(db, shop.id))
 
 
 @router.patch("/shops/{slug}/products/{product_id}", response_model=ProductOut)
@@ -632,6 +648,7 @@ async def update_product(
     db: AsyncSession = Depends(get_db),
 ):
     shop, role = await _get_shop_with_access(db, slug, user, allowed_roles=("owner", "manager", "operator"))
+    await apply_due_deals(db, shop.id)
     res = await db.execute(
         select(ShopProduct).where(ShopProduct.id == product_id, ShopProduct.shop_id == shop.id)
     )
@@ -664,7 +681,17 @@ async def update_product(
                 status_code=400,
                 detail="Eski narx (chegirmagacha) joriy narxdan katta bo'lishi kerak",
             )
-        updates["compare_at_price"] = None
+        updates["compare_at_price"] = new_compare = None
+    updates |= await resolve_deal(
+        db, shop.id, updates, has_discount=new_compare is not None, current=product
+    )
+    show_deals = await deals_enabled(db, shop.id)
+    if (
+        show_deals
+        and updates.get("is_available")
+        and is_expired(updates.get("expires_on", product.expires_on))
+    ):
+        raise HTTPException(status_code=400, detail=EXPIRED_MESSAGE)
 
     if "image_urls" in updates or "image_url" in updates:
         raw_urls = updates.get("image_urls") if "image_urls" in updates else None
@@ -680,7 +707,7 @@ async def update_product(
         setattr(product, field, value)
     await db.commit()
     await db.refresh(product)
-    return product
+    return product_out(product, show_deals)
 
 
 @router.delete("/shops/{slug}/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -745,6 +772,8 @@ async def create_order(
         except ValueError:
             pass
 
+    await apply_due_deals(db, shop.id)
+    show_deals = await deals_enabled(db, shop.id)
     product_ids = [item.product_id for item in payload.items]
     prod_res = await db.execute(
         select(ShopProduct).where(
@@ -770,6 +799,15 @@ async def create_order(
                 detail=f"'{product.name}' hozir tugagan (stop-list)",
             )
         unit_price = Decimal(product.price)
+        if (
+            show_deals
+            and req_item.expected_price is not None
+            and unit_price > req_item.expected_price
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail=f"'{product.name}' narxi o'zgardi: endi {format_som(unit_price)}. Savatni tekshirib, qayta yuboring",
+            )
         line_total = unit_price * req_item.quantity
         subtotal_amount += line_total
         order_items.append(
@@ -780,6 +818,7 @@ async def create_order(
                 unit_price=unit_price,
                 quantity=req_item.quantity,
                 line_total=line_total,
+                discount_info=describe_deal(product) if show_deals else None,
             )
         )
 

@@ -1,8 +1,12 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
+
+DiscountReason = Literal[
+    "expiring", "season_end", "last_items", "defect", "packaging", "display", "other"
+]
 
 
 class ShopCreateIn(BaseModel):
@@ -58,6 +62,10 @@ class ProductCreateIn(BaseModel):
     description: Optional[str] = None
     price: Decimal = Field(gt=0)
     compare_at_price: Optional[Decimal] = Field(default=None, gt=0)
+    discount_reason: Optional[DiscountReason] = None
+    discount_note: Optional[str] = Field(default=None, max_length=255)
+    discount_ends_on: Optional[date] = None
+    expires_on: Optional[date] = None
     unit: Optional[str] = Field(default=None, max_length=64)
     image_url: Optional[str] = None
     image_urls: Optional[list[str]] = None
@@ -72,6 +80,10 @@ class ProductUpdateIn(BaseModel):
     description: Optional[str] = None
     price: Optional[Decimal] = Field(default=None, gt=0)
     compare_at_price: Optional[Decimal] = Field(default=None, gt=0)
+    discount_reason: Optional[DiscountReason] = None
+    discount_note: Optional[str] = Field(default=None, max_length=255)
+    discount_ends_on: Optional[date] = None
+    expires_on: Optional[date] = None
     unit: Optional[str] = Field(default=None, max_length=64)
     image_url: Optional[str] = None
     image_urls: Optional[list[str]] = None
@@ -90,6 +102,10 @@ class ProductOut(BaseModel):
     description: Optional[str] = None
     price: Decimal
     compare_at_price: Optional[Decimal] = None
+    discount_reason: Optional[str] = None
+    discount_note: Optional[str] = None
+    discount_ends_on: Optional[date] = None
+    expires_on: Optional[date] = None
     unit: Optional[str] = None
     image_url: Optional[str] = None
     image_urls: Optional[list[str]] = None
@@ -136,6 +152,8 @@ class StorefrontResponse(BaseModel):
 class OrderItemCreateIn(BaseModel):
     product_id: int
     quantity: int = Field(ge=1, le=500)
+    # Xaridor ko'rgan narx: undan qimmatroq bo'lib qolgan bo'lsa, buyurtma qabul qilinmaydi
+    expected_price: Optional[Decimal] = None
 
 
 class OrderCreateIn(BaseModel):
@@ -167,6 +185,7 @@ class OrderItemOut(BaseModel):
     unit_price: Decimal
     quantity: int
     line_total: Decimal
+    discount_info: Optional[str] = None
 
 
 class OrderOut(BaseModel):

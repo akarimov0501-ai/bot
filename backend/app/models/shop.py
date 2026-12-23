@@ -123,6 +123,11 @@ class ShopProduct(Base):
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     price: Mapped[Decimal] = mapped_column(Numeric(15, 2))
     compare_at_price: Mapped[Optional[Decimal]] = mapped_column(Numeric(15, 2), nullable=True)
+    # Arzonlashtirish sababi va muddatlari, qoidalari: app/services/deals.py
+    discount_reason: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    discount_note: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    discount_ends_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    expires_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     unit: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     image_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     image_urls: Mapped[Optional[list[str]]] = mapped_column(JSONBType, nullable=True, default=None)
@@ -193,6 +198,8 @@ class ShopOrderItem(Base):
     unit_price: Mapped[Decimal] = mapped_column(Numeric(15, 2))
     quantity: Mapped[int] = mapped_column(Integer)
     line_total: Mapped[Decimal] = mapped_column(Numeric(15, 2))
+    # Buyurtma paytidagi arzonlashtirish sababi
+    discount_info: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
 
     order: Mapped["ShopOrder"] = relationship(back_populates="items")
 
