@@ -1,5 +1,7 @@
 import importlib.util
+import io
 import json
+import re
 import threading
 from contextlib import asynccontextmanager
 from datetime import timedelta
@@ -10,10 +12,12 @@ import anyio
 import httpx
 import pytest
 from fastapi import HTTPException
+from PIL import Image
 from sqlalchemy import select, update
 
 from test_api import _reset_db
 
+from app.api.v1 import domains as domains_api
 from app.core.config import settings
 from app.db.base import utcnow
 from app.db.session import AsyncSessionLocal
@@ -44,6 +48,11 @@ def dns_records(monkeypatch):
 
     monkeypatch.setattr(domain_service, "lookup_dns", fake_lookup)
     monkeypatch.setattr(settings, "CUSTOM_DOMAIN_IPS", SERVER_IP)
+
+    async def fake_index() -> str:
+        return "<html><head><title>Platforma</title></head><body></body></html>"
+
+    monkeypatch.setattr(domains_api, "fetch_frontend_index", fake_index)
     return records
 
 
@@ -87,8 +96,48 @@ async def _shops(mode: str = "all"):
         yield client
 
 
-async def _site(client: httpx.AsyncClient, host: str) -> httpx.Response:
-    return await client.get("/site", headers={"Host": host})
+async def _site(client: httpx.AsyncClient, host: str, path: str = "") -> httpx.Response:
+    return await client.get(f"http://test/internal/site-page/{path}", headers={"Host": host})
+
+
+async def _site_slug(client: httpx.AsyncClient, host: str) -> str:
+    resp = await _site(client, host)
+    assert resp.status_code == 200
+    return re.search(r'name="shop-site" content="([^"]*)"', resp.text)[1]
+
+
+async def _connect(client: httpx.AsyncClient, records: dict) -> None:
+    url = "/shops/domenli/domain"
+    info = (await client.put(url, headers=_h(OWNER), json={"domain": "dokonim.uz"})).json()
+    _point_to_us(records, info)
+    assert (await client.post(f"{url}/verify", headers=_h(OWNER))).json()["is_verified"]
+
+
+async def _add_product(client: httpx.AsyncClient) -> int:
+    resp = await client.post(
+        "/shops/domenli/products", headers=_h(OWNER), json={"name": "Atirgul", "price": 50000}
+    )
+    assert resp.status_code == 201
+    return resp.json()["id"]
+
+
+def _order(product_id: int, phone: str = "+998901112233", **extra) -> dict:
+    return {
+        "items": [{"product_id": product_id, "quantity": 2}],
+        "pickup_type": "pickup",
+        "customer_name": "Vali",
+        "customer_phone": phone,
+        **extra,
+    }
+
+
+def _png(size: tuple[int, int] = (20, 20)) -> bytes:
+    buf = io.BytesIO()
+    Image.new("1", size).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+SITE = {"Host": "dokonim.uz"}
 
 
 async def _live(client: httpx.AsyncClient) -> list[str]:
@@ -179,12 +228,13 @@ def test_connect_verify_and_open_site(dns_records):
             assert (result["is_verified"], result["problems"]) == (True, [])
 
             for host in ("dokonim.uz", "www.dokonim.uz", "DOKONIM.uz:443"):
-                assert (await _site(client, host)).json() == {"slug": "domenli"}
+                assert await _site_slug(client, host) == "domenli"
             assert await _live(client) == ["dokonim.uz"]
 
             # PRO tugasa sayt yopiladi, lekin sertifikat va sozlama qoladi
             await _set_plan("domenli", pro=False)
-            assert (await _site(client, "dokonim.uz")).status_code == 402
+            closed = await _site(client, "dokonim.uz")
+            assert closed.status_code == 503 and "vaqtincha ishlamayapti" in closed.text
             assert await _live(client) == ["dokonim.uz"]
             assert (await client.put(url, headers=h, json={"domain": "yangi.uz"})).status_code == 402
 
@@ -208,12 +258,12 @@ def test_domain_belongs_to_whoever_controls_dns(dns_records):
             # Begona sotuvchi domenni kiritishi mumkin, lekin TXT yozuvisiz tortib ololmaydi
             info = (await client.put(second, headers=_h(OTHER), json=body)).json()
             assert not (await client.post(f"{second}/verify", headers=_h(OTHER))).json()["is_verified"]
-            assert (await _site(client, "dokonim.uz")).json() == {"slug": "domenli"}
+            assert await _site_slug(client, "dokonim.uz") == "domenli"
 
             # Domen sotilgan: yangi egasi o'z yozuvini qo'ygach, eski ulanish uziladi
             _point_to_us(dns_records, info)
             assert (await client.post(f"{second}/verify", headers=_h(OTHER))).json()["is_verified"]
-            assert (await _site(client, "dokonim.uz")).json() == {"slug": "boshqa"}
+            assert await _site_slug(client, "dokonim.uz") == "boshqa"
             assert (await client.get(first, headers=_h(OWNER))).json() is None
             assert await _live(client) == ["dokonim.uz"]
 
@@ -257,7 +307,122 @@ def test_admin_mode_opens_admin_shop(dns_records, monkeypatch):
             _point_to_us(dns_records, info)
             await client.post(f"{url}/verify", headers=_h(OWNER))
             # Saytga kirgan xaridor admin emas, lekin do'kon egasi admin
-            assert (await _site(client, "dokonim.uz")).json() == {"slug": "domenli"}
+            assert await _site_slug(client, "dokonim.uz") == "domenli"
+
+    anyio.run(scenario)
+
+
+# ---------------- 2-bosqich: domendagi sayt ----------------
+
+
+def test_page_has_shop_meta_and_escapes_it(dns_records):
+    async def scenario():
+        async with _shops() as client:
+            await _connect(client, dns_records)
+            page = (await _site(client, "www.dokonim.uz")).text
+            assert "Platforma" not in page and "<title>domenli</title>" in page
+            assert "Yunusobod" in page and "og:image" not in page and "noindex" not in page
+
+            evil = 'Gul"><script>alert(1)</script>'
+            await client.patch("/shops/domenli", headers=_h(OWNER), json={"name": evil})
+            shop = (await client.get("/shops/domenli")).json()
+            theme = shop["shop"]["theme_config"]
+            theme["texts"]["hero_subtitle"] = r"Eng yangi \\1 gullar"
+            theme["branding"]["hero_banner_url"] = "/media/shops/a.webp"
+            theme["branding"]["logo_url"] = "javascript:alert(1)"
+            await client.put("/shops/domenli/theme", headers=_h(OWNER), json={"theme_config": theme})
+
+            page = (await _site(client, "dokonim.uz")).text
+            assert "<script>" not in page and "javascript:" not in page
+            assert r"Eng yangi \\1 gullar" in page
+            assert 'property="og:image" content="https://dokonim.uz/media/shops/a.webp"' in page
+            assert '<link rel="canonical" href="https://dokonim.uz/" />' in page
+            assert "noindex" in (await _site(client, "dokonim.uz", "buyurtma/abc")).text
+
+            missing = await _site(client, "begona.uz")
+            assert missing.status_code == 404 and 'name="shop-site" content=""' in missing.text
+
+    anyio.run(scenario)
+
+
+def test_guest_order_link(dns_records):
+    async def scenario():
+        async with _shops() as client:
+            await _connect(client, dns_records)
+            product_id = await _add_product(client)
+            created = await client.post("/shops/domenli/orders", headers=SITE, json=_order(product_id))
+            assert created.status_code == 201
+            token = created.json()["public_token"]
+
+            url = f"/orders/track/{token}"
+            tracked = (await client.get(url, headers=SITE)).json()
+            assert (tracked["status"], float(tracked["total_amount"])) == ("new", 100000)
+            assert "Vali" not in str(tracked) and "998901112233" not in str(tracked)
+
+            order_id = created.json()["id"]
+            await client.patch(
+                f"/shops/domenli/orders/{order_id}/status", headers=_h(OWNER), json={"status": "preparing"}
+            )
+            assert (await client.get(url, headers=SITE)).json()["status"] == "preparing"
+            assert (await client.get("/orders/track/yoq", headers=SITE)).status_code == 404
+
+            # Sotuvchi ro'yxatida va Telegramdagi buyurtmada havola yo'q
+            listed = (await client.get("/shops/domenli/orders", headers=_h(OWNER))).json()
+            assert "public_token" not in listed[0]
+            telegram = await client.post(
+                "/shops/domenli/orders", headers=_h(OTHER), json=_order(product_id)
+            )
+            assert telegram.json()["public_token"] is None
+
+    anyio.run(scenario)
+
+
+def test_guest_orders_limited_by_ip(dns_records):
+    async def scenario():
+        async with _shops() as client:
+            product_id = await _add_product(client)
+
+            async def order(number: int, ip: str) -> int:
+                # X-Forwarded-For ni soxtalashtirish cheklovni chetlab o'tmaydi
+                headers = {"X-Real-IP": ip, "X-Forwarded-For": f"10.0.0.{number}"}
+                body = _order(product_id, phone=f"+9989011122{number:02d}")
+                return (await client.post("/shops/domenli/orders", headers=headers, json=body)).status_code
+
+            assert [await order(n, "198.51.100.1") for n in range(11)] == [201] * 10 + [429]
+            assert await order(50, "198.51.100.2") == 201
+
+    anyio.run(scenario)
+
+
+def test_guest_receipt_upload(dns_records):
+    async def scenario():
+        async with _shops() as client:
+            await _connect(client, dns_records)
+
+            async def upload(folder="receipts", headers=SITE, data=None) -> httpx.Response:
+                files = {"file": ("chek.png", data or _png(), "image/png")}
+                return await client.post("/media/upload", headers=headers, files=files, data={"folder": folder})
+
+            uploaded = await upload()
+            assert uploaded.status_code == 200
+            # Faqat chek va faqat sotuvchi domenida
+            assert (await upload(folder="shops")).status_code == 401
+            assert (await upload(headers={})).status_code == 401
+            assert (await upload(data=_png((8000, 8000)))).status_code == 400
+
+            product_id = await _add_product(client)
+            for url, code in (
+                (uploaded.json()["url"], 201),
+                ("javascript:alert(1)", 400),
+                ("https://evil.example/receipts/a.webp", 400),
+                ("/media/receipts/../../x.webp", 400),
+            ):
+                body = _order(product_id, phone=f"+99890{code}{len(url):04d}", payment_receipt_url=url)
+                resp = await client.post("/shops/domenli/orders", headers=SITE, json=body)
+                assert resp.status_code == code, url
+
+            # Shu paytgacha ikkita yuklash hisobga o'tgan
+            assert [(await upload()).status_code for _ in range(9)] == [200] * 8 + [429]
 
     anyio.run(scenario)
 

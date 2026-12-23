@@ -635,7 +635,7 @@ export default function Orders() {
                               {order.note}
                             </p>
                           )}
-                          {order.payment_receipt_url && (
+                          {/^(https?:\/\/|\/|data:image\/)/.test(order.payment_receipt_url ?? '') && (
                             <a
                               href={order.payment_receipt_url}
                               target="_blank"

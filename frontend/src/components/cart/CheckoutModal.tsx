@@ -1,4 +1,5 @@
 import { useEffect, useState, type ChangeEvent, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ApiError,
   createOrderApi,
@@ -13,6 +14,7 @@ import { useTheme } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
 import { formatPrice } from '@/data/mock';
 import { saveOrder } from '@/data/shopStore';
+import { orderTrackPath, saveLastOrder } from '@/utils/site';
 import { getTelegramUser, haptic, isTelegram, requestContact } from '@/sdk/telegram';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Button } from '@/components/ui/Button';
@@ -92,6 +94,7 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
   const [placedOrder, setPlacedOrder] = useState<Order | null>(null);
+  const [trackToken, setTrackToken] = useState('');
   const [step, setStep] = useState<'form' | 'success'>('form');
   const [savedAddresses, setSavedAddresses] = useState<string[]>(() => {
     try {
@@ -289,6 +292,10 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
       });
       const mapped = mapApiOrderToUi(apiOrder);
       saveOrder(mapped, shop.slug);
+      setTrackToken(apiOrder.public_token ?? '');
+      if (apiOrder.public_token) {
+        saveLastOrder({ number: apiOrder.order_number, token: apiOrder.public_token });
+      }
       setPlacedOrder(mapped);
       setStep('success');
       clear();
@@ -403,6 +410,14 @@ export function CheckoutModal({ open, onClose, shop }: CheckoutModalProps) {
                 <Row label="Telefon" value={placedOrder.customer_phone} />
               </div>
             </div>
+            {trackToken && (
+              <Link
+                to={orderTrackPath(trackToken)}
+                className="mb-2.5 flex min-h-[48px] items-center justify-center rounded-[var(--shop-radius)] border border-[var(--shop-primary)] bg-[var(--shop-primary-soft)] px-4 text-sm font-bold text-[var(--shop-primary)]"
+              >
+                Buyurtma holatini kuzatish
+              </Link>
+            )}
             <Button block size="lg" onClick={onClose}>
               Yopish
             </Button>

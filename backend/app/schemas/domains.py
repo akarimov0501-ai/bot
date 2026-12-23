@@ -18,7 +18,3 @@ class DomainOut(BaseModel):
     is_verified: bool
     records: list[DnsRecordOut]
     problems: list[str]
-
-
-class SiteOut(BaseModel):
-    slug: str

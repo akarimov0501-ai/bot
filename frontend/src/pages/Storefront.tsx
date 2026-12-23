@@ -18,6 +18,7 @@ import {
 import { PackageIcon, SearchIcon, StoreIcon } from '@/components/ui/icons';
 import { syncShopThemeColors } from '@/sdk/telegram';
 import { resolveAppRole } from '@/utils/role';
+import { loadLastOrder, orderTrackPath } from '@/utils/site';
 import type { Category, Product, Shop } from '@/types';
 
 export interface StorefrontProps {
@@ -151,6 +152,7 @@ export default function Storefront({ siteSlug }: StorefrontProps) {
   }
 
   if (!shop) return null;
+  const lastOrder = siteSlug ? loadLastOrder() : null;
 
   return (
     <ThemeProvider theme={shop.theme_config}>
@@ -175,6 +177,14 @@ export default function Storefront({ siteSlug }: StorefrontProps) {
                 <PackageIcon className="text-xs" /> Mening buyurtmalarim
               </Link>
             </div>
+          )}
+          {lastOrder && (
+            <Link
+              to={orderTrackPath(lastOrder.token)}
+              className="flex min-h-[44px] items-center justify-center gap-2 border-b border-[#102542]/10 bg-white/90 px-3 text-xs font-semibold text-[#102542] hover:text-[#1A6B72]"
+            >
+              <PackageIcon className="text-xs" /> Buyurtmangiz #{lastOrder.number} holati
+            </Link>
           )}
           <StorefrontView
             shop={shop}

@@ -212,8 +212,8 @@ export function createOrderApi(
     payment_receipt_url?: string;
     promocode?: string;
   },
-): Promise<ApiOrderOut> {
-  return request<ApiOrderOut>(`/shops/${encodeURIComponent(slug)}/orders`, {
+): Promise<ApiOrderOut & { public_token?: string | null }> {
+  return request(`/shops/${encodeURIComponent(slug)}/orders`, {
     method: 'POST',
     body: JSON.stringify(payload),
   });
@@ -810,7 +810,12 @@ export function deleteShopDomainApi(slug: string): Promise<void> {
   return request<void>(domainPath(slug), { method: 'DELETE' });
 }
 
-/** Sahifa ochilgan domenga ulangan do'kon. */
-export function fetchSiteApi(): Promise<{ slug: string }> {
-  return request<{ slug: string }>('/site');
+export type TrackedOrder = Pick<
+  ApiOrderOut,
+  'order_number' | 'status' | 'created_at' | 'pickup_type' | 'payment_method' | 'total_amount' | 'items'
+> & { delivery_fee: string | number; discount_amount: string | number };
+
+/** Telegramsiz xaridorning buyurtmasi, maxfiy havola orqali. */
+export function trackOrderApi(token: string): Promise<TrackedOrder> {
+  return request<TrackedOrder>(`/orders/track/${encodeURIComponent(token)}`);
 }

@@ -211,8 +211,8 @@ async def list_live_domains(db: AsyncSession) -> list[str]:
     return [domain for domain, telegram_id in res.all() if _mode_allows(mode, telegram_id)]
 
 
-async def resolve_site_slug(db: AsyncSession, host: str) -> str:
-    """Domen ochilganda qaysi do'kon ko'rsatiladi."""
+async def find_site_shop(db: AsyncSession, host: str) -> Shop:
+    """Domen ochilganda qaysi do'kon ko'rsatiladi. 404: ulanmagan, 402: PRO tugagan."""
     res = await db.execute(
         select(Shop, User.telegram_id)
         .join(ShopDomain, ShopDomain.shop_id == Shop.id)
@@ -228,4 +228,12 @@ async def resolve_site_slug(db: AsyncSession, host: str) -> str:
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED, detail="Do'kon sayti vaqtincha ishlamayapti."
         )
-    return shop.slug
+    return shop
+
+
+async def is_open_site(db: AsyncSession, host: str) -> bool:
+    try:
+        await find_site_shop(db, host)
+    except HTTPException:
+        return False
+    return True

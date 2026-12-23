@@ -1,35 +1,23 @@
-import { useEffect, useState } from 'react';
-import { ApiError, fetchSiteApi } from '@/api/client';
+import { Route, Routes } from 'react-router-dom';
+import { SITE_ERROR, SITE_SLUG } from '@/utils/site';
+import OrderTrack from './OrderTrack';
 import Storefront from './Storefront';
 
-/** Sotuvchining o'z domenida ochiladigan sayt: domenga ulangan bitta do'kon vitrinasi. */
+/** Sotuvchining o'z domenida ochiladigan sayt: domenga ulangan bitta do'kon. */
 export default function ShopSite() {
-  const [slug, setSlug] = useState('');
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let active = true;
-    fetchSiteApi()
-      .then((site) => active && setSlug(site.slug))
-      .catch((err) => {
-        if (!active) return;
-        setError(
-          err instanceof ApiError && err.status < 500
-            ? err.message
-            : "Sayt ochilmadi. Internetingizni tekshirib, sahifani yangilang.",
-        );
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  if (slug) return <Storefront siteSlug={slug} />;
+  if (!SITE_SLUG) {
+    return (
+      <div className="grid min-h-[100dvh] place-items-center bg-[#EEF2F5] px-6 text-center text-[#102542]">
+        <p role="alert" className="max-w-xs text-sm">
+          {SITE_ERROR || 'Sayt vaqtincha ishlamayapti.'}
+        </p>
+      </div>
+    );
+  }
   return (
-    <div className="grid min-h-[100dvh] place-items-center bg-[#EEF2F5] px-6 text-center text-[#102542]">
-      <p role={error ? 'alert' : 'status'} className="max-w-xs text-sm">
-        {error || 'Yuklanmoqda...'}
-      </p>
-    </div>
+    <Routes>
+      <Route path="/buyurtma/:token" element={<OrderTrack />} />
+      <Route path="*" element={<Storefront siteSlug={SITE_SLUG} />} />
+    </Routes>
   );
 }

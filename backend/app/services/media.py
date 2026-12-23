@@ -1,5 +1,6 @@
 import io
 import os
+import re
 import uuid
 from pathlib import Path
 from typing import Tuple
@@ -60,6 +61,21 @@ def build_public_media_url(key: str) -> str:
     if settings.S3_ENDPOINT_URL:
         return f"{settings.S3_ENDPOINT_URL.rstrip('/')}/{settings.S3_BUCKET}/{clean_key}"
     return f"https://{settings.S3_BUCKET}.s3.{settings.S3_REGION}.amazonaws.com/{clean_key}"
+
+
+def is_stored_receipt(url: str) -> bool:
+    """Havola biz saqlagan chek rasmimi. Aks holda sotuvchiga begona yoki zararli havola borishi mumkin."""
+    prefixes = ["/media/receipts/"]
+    if settings.S3_BUCKET:
+        prefixes.append(build_public_media_url("receipts/"))
+    return any(re.fullmatch(re.escape(prefix) + r"[A-Za-z0-9_-]+\.webp", url) for prefix in prefixes)
+
+
+def ensure_pixel_limit(raw_bytes: bytes, max_pixels: int) -> None:
+    """Kichik fayl ichiga yashirilgan ulkan rasm serverning xotirasini to'ldirib qo'ymasligi uchun."""
+    with Image.open(io.BytesIO(raw_bytes)) as img:
+        if img.width * img.height > max_pixels:
+            raise ValueError("Rasm o'lchami juda katta")
 
 
 def _upload_to_s3(data: bytes, key: str) -> str:

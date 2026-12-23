@@ -24,13 +24,6 @@ Har bir funksiya faqat bitta bo'limda turadi: holati o'zgarsa, keyingi bo'limga 
 | F-006 | Umumiy bozor: OLX kabi, hamma mahsulot va e'lonlar bir joyda | xaridor, sotuvchi | Xaridor mahsulotni topadi, do'konlarga bepul mijoz keladi | | 2026-12-22 |
 | F-007 | Arzonlashtirilgan mahsulotlar, sababi yozilgan holda | sotuvchi, xaridor | Qolib ketgan mol sotiladi, xaridor nega arzonligini biladi va ishonadi | | 2026-12-22 |
 
-### F-003, 2-bosqich: domendagi sayt
-
-- [ ] Sayt nomi, tavsifi va rasmi do'konniki bo'ladi (Google va havola ulashish uchun)
-- [ ] Chek rasmini Telegramsiz yuklash (hozir faqat Telegram orqali kirganlarga ishlaydi)
-- [ ] Telegramsiz xaridorga buyurtma holatini ko'rsatadigan havola
-- [ ] Spam buyurtmalardan himoya (IP bo'yicha cheklov)
-
 ### F-004 bo'yicha eslatmalar (kod ko'rib chiqildi)
 
 **Tayyor:** ranglar, logo, muqova, matnlar, FAQ, jonli ko'rish; 7 ta tayyor blokni yoqish-o'chirish
@@ -169,23 +162,30 @@ _Hozircha bo'sh. Pastdagi shablondan nusxa oling._
 - [ ] **Hammaga yoqishdan oldin:** maxfiylik siyosatiga sotuvchi kiritgan mijoz ismi, telefoni va
       qarzi haqida band qo'shiladi
 
-### F-003: O'z domeni, 1-bosqich
+### F-003: O'z domeni
 - **Kimga:** sotuvchi (faqat do'kon egasi)
 - **Nima qiladi:** konstruktorda ("To'lov & Bot") domen kiritiladi, egaligi DNS (TXT va A yozuvi) orqali
   tekshiriladi, SSL o'zi olinadi va yangilanadi; domenda faqat shu do'kon ochiladi, katalog, konstruktor
   va admin sahifalari yo'q. Brauzerdagi soxta "Aziz" ismi va telefon raqami ham olib tashlandi
-- **Tarif:** PRO (taklif bo'yicha). PRO tugasa, domenda "vaqtincha ishlamayapti" xabari chiqadi
+- **Domendagi sayt:** Google va havola ulashish uchun do'kon nomi, tavsifi va rasmi; to'lov chekini
+  Telegramsiz yuklash; buyurtma holatini ko'rsatadigan maxfiy havola (ism, telefon va manzilsiz)
+- **Spamdan himoya:** Telegramsiz buyurtma bitta IP dan bitta do'konga 10 daqiqada 10 ta, kuniga 40 ta;
+  chek yuklash ham shuncha. Bu cheklov asosiy domendagi Telegramsiz buyurtmalarga ham ishlaydi
+- **Tarif:** faqat PRO (sinov davrida ham yo'q). PRO tugasa, domenda "vaqtincha ishlamayapti" xabari chiqadi
 - **Kaliti:** `custom_domain` (Super-Admin paneli → Funksiyalar)
 - **Branch:** `claude/focused-rubin-rryylt`
 - **Serverda:** yangi `domains` konteyneri (`deploy/domains/sync_domains.py`). Asosiy domen Cloudflare
   proksisi ortida bo'lsa, `backend/.env` ga `CUSTOM_DOMAIN_IPS` yozish shart
+  (proksi ortida hamma xaridor bir xil IP bo'lib ko'rinadi, unda IP cheklovini qayta ko'rib chiqish kerak)
 
 **Sinov**
 - [x] Backend testlari o'tdi (domen, DNS, ruxsatlar, tarif, domen egasi almashishi, SSL navbati)
 - [x] PostgreSQL'da migratsiya tekshirildi
 - [x] Frontend yig'ildi, domendagi sayt va buyurtma brauzerda nginx orqali sinaldi
+- [x] Domendagi xaridor yo'li brauzerda sinaldi (karta, chek rasmi, holat havolasi, PRO tugashi)
 - [x] Xato nginx sozlamasi asosiy botni to'xtatmasligi tekshirildi
 - [ ] Haqiqiy serverda haqiqiy domen ulandi va Let's Encrypt sertifikati olindi
+- [ ] Haqiqiy domen havolasi Telegramda ulashilganda do'kon nomi va rasmi chiqdi
 - [ ] "O'chiq" holatida panel hech kimga ko'rinmasligi haqiqiy botda tekshirildi
 
 ## ✅ Tayyor, chiqarish navbatida
