@@ -142,7 +142,7 @@ def _build_steps() -> list[TutorialStep]:
                 "• <b>4 ta jonli tugma:</b> <code>Qabul qilish → Tayyorlash → Yo'lda → Yakunlandi</code> tushadi.\n\n"
                 "Status bosilganda mijozga bot orqali avtomatik xabar boradi!"
             ),
-            tip="Botni kanalga admin qilib qo'shishni unutmang, aks holda cheklar kanalga bormaydi.",
+            tip="Botni kanalga admin qiling va «Kanalni tekshirish» tugmasini bosing. Kanal bo'lmasa, cheklar shaxsiy chatingizga keladi.",
         ),
         TutorialStep(
             short_title="9. 📊 Analitika",

@@ -644,6 +644,16 @@ export function fetchShopCustomersApi(slug: string): Promise<ShopCustomerItem[]>
   return request<ShopCustomerItem[]>(`/shops/${encodeURIComponent(slug)}/customers`);
 }
 
+export function testShopChannelApi(
+  slug: string,
+  channelId: string,
+): Promise<{ ok: boolean; message: string }> {
+  return request(`/shops/${encodeURIComponent(slug)}/channel/test`, {
+    method: 'POST',
+    body: JSON.stringify({ channel_id: channelId }),
+  });
+}
+
 export function sendShopBroadcastApi(
   slug: string,
   message: string,

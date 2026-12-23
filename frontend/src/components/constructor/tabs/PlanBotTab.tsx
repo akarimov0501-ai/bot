@@ -3,8 +3,12 @@ import { TextField, Toggle } from '@/components/constructor/controls';
 import { DomainPanel } from '@/components/constructor/DomainPanel';
 import { formatPrice } from '@/data/mock';
 import { CheckIcon, CopyIcon } from '@/components/ui/icons';
-import { useFeature } from '@/utils/features';
-import type { CustomBotInfo, PaymentProvidersInfo } from '@/api/client';
+import {
+  ApiError,
+  testShopChannelApi,
+  type CustomBotInfo,
+  type PaymentProvidersInfo,
+} from '@/api/client';
 import type { Shop } from '@/types';
 import { useFeature } from '@/utils/features';
 
@@ -89,6 +93,24 @@ export function PlanBotTab(props: PlanBotTabProps) {
   const marketEnabled = useFeature('marketplace');
   const debtExtras = useFeature('debt_reminders');
   const [copiedCard, setCopiedCard] = useState(false);
+  const [channelTesting, setChannelTesting] = useState(false);
+  const [channelResult, setChannelResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const channelId = shop.channel_id?.trim() ?? '';
+
+  const handleTestChannel = async () => {
+    setChannelTesting(true);
+    setChannelResult(null);
+    try {
+      setChannelResult(await testShopChannelApi(shop.slug, channelId));
+    } catch (err) {
+      setChannelResult({
+        ok: false,
+        message: err instanceof ApiError ? err.message : "Server bilan bog'lanib bo'lmadi",
+      });
+    } finally {
+      setChannelTesting(false);
+    }
+  };
 
   const activeQrTab =
     (qrTab === 'click_qr' && !hasClickQr) ||
@@ -143,10 +165,34 @@ export function PlanBotTab(props: PlanBotTabProps) {
                 <TextField
                   label="Buyurtmalar Telegram kanali (channel_id)"
                   value={shop.channel_id ?? ''}
-                  onChange={(channel_id) => patch.shop({ channel_id })}
+                  onChange={(channel_id) => {
+                    setChannelResult(null);
+                    patch.shop({ channel_id });
+                  }}
                   placeholder="-1001234567890 yoki @kanal_username"
-                  hint="Yangi buyurtma cheklari shu kanalga inline tugmalar bilan boradi"
+                  hint="Yangi buyurtma cheklari shu kanalga boradi. Kanal kiritilmasa, cheklar botdagi shaxsiy chatingizga keladi (botda /start bosilgan bo'lishi kerak)."
                 />
+                {channelId.length >= 2 && (
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={handleTestChannel}
+                      disabled={channelTesting}
+                      className="inline-flex min-h-[44px] items-center rounded-xl border border-white/10 bg-zinc-900 px-3 py-2 text-xs font-semibold text-zinc-200 hover:border-indigo-400 disabled:opacity-50"
+                    >
+                      {channelTesting ? 'Tekshirilmoqda…' : 'Kanalni tekshirish'}
+                    </button>
+                    {channelResult && (
+                      <p
+                        role="status"
+                        className={`text-xs ${channelResult.ok ? 'text-emerald-400' : 'text-rose-300'}`}
+                      >
+                        {channelResult.message}
+                        {channelResult.ok && " O'zgarishni saqlashni unutmang."}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <div className="space-y-2.5 rounded-xl border border-white/10 bg-zinc-950/60 p-4">
                   <div className="flex items-center justify-between text-xs">

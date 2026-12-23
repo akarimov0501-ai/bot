@@ -8,6 +8,7 @@ from aiogram.enums import ParseMode
 from aiogram.types import BotCommand, MenuButtonWebApp, WebAppInfo
 
 from app.core.config import settings
+from app.services.notify import ALLOWED_UPDATES
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -30,7 +31,7 @@ async def register_main_webhook() -> None:
         await bot.set_webhook(
             url=webhook_url,
             secret_token=settings.WEBHOOK_SECRET or None,
-            allowed_updates=["message", "callback_query"],
+            allowed_updates=ALLOWED_UPDATES,
             drop_pending_updates=False,
         )
         await bot.set_my_commands(

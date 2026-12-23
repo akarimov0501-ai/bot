@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Any, Literal, Optional
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -32,6 +32,8 @@ from app.models.shop import (
     default_theme_config,
 )
 from app.schemas.shop import (
+    ChannelTestIn,
+    ChannelTestOut,
     AnalyticsDailyPoint,
     AnalyticsTopProduct,
     BroadcastIn,
@@ -75,9 +77,10 @@ from app.services.domains import is_open_site
 from app.services.media import is_stored_receipt
 from app.services.receipt import (
     _get_sender_bot,
-    notify_customer_order_status,
-    send_order_receipt_to_channel,
-    sync_channel_order_message,
+    check_shop_channel,
+    deliver_order_receipt,
+    publish_order_status,
+    set_order_status,
 )
 from app.services.shop_blocks import block_section_id, normalize_blocks, normalize_pages
 from app.services.subscription import (
@@ -528,6 +531,19 @@ async def update_shop(
     return shop
 
 
+@router.post("/shops/{slug}/channel/test", response_model=ChannelTestOut)
+async def test_shop_channel(
+    slug: str,
+    payload: ChannelTestIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    shop = await _get_owned_shop(db, slug, user)
+    await check_rate_limit(f"channel_test:{shop.id}", limit=5, window_seconds=600)
+    ok, message = await check_shop_channel(db, shop, payload.channel_id.strip())
+    return ChannelTestOut(ok=ok, message=message)
+
+
 @router.put("/shops/{slug}/theme", response_model=ShopOut)
 async def update_shop_theme(
     slug: str,
@@ -770,6 +786,7 @@ async def create_order(
     slug: str,
     payload: OrderCreateIn,
     request: Request,
+    background: BackgroundTasks,
     user: Optional[User] = Depends(get_optional_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -933,10 +950,9 @@ async def create_order(
         user.phone = payload.customer_phone.strip()
         await db.commit()
 
-    msg_id = await send_order_receipt_to_channel(db, shop, order, order_items)
-    if msg_id is not None:
-        order.channel_message_id = msg_id
-        await db.commit()
+    # Javobdan keyin yuboriladi: Telegram sekin yoki o'chgan bo'lsa ham buyurtma qabul qilinadi.
+    # Yetib bormagan chekni worker qayta yuboradi (resend_undelivered_receipts).
+    background.add_task(deliver_order_receipt, order.id)
 
     res_loaded = await db.execute(
         select(ShopOrder)
@@ -1007,6 +1023,7 @@ async def update_order_status(
     slug: str,
     order_id: int,
     payload: OrderStatusUpdateIn,
+    background: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -1015,18 +1032,15 @@ async def update_order_status(
         select(ShopOrder)
         .options(selectinload(ShopOrder.items))
         .where(ShopOrder.id == order_id, ShopOrder.shop_id == shop.id)
+        .with_for_update()
     )
     order = res.scalar_one_or_none()
     if order is None:
         raise HTTPException(status_code=404, detail="Buyurtma topilmadi")
 
-    order.status = payload.status
-    await db.commit()
-    await db.refresh(order)
-
-    await sync_channel_order_message(db, shop, order, list(order.items))
-    await notify_customer_order_status(db, shop, order)
-
+    if set_order_status(order, payload.status):
+        await db.commit()
+        background.add_task(publish_order_status, order.id)
     return order
 
 

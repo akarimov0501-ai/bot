@@ -1,3 +1,4 @@
+import logging
 import time
 from collections import defaultdict
 from typing import Optional
@@ -6,6 +7,8 @@ from fastapi import HTTPException, status
 from redis.asyncio import Redis
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 _redis_client: Optional[Redis] = None
 _redis_failed_until: float = 0.0
@@ -26,6 +29,28 @@ async def get_redis() -> Optional[Redis]:
         _redis_failed_until = now + 30.0
         _redis_client = None
         return None
+
+
+# Redis bo'lmagan muhit/testlar uchun takroriy xabar yubormaslik to'plami
+_memory_marks: set[str] = set()
+
+
+async def mark_once(key: str, ttl_seconds: int = 7 * 86400) -> bool:
+    """Kalit birinchi marta belgilansa True, avval belgilangan bo'lsa False."""
+    redis_client = await get_redis()
+    if redis_client is not None:
+        try:
+            return bool(await redis_client.set(key, "1", ex=ttl_seconds, nx=True))
+        except Exception as exc:
+            logger.warning("Redis dedup xatosi: %s", exc)
+    if key in _memory_marks:
+        return False
+    _memory_marks.add(key)
+    return True
+
+
+def reset_memory_marks() -> None:
+    _memory_marks.clear()
 
 
 async def check_rate_limit(key: str, limit: int, window_seconds: int) -> None:

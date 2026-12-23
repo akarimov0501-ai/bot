@@ -13,6 +13,7 @@ from aiogram.filters import Command, CommandStart
 from aiogram.filters.command import CommandObject
 from aiogram.types import (
     CallbackQuery,
+    ChatMemberUpdated,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     KeyboardButton,
@@ -42,7 +43,7 @@ from app.core.config import settings
 from app.core.uz_geo import UZ_REGIONS, UZ_REGIONS_DISTRICTS, normalize_district
 from app.db.session import AsyncSessionLocal
 from app.models.core import CustomBot, PaymentInvoice, User, WalletTransaction
-from app.models.shop import Shop, ShopCategory, ShopOrder, ShopOrderItem, ShopProduct, ShopStaff, default_theme_config
+from app.models.shop import Shop, ShopCategory, ShopOrder, ShopProduct, ShopStaff, default_theme_config
 from app.services.custom_bot import disconnect_custom_bot_service, register_custom_bot_service
 from app.services.deals import (
     EXPIRED_MESSAGE,
@@ -57,6 +58,7 @@ from app.services.debt_customers import list_customer_debtors
 from app.services.debts import FEATURE_KEY as DEBT_LEDGER_FEATURE
 from app.services.features import is_feature_enabled
 from app.services.media import process_and_store_image
+from app.services.notify import set_contact, touch_contact
 from app.services.payments import (
     build_checkout_url,
     complete_payment_invoice,
@@ -66,9 +68,8 @@ from app.services.payments import (
 )
 from app.services.receipt import (
     STATUS_LABELS,
-    build_order_keyboard,
-    format_order_receipt_html,
-    notify_customer_order_status,
+    publish_order_status,
+    set_order_status,
 )
 from app.services.subscription import (
     create_initial_trial,
@@ -2421,7 +2422,7 @@ async def handle_order_status_callback(callback: CallbackQuery) -> None:
         return
 
     async with AsyncSessionLocal() as db:
-        order_res = await db.execute(select(ShopOrder).where(ShopOrder.id == order_id))
+        order_res = await db.execute(select(ShopOrder).where(ShopOrder.id == order_id).with_for_update())
         order = order_res.scalar_one_or_none()
         if order is None:
             await callback.answer("Buyurtma topilmadi", show_alert=True)
@@ -2474,28 +2475,37 @@ async def handle_order_status_callback(callback: CallbackQuery) -> None:
             )
             return
 
-        order.status = new_status
+        changed = set_order_status(order, new_status)
         await db.commit()
-        await db.refresh(order)
 
-        items_res = await db.execute(
-            select(ShopOrderItem).where(ShopOrderItem.order_id == order.id)
-        )
-        items = list(items_res.scalars().all())
+    try:
+        await callback.answer(f"Holat yangilandi: {STATUS_LABELS[new_status]}")
+    except Exception as exc:
+        # Tugma javobi eskirgan bo'lishi mumkin; holat saqlangan, xaridor baribir xabar olishi kerak
+        logger.warning("Status tugmasiga javob berilmadi: %s", exc)
+    if changed:
+        await publish_order_status(order_id)
 
-        if callback.message:
-            try:
-                await callback.message.edit_text(
-                    text=format_order_receipt_html(shop, order, items),
-                    reply_markup=build_order_keyboard(order.id, order.status),
-                    disable_web_page_preview=True,
-                )
-            except Exception as exc:
-                logger.warning("Chek matnini tahrirlashda xatolik: %s", exc)
 
-        await notify_customer_order_status(db, shop, order)
+@router.my_chat_member(F.chat.type == "private")
+async def handle_bot_blocked_or_restarted(event: ChatMemberUpdated, bot: Bot) -> None:
+    async with AsyncSessionLocal() as db:
+        res = await db.execute(select(User.id).where(User.telegram_id == event.chat.id))
+        user_id = res.scalar_one_or_none()
+    if user_id is not None:
+        await set_contact(user_id, bot.id, can_message=event.new_chat_member.status == "member")
 
-    await callback.answer(f"Holat yangilandi: {STATUS_LABELS[new_status]}")
+
+async def remember_contact_middleware(handler: Any, event: Any, data: dict[str, Any]) -> Any:
+    """Shaxsiy chatdan kelgan har bir harakat: shu bot foydalanuvchiga yoza olishini eslab qoladi."""
+    result = await handler(event, data)
+    message = event.message if isinstance(event, CallbackQuery) else event
+    try:
+        if event.from_user and message is not None and message.chat.type == "private":
+            await touch_contact(event.from_user.id, data["bot"].id)
+    except Exception:
+        logger.exception("Bot kontaktini saqlashda xatolik")
+    return result
 
 
 def create_dispatcher() -> Dispatcher:
@@ -2505,6 +2515,8 @@ def create_dispatcher() -> Dispatcher:
     dp.include_router(my_debts_router)
     dp.include_router(deal_alerts_router)
     dp.include_router(router)
+    dp.message.outer_middleware(remember_contact_middleware)
+    dp.callback_query.outer_middleware(remember_contact_middleware)
     return dp
 
 

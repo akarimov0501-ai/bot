@@ -36,6 +36,15 @@ class ShopUpdateIn(BaseModel):
     free_delivery_threshold: Optional[Decimal] = Field(default=None, ge=0)
 
 
+class ChannelTestIn(BaseModel):
+    channel_id: str = Field(min_length=2, max_length=128)
+
+
+class ChannelTestOut(BaseModel):
+    ok: bool
+    message: str
+
+
 class ThemeConfigUpdateIn(BaseModel):
     theme_config: dict[str, Any]
 

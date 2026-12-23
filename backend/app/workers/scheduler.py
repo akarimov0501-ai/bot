@@ -3,7 +3,7 @@ import html
 import logging
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Optional
+from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -14,10 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
-from app.core.redis import get_redis
+from app.core.redis import mark_once, reset_memory_marks
 from app.db.base import utcnow
 from app.db.session import AsyncSessionLocal
 from app.models.core import CustomBot, Subscription, User, WalletTransaction
+from app.models.messaging import OrderMessage
 from app.models.shop import Shop, ShopDebtEntry, ShopDebtor, ShopOrder
 from app.services.deal_alerts import collect_digests
 from app.services.deals import apply_due_deals
@@ -28,6 +29,8 @@ from app.services.debts import (
     today_tashkent,
     unpaid_debts,
 )
+from app.services.notify import owner_bot_refs, send_to_user
+from app.services.receipt import deliver_order_receipt
 from app.services.telegram import send_main_bot_message
 
 logging.basicConfig(level=logging.INFO)
@@ -35,12 +38,14 @@ logger = logging.getLogger(__name__)
 TASHKENT_TZ = ZoneInfo("Asia/Tashkent")
 MAX_OVERDUE_LINES = 20
 
-# Redis bo'lmagan muhit/testlar uchun takroriy xabar yubormaslik kesh to'plami
-_memory_sent_reminders: set[str] = set()
+# Nazorat faqat yaqindagi buyurtmalarga qaraydi: deploydan keyin eski buyurtmalar yog'ilib ketmasin
+ORDER_WATCH_WINDOW = timedelta(hours=24)
+RECEIPT_RETRY_BASE = timedelta(minutes=2)
+UNANSWERED_AFTER = timedelta(minutes=15)
 
 
 def reset_memory_reminders() -> None:
-    _memory_sent_reminders.clear()
+    reset_memory_marks()
 
 
 def _ensure_utc(dt: Optional[datetime]) -> Optional[datetime]:
@@ -59,17 +64,16 @@ def _button_markup(text: str, data: str) -> InlineKeyboardMarkup:
 
 async def _mark_reminder_once(key: str, ttl_seconds: int = 7 * 86400) -> bool:
     """True qaytaradi agar ushbu kalit hali yuborilmagan bo'lsa (va darhol belgilaydi)."""
-    redis_client = await get_redis()
-    if redis_client is not None:
-        try:
-            inserted = await redis_client.set(key, "1", ex=ttl_seconds, nx=True)
-            return bool(inserted)
-        except Exception as exc:
-            logger.warning("Redis reminder dedup xatosi: %s", exc)
-    if key in _memory_sent_reminders:
-        return False
-    _memory_sent_reminders.add(key)
-    return True
+    return await mark_once(key, ttl_seconds=ttl_seconds)
+
+
+async def _send_tg_notice(telegram_id: int, text: str) -> bool:
+    async with AsyncSessionLocal() as db:
+        user = (await db.execute(select(User).where(User.telegram_id == telegram_id))).scalar_one_or_none()
+        if user is None:
+            return False
+        result = await send_to_user(db, user, await owner_bot_refs(db, user.id), text)
+        return result.ok
 
 
 async def check_expired_trials() -> int:
@@ -138,7 +142,7 @@ async def check_expiring_subscriptions() -> int:
                 continue
 
             dedup_key = f"sub_remind:{sub.id}:{sub.plan}:{bucket}:{ends_at.date().isoformat()}"
-            if not await _mark_reminder_once(dedup_key):
+            if not await mark_once(dedup_key):
                 continue
 
             owner = (await db.execute(select(User).where(User.id == sub.owner_id))).scalar_one_or_none()
@@ -468,7 +472,7 @@ async def send_daily_shop_reports() -> int:
 
         for shop_id, shop_orders in orders_by_shop.items():
             dedup_key = f"daily_report:{shop_id}:{today_iso}"
-            if not await _mark_reminder_once(dedup_key, ttl_seconds=2 * 86400):
+            if not await mark_once(dedup_key, ttl_seconds=2 * 86400):
                 continue
 
             shop = (await db.execute(select(Shop).where(Shop.id == shop_id))).scalar_one_or_none()
@@ -534,6 +538,115 @@ async def send_deal_alerts() -> int:
     return sent
 
 
+async def resend_undelivered_receipts() -> int:
+    """Cheki hech qayerga bormagan yangi buyurtmalarni qayta yuboradi (2, 4, 8... daqiqa oralatib)."""
+    now = utcnow()
+    async with AsyncSessionLocal() as db:
+        res = await db.execute(
+            select(ShopOrder.id, ShopOrder.created_at, ShopOrder.receipt_attempts)
+            .where(
+                ShopOrder.status == "new",
+                ShopOrder.created_at >= now - ORDER_WATCH_WINDOW,
+                ShopOrder.created_at <= now - RECEIPT_RETRY_BASE,
+                ShopOrder.channel_message_id.is_(None),
+                ~select(OrderMessage.id).where(OrderMessage.order_id == ShopOrder.id).exists(),
+            )
+            .order_by(ShopOrder.created_at.asc())
+        )
+        due = [
+            order_id
+            for order_id, created_at, attempts in res.all()
+            if now - _ensure_utc(created_at) >= RECEIPT_RETRY_BASE * 2**attempts
+        ]
+    sent = 0
+    for order_id in due:
+        if await deliver_order_receipt(order_id):
+            sent += 1
+    if sent:
+        logger.info("%s ta yetib bormagan chek qayta yuborildi", sent)
+    return sent
+
+
+def _parse_hhmm(value: Any) -> Optional[int]:
+    try:
+        hours, minutes = str(value).split(":")[:2]
+        return int(hours) * 60 + int(minutes)
+    except ValueError:
+        return None
+
+
+def is_shop_open(work_hours: Optional[dict[str, Any]], now_local: datetime) -> bool:
+    """Ish vaqti sozlanmagan bo'lsa 08:00–22:00 deb olinadi, kechasi eslatma yuborilmaydi."""
+    wh = work_hours if isinstance(work_hours, dict) and work_hours.get("enabled") else {}
+    opens = _parse_hhmm(wh.get("open"))
+    closes = _parse_hhmm(wh.get("close"))
+    if opens is None or closes is None:
+        opens, closes = 8 * 60, 22 * 60
+    days = wh.get("days") or [1, 2, 3, 4, 5, 6, 7]
+    today = now_local.isoweekday()
+    yesterday = 7 if today == 1 else today - 1
+    minute = now_local.hour * 60 + now_local.minute
+    if closes >= opens:
+        return today in days and opens <= minute < closes
+    # Yarim tundan o'tadigan smena: ertalabki qismi kechagi ish kuniga tegishli
+    return (today in days and minute >= opens) or (yesterday in days and minute < closes)
+
+
+async def remind_unanswered_orders(now: Optional[datetime] = None) -> int:
+    """15 daqiqa javobsiz qolgan buyurtmalar uchun har bir do'kon egasiga bitta umumiy eslatma."""
+    now = (now or utcnow()).astimezone(timezone.utc)
+    cutoff = now - UNANSWERED_AFTER
+    sent = 0
+    async with AsyncSessionLocal() as db:
+        res = await db.execute(
+            select(ShopOrder)
+            .options(selectinload(ShopOrder.shop))
+            .where(
+                ShopOrder.status == "new",
+                ShopOrder.reminded_at.is_(None),
+                ShopOrder.created_at >= now - ORDER_WATCH_WINDOW,
+                ShopOrder.created_at <= cutoff,
+                # Chek kechikib borgan bo'lsa, sotuvchiga javob berish uchun vaqt qoldiramiz
+                ~select(OrderMessage.id)
+                .where(OrderMessage.order_id == ShopOrder.id, OrderMessage.created_at > cutoff)
+                .exists(),
+            )
+            .order_by(ShopOrder.created_at.asc())
+        )
+        by_shop: dict[int, list[ShopOrder]] = {}
+        for order in res.scalars().all():
+            by_shop.setdefault(order.shop_id, []).append(order)
+
+        for orders in by_shop.values():
+            shop = orders[0].shop
+            if not is_shop_open(shop.work_hours_json, now.astimezone(TASHKENT_TZ)):
+                continue
+            owner = await db.get(User, shop.owner_id)
+            if owner is None:
+                continue
+            lines = [
+                f"• <b>#{o.order_number}</b> — {int(o.total_amount):,} so'm, "
+                f"{int((now - _ensure_utc(o.created_at)).total_seconds() // 60)} daqiqa oldin"
+                for o in orders[:10]
+            ]
+            if len(orders) > 10:
+                lines.append(f"… va yana {len(orders) - 10} ta")
+            # Avval belgilaymiz: yuborishdagi xato har 5 daqiqada takroriy eslatmaga aylanmasin
+            for o in orders:
+                o.reminded_at = now
+            await db.commit()
+            ok = await _send_tg_notice(
+                owner.telegram_id,
+                f"⏰ <b>{html.escape(shop.name)}</b>: {len(orders)} ta buyurtma javob kutmoqda\n\n"
+                + "\n".join(lines),
+            )
+            sent += int(ok)
+    return sent
+
+
+async def watch_orders() -> None:
+    await resend_undelivered_receipts()
+    await remind_unanswered_orders()
 async def run_subscription_maintenance() -> None:
     await check_expired_trials()
     await process_expired_pro_subscriptions()
@@ -548,6 +661,7 @@ async def main() -> None:
     scheduler.add_job(run_deal_updates, CronTrigger(hour=0, minute=1, timezone=TASHKENT_TZ))
     scheduler.add_job(send_debt_reminders, CronTrigger(hour=10, minute=0, timezone=TASHKENT_TZ))
     scheduler.add_job(send_deal_alerts, CronTrigger(hour=11, minute=0, timezone=TASHKENT_TZ))
+    scheduler.add_job(watch_orders, CronTrigger(minute="*/5"))
     scheduler.start()
     logger.info("Do'kon Worker ishga tushdi (Trial, PRO auto-renew, Eslatmalar, CustomBot grace, nasiya eslatmalari, chegirma muddatlari va xabarlari, 21:00 hisobot)")
     try:

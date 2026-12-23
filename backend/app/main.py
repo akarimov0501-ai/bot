@@ -19,6 +19,9 @@ import app.models  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
+# httpx INFO darajada to'liq URL yozadi, Telegram URL'ida esa bot tokeni bor
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
 
 def _init_sentry() -> None:
     if not settings.SENTRY_DSN:

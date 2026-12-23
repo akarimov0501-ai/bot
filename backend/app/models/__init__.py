@@ -6,6 +6,7 @@ from app.models.core import (
     User,
     WalletTransaction,
 )
+from app.models.messaging import BotContact, OrderMessage
 from app.models.shop import (
     Shop,
     ShopCategory,
@@ -26,6 +27,8 @@ __all__ = [
     "Subscription",
     "PaymentInvoice",
     "FeatureFlag",
+    "BotContact",
+    "OrderMessage",
     "Shop",
     "ShopCategory",
     "ShopProduct",

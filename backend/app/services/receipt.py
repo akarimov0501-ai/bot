@@ -8,13 +8,39 @@ from aiogram.enums import ParseMode
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
+from app.core.redis import mark_once
 from app.core.security import decrypt_token
+from app.db.base import utcnow
+from app.db.session import AsyncSessionLocal
 from app.models.core import CustomBot, User
+from app.models.messaging import OrderMessage
 from app.models.shop import Shop, ShopOrder, ShopOrderItem
+from app.services.notify import (
+    BotRef,
+    SendResult,
+    SendStatus,
+    bot_ref_by_id,
+    edit_message,
+    owner_bot_refs,
+    send_to_chat,
+    send_to_user,
+    shop_bot_refs,
+)
 
 logger = logging.getLogger(__name__)
+
+# Telegram xabari 4096 belgidan oshsa umuman yuborilmaydi. Mijoz kiritgan uzun matnlar qisqartiriladi,
+# mahsulotlar esa ro'yxat byudjetiga sig'ganicha chiqadi (jami summa har doim ko'rinadi).
+_FREE_TEXT_LIMIT = 300
+_ITEMS_BUDGET = 1800
+
+
+def _short(value: str, limit: int = _FREE_TEXT_LIMIT) -> str:
+    value = value.strip()
+    return html.escape(value if len(value) <= limit else f"{value[: limit - 1]}…")
 
 STATUS_LABELS: dict[str, str] = {
     "new": "🆕 Yangi buyurtma",
@@ -74,13 +100,13 @@ def format_order_receipt_html(
         f"📦 Qabul turi: {pickup_label}",
     ]
     if order.address:
-        lines.append(f"📍 Manzil: {html.escape(order.address)}")
+        lines.append(f"📍 Manzil: {_short(order.address)}")
     if order.latitude is not None and order.longitude is not None:
         lines.append(
             f"🗺 <a href=\"https://maps.google.com/?q={order.latitude},{order.longitude}\">Xaritada ko'rish</a>"
         )
     if order.delivery_time:
-        lines.append(f"⏰ Vaqt: {html.escape(order.delivery_time)}")
+        lines.append(f"⏰ Vaqt: {_short(order.delivery_time, 64)}")
     lines.append(f"💰 To'lov: {payment_label}")
     if order.payment_receipt_url:
         raw_receipt = order.payment_receipt_url.strip()
@@ -96,16 +122,22 @@ def format_order_receipt_html(
             )
     lines.append("")
     lines.append("<b>Mahsulotlar:</b>")
+    used = 0
     for idx, it in enumerate(items, start=1):
         unit_txt = f" ({html.escape(it.unit)})" if it.unit else ""
-        lines.append(
+        line = (
             f"{idx}. {html.escape(it.product_name)}{unit_txt} × {it.quantity} = <b>{int(it.line_total):,} so'm</b>"
         )
-        if it.discount_info:
-            lines.append(f"    🏷 {html.escape(it.discount_info)}")
+        discount_line = f"\n    🏷 {html.escape(it.discount_info)}" if getattr(it, "discount_info", None) else ""
+        entry = line + discount_line
+        used += len(entry) + 1
+        if used > _ITEMS_BUDGET and idx > 1:
+            lines.append(f"… va yana {len(items) - idx + 1} ta mahsulot (to'liq ro'yxat Buyurtmalar panelida)")
+            break
+        lines.append(entry)
     if order.note:
         lines.append("")
-        lines.append(f"💬 Izoh: <i>{html.escape(order.note)}</i>")
+        lines.append(f"💬 Izoh: <i>{_short(order.note)}</i>")
     lines.append("")
     subtotal = getattr(order, "subtotal_amount", None)
     delivery_fee = getattr(order, "delivery_fee", None) or 0
@@ -147,84 +179,167 @@ async def _get_sender_bot(db: AsyncSession, target_type: str, target_id: int) ->
     return Bot(token=token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
 
 
-async def send_order_receipt_to_channel(
-    db: AsyncSession,
-    shop: Shop,
-    order: ShopOrder,
-    items: list[ShopOrderItem],
-) -> Optional[int]:
-    if not shop.channel_id:
-        return None
-    bot = await _get_sender_bot(db, "shop", shop.id)
-    if bot is None:
-        return None
+def set_order_status(order: ShopOrder, new_status: str) -> bool:
+    """Holatni o'zgartiradi. Holat avvalgidek bo'lsa False: mijozga takror xabar yuborilmaydi."""
+    if order.status == new_status:
+        return False
+    if order.status == "new" and order.first_response_at is None:
+        order.first_response_at = utcnow()
+    order.status = new_status
+    return True
 
-    text = format_order_receipt_html(shop, order, items)
-    markup = build_order_keyboard(order.id, order.status)
-    try:
-        msg = await bot.send_message(
-            chat_id=shop.channel_id,
-            text=text,
-            reply_markup=markup,
-            disable_web_page_preview=True,
+
+async def _load_order(db: AsyncSession, order_id: int) -> Optional[ShopOrder]:
+    res = await db.execute(
+        select(ShopOrder)
+        .options(selectinload(ShopOrder.items), selectinload(ShopOrder.shop))
+        .where(ShopOrder.id == order_id)
+    )
+    return res.scalar_one_or_none()
+
+
+async def _channel_bot_names(db: AsyncSession, shop_id: int) -> str:
+    res = await db.execute(
+        select(CustomBot.bot_username).where(
+            CustomBot.target_type == "shop",
+            CustomBot.target_id == shop_id,
+            CustomBot.is_active.is_(True),
         )
-        return msg.message_id
-    except Exception as exc:
-        logger.warning("Kanalga chek yuborishda xatolik (shop=%s): %s", shop.id, exc)
-        return None
-    finally:
-        await bot.session.close()
+    )
+    names = [*res.scalars().all(), settings.BOT_USERNAME]
+    return " yoki ".join(f"@{name}" for name in names)
 
 
-async def notify_customer_order_status(
-    db: AsyncSession,
-    shop: Shop,
-    order: ShopOrder,
+async def _warn_owner_about_channel(
+    db: AsyncSession, shop: Shop, owner: User, refs: list[BotRef]
 ) -> None:
-    if not order.customer_id:
+    if not await mark_once(f"channel_broken:{shop.id}", ttl_seconds=86400):
         return
-    user_res = await db.execute(select(User).where(User.id == order.customer_id))
-    customer = user_res.scalar_one_or_none()
+    await send_to_user(
+        db,
+        owner,
+        refs,
+        f"⚠️ <b>{html.escape(shop.name)}</b>: Kanalga chek yuborib bo'lmadi "
+        f"(<code>{html.escape(str(shop.channel_id))}</code>).\n"
+        f"Kanal ID to'g'riligini tekshiring va kanalga admin qilib qo'shing: "
+        f"{html.escape(await _channel_bot_names(db, shop.id))}.\n"
+        "Kanal tuzalguncha cheklar shu chatga keladi.",
+    )
+
+
+async def deliver_order_receipt(order_id: int) -> bool:
+    """Chekni kanalga, kanal yo'q yoki ishlamasa do'kon egasining shaxsiy chatiga yuboradi.
+
+    So'rovdan tashqarida (fonda yoki workerda) ishlaydi, shuning uchun o'z sessiyasini ochadi.
+    """
+    async with AsyncSessionLocal() as db:
+        order = await _load_order(db, order_id)
+        if order is None:
+            return False
+        delivered = await db.execute(
+            select(OrderMessage.id).where(OrderMessage.order_id == order.id).limit(1)
+        )
+        if delivered.scalar_one_or_none() is not None:
+            return False
+
+        shop = order.shop
+        order.receipt_attempts += 1
+        await db.commit()
+
+        text = format_order_receipt_html(shop, order, list(order.items))
+        markup = build_order_keyboard(order.id, order.status)
+
+        result: Optional[SendResult] = None
+        kind = "channel"
+        if shop.channel_id:
+            result = await send_to_chat(await shop_bot_refs(db, shop.id), shop.channel_id, text, markup)
+
+        if result is None or not result.ok:
+            owner = await db.get(User, shop.owner_id)
+            if owner is None:
+                return False
+            refs = await owner_bot_refs(db, owner.id)
+            if result is not None and result.status in (SendStatus.UNREACHABLE, SendStatus.BOT_INVALID):
+                await _warn_owner_about_channel(db, shop, owner, refs)
+            result = await send_to_user(db, owner, refs, text, markup)
+            kind = "owner"
+
+        if not result.ok:
+            if result.status is not SendStatus.NO_BOT:
+                logger.error("Buyurtma cheki hech qayerga yetmadi (order=%s)", order.id)
+            return False
+
+        db.add(
+            OrderMessage(
+                order_id=order.id,
+                bot_id=result.bot_id,
+                chat_id=result.chat_id,
+                message_id=result.message_id,
+                kind=kind,
+            )
+        )
+        if kind == "channel":
+            order.channel_message_id = result.message_id
+        await db.commit()
+        return True
+
+
+async def _notify_customer(db: AsyncSession, order: ShopOrder) -> None:
+    customer = await db.get(User, order.customer_id) if order.customer_id else None
     if customer is None:
         return
-
-    bot = await _get_sender_bot(db, "shop", shop.id)
-    if bot is None:
-        return
-
     status_label = STATUS_LABELS.get(order.status, order.status)
-    text = (
-        f"🔔 <b>Buyurtma #{order.order_number}</b> ({html.escape(shop.name)})\n"
-        f"Yangi holat: <b>{status_label}</b>"
+    await send_to_user(
+        db,
+        customer,
+        await shop_bot_refs(db, order.shop_id),
+        f"🔔 <b>Buyurtma #{order.order_number}</b> ({html.escape(order.shop.name)})\n"
+        f"Yangi holat: <b>{status_label}</b>",
     )
-    try:
-        await bot.send_message(chat_id=customer.telegram_id, text=text)
-    except Exception as exc:
-        logger.warning("Xaridorga xabar yuborishda xatolik (order=%s): %s", order.id, exc)
-    finally:
-        await bot.session.close()
 
 
-async def sync_channel_order_message(
-    db: AsyncSession,
-    shop: Shop,
-    order: ShopOrder,
-    items: list[ShopOrderItem],
-) -> None:
-    if not shop.channel_id or not order.channel_message_id:
-        return
-    bot = await _get_sender_bot(db, "shop", shop.id)
-    if bot is None:
-        return
-    try:
-        await bot.edit_message_text(
-            chat_id=shop.channel_id,
-            message_id=order.channel_message_id,
-            text=format_order_receipt_html(shop, order, items),
-            reply_markup=build_order_keyboard(order.id, order.status),
-            disable_web_page_preview=True,
-        )
-    except Exception as exc:
-        logger.warning("Kanaldagi chekni yangilashda xatolik (order=%s): %s", order.id, exc)
-    finally:
-        await bot.session.close()
+async def _sync_receipts(db: AsyncSession, order: ShopOrder) -> None:
+    """Chekning barcha nusxalarini yangi holat bilan tahrirlaydi."""
+    text = format_order_receipt_html(order.shop, order, list(order.items))
+    markup = build_order_keyboard(order.id, order.status)
+    res = await db.execute(select(OrderMessage).where(OrderMessage.order_id == order.id))
+    copies = list(res.scalars().all())
+    for copy in copies:
+        ref = await bot_ref_by_id(db, copy.bot_id)
+        if ref is not None:
+            await edit_message(ref, copy.chat_id, copy.message_id, text, markup)
+
+    # order_messages'dan oldingi buyurtmalar: qaysi bot yuborgani noma'lum, navbat bilan sinaymiz
+    if not copies and order.channel_message_id and order.shop.channel_id:
+        for ref in await shop_bot_refs(db, order.shop_id):
+            if await edit_message(ref, order.shop.channel_id, order.channel_message_id, text, markup):
+                break
+
+
+async def publish_order_status(order_id: int) -> None:
+    """Holat o'zgargach: cheklarni yangilash va xaridorga xabar."""
+    async with AsyncSessionLocal() as db:
+        order = await _load_order(db, order_id)
+        if order is None:
+            return
+        await _sync_receipts(db, order)
+        await _notify_customer(db, order)
+
+
+async def check_shop_channel(db: AsyncSession, shop: Shop, channel_id: str) -> tuple[bool, str]:
+    """Kanalga sinov xabari yuboradi. (muvaffaqiyat, sotuvchiga ko'rsatiladigan izoh)."""
+    result = await send_to_chat(
+        await shop_bot_refs(db, shop.id),
+        channel_id,
+        f"✅ <b>{html.escape(shop.name)}</b>: kanal ulandi. Yangi buyurtma cheklari shu yerga keladi.",
+    )
+    if result.ok:
+        return True, "Sinov xabari kanalga yuborildi."
+    if result.status is SendStatus.UNREACHABLE:
+        names = await _channel_bot_names(db, shop.id)
+        return False, f"Bot kanalga yoza olmadi. ID ni tekshiring va kanalga admin qilib qo'shing: {names}"
+    if result.status is SendStatus.BOT_INVALID:
+        return False, "Bot tokeni yaroqsiz. Shaxsiy botni qaytadan ulang."
+    if result.status is SendStatus.NO_BOT:
+        return False, "Serverda bot tokeni sozlanmagan."
+    return False, "Telegram javob bermadi. Birozdan so'ng qayta urinib ko'ring."
