@@ -1,11 +1,96 @@
 import type { KeyboardEvent } from 'react';
-import type { Category, LayoutMode, Product } from '@/types';
+import type { Category, LayoutMode, Product, ShopStyle } from '@/types';
+import { useTheme } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
 import { formatPrice } from '@/data/mock';
 import { haptic } from '@/sdk/telegram';
 import { DealBadge } from '@/components/storefront/DealInfo';
 import { Button } from '@/components/ui/Button';
 import { MinusIcon, PlusIcon, SearchIcon, StoreIcon, TrashIcon } from '@/components/ui/icons';
+
+interface CardSkin {
+  /** Kartochka qobig'i: hoshiya, fon, soya. */
+  shell: string;
+  /** Mahsulot savatda bo'lgandagi qobiq (2 ustunli ko'rinish). */
+  shellInCart: string;
+  title: string;
+  price: string;
+  discount: string;
+  /** Dumaloq "+" tugmasi. */
+  addIcon: string;
+  /** Quyidagilar faqat 2 ustunli ko'rinishga tegishli. */
+  gridMedia: string;
+  gridBody: string;
+  gridTitle: string;
+  /** Berilsa — kenglik bo'yicha to'liq tugma va narx shu joyda chiqadi. */
+  wide?: { pricePosition: 'top' | 'bottom'; price: string };
+}
+
+const CLASSIC_SKIN: CardSkin = {
+  shell: 'border-[var(--shop-border)] bg-[var(--shop-card)] shadow-sm',
+  shellInCart:
+    'border-[color-mix(in_srgb,var(--shop-primary)_50%,transparent)] bg-[var(--shop-card)] shadow-[0_8px_24px_-12px_var(--shop-primary-glow)]',
+  title: 'font-bold',
+  price: 'text-[var(--shop-primary)]',
+  discount: 'rounded-full bg-[#B85D3B]',
+  addIcon:
+    'rounded-full bg-[var(--shop-primary)] text-[var(--shop-on-primary)] shadow-[0_6px_16px_-4px_var(--shop-primary-glow)] hover:brightness-110',
+  gridMedia: 'aspect-[4/3]',
+  gridBody: 'p-2.5 sm:p-3',
+  gridTitle: 'line-clamp-1 text-[13px] sm:text-sm',
+};
+
+const cardSkins: Record<ShopStyle, CardSkin> = {
+  classic: CLASSIC_SKIN,
+  minimal: {
+    ...CLASSIC_SKIN,
+    shell: 'border-transparent bg-transparent',
+    shellInCart: 'border-transparent bg-transparent',
+    title: 'font-semibold',
+    price: 'text-[var(--shop-text)]',
+    addIcon:
+      'rounded-full border border-[var(--shop-primary)] text-[var(--shop-primary)] hover:bg-[var(--shop-primary-soft)]',
+    gridMedia: 'aspect-square rounded-[var(--shop-radius)]',
+    gridBody: 'px-0.5 pb-2 pt-2.5',
+    gridTitle: 'line-clamp-2 text-sm',
+  },
+  sweet: {
+    ...CLASSIC_SKIN,
+    shell:
+      'border-transparent bg-[var(--shop-card)] shadow-[0_12px_28px_-16px_var(--shop-primary-glow)]',
+    title: 'font-extrabold',
+    gridMedia: 'aspect-square',
+    gridBody: 'p-3 text-center',
+    gridTitle: 'line-clamp-2 text-sm',
+    wide: { pricePosition: 'bottom', price: 'justify-center text-[15px]' },
+  },
+  premium: {
+    ...CLASSIC_SKIN,
+    shell: 'border-transparent bg-transparent',
+    shellInCart: 'border-transparent bg-transparent',
+    title: 'font-semibold',
+    discount: 'bg-[#8A2F2F]',
+    addIcon:
+      'rounded-full border border-[var(--shop-primary)] text-[var(--shop-primary)] hover:bg-[var(--shop-primary-soft)]',
+    gridMedia: 'aspect-[3/4]',
+    gridBody: 'px-0.5 pb-3 pt-3',
+    gridTitle: 'line-clamp-2 text-base',
+  },
+  bazaar: {
+    ...CLASSIC_SKIN,
+    shell: 'border-[var(--shop-border)] bg-[var(--shop-card)]',
+    title: 'font-medium',
+    price: 'text-[var(--shop-text)]',
+    discount: 'rounded bg-[#C81E1E]',
+    gridBody: 'p-2.5',
+    gridTitle: 'line-clamp-2 text-[13px]',
+    wide: { pricePosition: 'top', price: 'text-lg' },
+  },
+};
+
+function useCardSkin(): CardSkin {
+  return cardSkins[useTheme().theme.theme.style] ?? CLASSIC_SKIN;
+}
 
 export function ProductSection({
   products,
@@ -39,7 +124,7 @@ export function ProductSection({
     <section id="products-section" className="scroll-mt-28 px-4 pt-3.5">
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <h2 className="truncate text-base font-extrabold tracking-tight sm:text-lg">
+          <h2 className="shop-heading truncate text-base font-extrabold tracking-tight sm:text-lg">
             {activeCategory
               ? `${activeCategory.emoji ? `${activeCategory.emoji} ` : ''}${activeCategory.name}`
               : 'Menyu'}
@@ -135,8 +220,9 @@ export function ProductQtyControl({
 }: {
   product: Product;
   addLabel?: string;
-  mode?: 'compact' | 'full' | 'button';
+  mode?: 'compact' | 'full' | 'button' | 'wide';
 }) {
+  const skin = useCardSkin();
   const { add, items, setQty } = useCart();
   const inCart = items.find((i) => i.product.id === product.id);
   const unavailable = !product.is_available;
@@ -150,7 +236,7 @@ export function ProductQtyControl({
   }
 
   if (inCart) {
-    if (mode === 'full') {
+    if (mode === 'full' || mode === 'wide') {
       return (
         <div
           onClick={(e) => e.stopPropagation()}
@@ -227,10 +313,11 @@ export function ProductQtyControl({
     );
   }
 
-  if (mode === 'button') {
+  if (mode === 'button' || mode === 'wide') {
     return (
       <Button
         size="sm"
+        block={mode === 'wide'}
         onClick={(e) => {
           e.stopPropagation();
           add(product);
@@ -251,7 +338,7 @@ export function ProductQtyControl({
         add(product);
         haptic('impact');
       }}
-      className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--shop-primary)] text-[var(--shop-on-primary)] shadow-[0_6px_16px_-4px_var(--shop-primary-glow)] transition hover:brightness-110 active:scale-90"
+      className={`grid h-10 w-10 shrink-0 place-items-center transition active:scale-90 ${skin.addIcon}`}
       aria-label={`${product.name} — ${addLabel ?? 'Savatga'}`}
     >
       <PlusIcon className="text-sm" />
@@ -272,6 +359,7 @@ export function ProductCard({
   interactive: boolean;
   onInspect?: (p: Product) => void;
 }) {
+  const skin = useCardSkin();
   const { items } = useCart();
   const inCart = items.find((i) => i.product.id === product.id);
   const unavailable = !product.is_available;
@@ -303,7 +391,7 @@ export function ProductCard({
       <article
         onClick={() => onInspect?.(product)}
         {...inspectA11yProps}
-        className={`group flex min-w-0 items-center gap-3.5 overflow-hidden rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] p-2.5 shadow-sm transition ${
+        className={`group flex min-w-0 items-center gap-3.5 overflow-hidden rounded-[var(--shop-radius)] border p-2.5 transition ${skin.shell} ${
           interactive
             ? 'cursor-pointer hover:border-[color-mix(in_srgb,var(--shop-primary)_55%,transparent)] active:scale-[0.995]'
             : ''
@@ -320,7 +408,7 @@ export function ProductCard({
             </span>
           )}
           {hasDiscount && discountPct > 0 && (
-            <span className="absolute bottom-1.5 left-1.5 rounded-full bg-[#B85D3B] px-1.5 py-0.5 text-[10px] font-extrabold text-white shadow">
+            <span className={`absolute bottom-1.5 left-1.5 px-1.5 py-0.5 text-[10px] font-extrabold text-white shadow ${skin.discount}`}>
               -{discountPct}%
             </span>
           )}
@@ -329,7 +417,9 @@ export function ProductCard({
         <div className="flex min-w-0 flex-1 flex-col justify-between self-stretch py-0.5">
           <div>
             <div className="flex items-start justify-between gap-2">
-              <h3 className="line-clamp-1 text-sm font-bold leading-snug">{product.name}</h3>
+              <h3 className={`shop-heading line-clamp-1 text-sm leading-snug ${skin.title}`}>
+                {product.name}
+              </h3>
               {product.unit && (
                 <span className="shrink-0 rounded-md bg-[var(--shop-surface-2)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--shop-muted)]">
                   {product.unit}
@@ -348,7 +438,7 @@ export function ProductCard({
             <div className="flex flex-wrap items-baseline gap-1.5">
               <span
                 className={`whitespace-nowrap text-sm font-extrabold tabular-nums ${
-                  unavailable ? 'line-through text-[var(--shop-muted)]' : 'text-[var(--shop-primary)]'
+                  unavailable ? 'line-through text-[var(--shop-muted)]' : skin.price
                 }`}
               >
                 {formatPrice(product.price)}
@@ -371,7 +461,7 @@ export function ProductCard({
       <article
         onClick={() => onInspect?.(product)}
         {...inspectA11yProps}
-        className={`group flex min-w-0 flex-col overflow-hidden rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] shadow-sm transition ${
+        className={`group flex min-w-0 flex-col overflow-hidden rounded-[var(--shop-radius)] border transition ${skin.shell} ${
           interactive
             ? 'cursor-pointer hover:border-[color-mix(in_srgb,var(--shop-primary)_55%,transparent)] active:scale-[0.995]'
             : ''
@@ -400,14 +490,14 @@ export function ProductCard({
             )
           )}
           {hasDiscount && discountPct > 0 && (
-            <span className="absolute bottom-3 left-3 rounded-full bg-[#B85D3B] px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow">
+            <span className={`absolute bottom-3 left-3 px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow ${skin.discount}`}>
               -{discountPct}%
             </span>
           )}
         </div>
 
         <div className="flex flex-1 flex-col p-3.5 sm:p-4">
-          <h3 className="text-base font-extrabold leading-snug">{product.name}</h3>
+          <h3 className="shop-heading text-base font-extrabold leading-snug">{product.name}</h3>
           {product.description && (
             <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[var(--shop-muted)]">
               {product.description}
@@ -418,7 +508,7 @@ export function ProductCard({
             <div className="flex flex-wrap items-baseline gap-2">
               <span
                 className={`whitespace-nowrap text-base font-extrabold tabular-nums ${
-                  unavailable ? 'line-through text-[var(--shop-muted)]' : 'text-[var(--shop-primary)]'
+                  unavailable ? 'line-through text-[var(--shop-muted)]' : skin.price
                 }`}
               >
                 {formatPrice(product.price)}
@@ -437,21 +527,38 @@ export function ProductCard({
   }
 
   // Default: grid_2
+  const widePrice = skin.wide && (
+    <div className={`flex flex-wrap items-baseline gap-x-1.5 ${skin.wide.price}`}>
+      <span
+        className={`whitespace-nowrap font-extrabold tabular-nums ${
+          unavailable ? 'line-through text-[var(--shop-muted)]' : skin.price
+        }`}
+      >
+        {formatPrice(product.price)}
+      </span>
+      {hasDiscount && (
+        <span className="whitespace-nowrap text-[11px] font-semibold tabular-nums line-through text-[var(--shop-muted)]">
+          {formatPrice(compareAt)}
+        </span>
+      )}
+    </div>
+  );
+
   return (
     <article
       onClick={() => onInspect?.(product)}
       {...inspectA11yProps}
       className={`group flex min-w-0 flex-col overflow-hidden rounded-[var(--shop-radius)] border transition ${
-        inCart && !unavailable
-          ? 'border-[color-mix(in_srgb,var(--shop-primary)_50%,transparent)] shadow-[0_8px_24px_-12px_var(--shop-primary-glow)]'
-          : 'border-[var(--shop-border)] shadow-sm'
-      } bg-[var(--shop-card)] ${
+        inCart && !unavailable ? skin.shellInCart : skin.shell
+      } ${
         interactive
           ? 'cursor-pointer hover:border-[color-mix(in_srgb,var(--shop-primary)_60%,transparent)] active:scale-[0.99]'
           : ''
       } ${unavailable ? 'opacity-65' : ''}`}
     >
-      <div className="relative aspect-[4/3] w-full overflow-hidden bg-[var(--shop-surface-2)]">
+      <div
+        className={`relative w-full overflow-hidden bg-[var(--shop-surface-2)] ${skin.gridMedia}`}
+      >
         <ProductImage
           product={product}
           className={`transition duration-300 group-hover:scale-105 ${unavailable ? 'grayscale-[45%]' : ''}`}
@@ -474,14 +581,15 @@ export function ProductCard({
           )
         )}
         {hasDiscount && discountPct > 0 && (
-          <span className="absolute bottom-2 left-2 rounded-full bg-[#B85D3B] px-2 py-0.5 text-[10px] font-extrabold text-white shadow">
+          <span className={`absolute bottom-2 left-2 px-2 py-0.5 text-[10px] font-extrabold text-white shadow ${skin.discount}`}>
             -{discountPct}%
           </span>
         )}
       </div>
 
-      <div className="flex flex-1 flex-col p-2.5 sm:p-3">
-        <h3 className="line-clamp-1 text-[13px] font-bold leading-snug sm:text-sm">
+      <div className={`flex flex-1 flex-col ${skin.gridBody}`}>
+        {skin.wide?.pricePosition === 'top' && widePrice}
+        <h3 className={`shop-heading leading-snug ${skin.gridTitle} ${skin.title}`}>
           {product.name}
         </h3>
         {product.description && (
@@ -492,7 +600,16 @@ export function ProductCard({
         <DealBadge product={product} />
 
         <div className="mt-auto pt-2.5">
-          {unavailable ? (
+          {skin.wide ? (
+            <>
+              {skin.wide.pricePosition === 'bottom' && widePrice}
+              {!unavailable && (
+                <div className="pt-1.5">
+                  <ProductQtyControl product={product} addLabel={addLabel} mode="wide" />
+                </div>
+              )}
+            </>
+          ) : unavailable ? (
             <div className="flex items-center justify-between gap-1.5">
               <span className="whitespace-nowrap text-xs font-bold tabular-nums line-through text-[var(--shop-muted)]">
                 {formatPrice(product.price)}
@@ -504,7 +621,7 @@ export function ProductCard({
           ) : inCart ? (
             <div className="space-y-2">
               <div className="flex flex-wrap items-baseline gap-1.5">
-                <span className="whitespace-nowrap text-[13px] font-extrabold tabular-nums text-[var(--shop-primary)] sm:text-sm">
+                <span className={`whitespace-nowrap text-[13px] font-extrabold tabular-nums ${skin.price} sm:text-sm`}>
                   {formatPrice(product.price)}
                 </span>
                 {hasDiscount && (
@@ -518,7 +635,7 @@ export function ProductCard({
           ) : (
             <div className="flex items-center justify-between gap-1.5">
               <div className="min-w-0">
-                <span className="block whitespace-nowrap text-[12.5px] font-extrabold tracking-tight tabular-nums text-[var(--shop-primary)] min-[375px]:text-[13.5px]">
+                <span className={`block whitespace-nowrap text-[12.5px] font-extrabold tracking-tight tabular-nums ${skin.price} min-[375px]:text-[13.5px]`}>
                   {formatPrice(product.price)}
                 </span>
                 {hasDiscount && (

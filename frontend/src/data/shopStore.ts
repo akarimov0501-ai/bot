@@ -1,3 +1,5 @@
+import { blockSectionId, insertBlock, normalizeBlocks } from './shopBlocks';
+import { isShopStyle } from './shopStyles';
 import { defaultTheme, demoCategories, demoProducts, demoShop } from './mock';
 import type {
   BorderRadius,
@@ -6,6 +8,7 @@ import type {
   Order,
   OrderStatus,
   Product,
+  SectionId,
   SectionKey,
   Shop,
   ThemeConfig,
@@ -63,6 +66,7 @@ export function normalizeThemeConfig(raw?: Partial<ThemeConfig> | null): ThemeCo
 
   const rawTheme = raw.theme;
   if (rawTheme && typeof rawTheme === 'object') {
+    if (isShopStyle(rawTheme.style)) base.theme.style = rawTheme.style;
     if (VALID_MODES.has(rawTheme.mode)) base.theme.mode = rawTheme.mode;
     if (VALID_LAYOUTS.has(rawTheme.layout)) base.theme.layout = rawTheme.layout;
     if (VALID_RADII.has(rawTheme.border_radius)) base.theme.border_radius = rawTheme.border_radius;
@@ -99,24 +103,38 @@ export function normalizeThemeConfig(raw?: Partial<ThemeConfig> | null): ThemeCo
 
   const rawTexts = raw.texts;
   if (rawTexts && typeof rawTexts === 'object') {
+    // Bo'sh matnlar bo'shligicha qoladi: `base` — demo do'kon, uning matni boshqa do'konga chiqmasin
     base.texts = {
-      hero_title: rawTexts.hero_title ?? base.texts.hero_title,
-      hero_subtitle: rawTexts.hero_subtitle ?? base.texts.hero_subtitle,
-      announcement: rawTexts.announcement ?? base.texts.announcement,
+      hero_title: rawTexts.hero_title ?? undefined,
+      hero_subtitle: rawTexts.hero_subtitle ?? undefined,
+      announcement: rawTexts.announcement ?? undefined,
       add_to_cart_label: rawTexts.add_to_cart_label ?? base.texts.add_to_cart_label,
       checkout_label: rawTexts.checkout_label ?? base.texts.checkout_label,
-      footer_note: rawTexts.footer_note ?? base.texts.footer_note,
+      footer_note: rawTexts.footer_note ?? undefined,
       about_text: rawTexts.about_text ?? undefined,
       contact_phone: rawTexts.contact_phone ?? undefined,
       telegram_url: rawTexts.telegram_url ?? undefined,
       instagram_url: rawTexts.instagram_url ?? undefined,
+      faqs: Array.isArray(rawTexts.faqs)
+        ? rawTexts.faqs
+            .filter((f) => f && typeof f.q === 'string' && typeof f.a === 'string')
+            .slice(0, 12)
+            .map((f) => ({ q: f.q, a: f.a }))
+        : undefined,
     };
   }
 
-  const order: SectionKey[] = [];
+  const blocks = normalizeBlocks(raw.blocks);
+  base.blocks = blocks;
+  const validSections = new Set<SectionId>([
+    ...ALL_SECTIONS,
+    ...blocks.map((b) => blockSectionId(b.id)),
+  ]);
+
+  let order: SectionId[] = [];
   if (Array.isArray(raw.sections_order)) {
     for (const s of raw.sections_order) {
-      if (ALL_SECTIONS.includes(s) && !order.includes(s)) {
+      if (validSections.has(s) && !order.includes(s)) {
         order.push(s);
       }
     }
@@ -130,12 +148,15 @@ export function normalizeThemeConfig(raw?: Partial<ThemeConfig> | null): ThemeCo
       }
     }
   }
+  for (const b of blocks) {
+    if (!order.includes(blockSectionId(b.id))) order = insertBlock(order, b);
+  }
   base.sections_order = order;
 
-  const hidden: SectionKey[] = [];
+  const hidden: SectionId[] = [];
   if (Array.isArray(raw.sections_hidden)) {
     for (const s of raw.sections_hidden) {
-      if (ALL_SECTIONS.includes(s) && !hidden.includes(s)) {
+      if (validSections.has(s) && !hidden.includes(s)) {
         hidden.push(s);
       }
     }

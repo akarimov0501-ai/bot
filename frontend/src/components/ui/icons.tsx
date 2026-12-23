@@ -232,6 +232,12 @@ export const ShieldCheckIcon = (p: P) => (
   </Svg>
 );
 
+export const StarIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m12 2.5 2.9 6.1 6.6.9-4.8 4.6 1.2 6.6L12 17.5l-5.9 3.2 1.2-6.6L2.5 9.5l6.6-.9z" />
+  </Svg>
+);
+
 export const HelpCircleIcon = (p: P) => (
   <Svg {...p}>
     <circle cx="12" cy="12" r="10" />

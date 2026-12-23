@@ -1,6 +1,18 @@
 import { useState } from 'react';
 import { CheckIcon, CopyIcon } from '@/components/ui/icons';
-import type { FaqItem, LayoutMode, ThemeConfig, ThemeMode } from '@/types';
+import { addBlocks, createBlock, normalizeBlocks } from '@/data/shopBlocks';
+import { getShopStyle, isShopStyle } from '@/data/shopStyles';
+import type {
+  BlockType,
+  Category,
+  FaqItem,
+  LayoutMode,
+  Product,
+  ShopBlock,
+  ShopStyle,
+  ThemeConfig,
+  ThemeMode,
+} from '@/types';
 
 export interface AiSetupPayload {
   shop?: {
@@ -17,6 +29,7 @@ export interface AiSetupPayload {
     };
   };
   theme?: {
+    style?: ShopStyle;
     mode?: ThemeMode;
     primary_color?: string;
     layout?: LayoutMode;
@@ -38,6 +51,18 @@ export interface AiSetupPayload {
     unit?: string;
     description?: string;
   }>;
+  blocks?: Array<{
+    type?: string;
+    title?: string;
+    text?: string;
+    button_label?: string;
+    /** Tugma olib boradigan kategoriya nomi. */
+    category?: string;
+    /** "featured" uchun mahsulot nomlari. */
+    products?: string[];
+    benefits?: unknown[];
+    ends_at?: string;
+  }>;
 }
 
 export const AI_SETUP_PROMPT = `Sen Telegram do'kon konstruktori uchun yordamchisan. Men bilan oddiy o'zbek tilida gaplashib, do'konim ma'lumotlarini yig'ib ber.
@@ -47,10 +72,19 @@ QOIDALAR:
    - Do'koningiz nomi va nima sotasiz?
    - Qisqa shior/tavsif va aksiya/e'lon bormi?
    - Ish vaqti (ochilish/yopilish) va yetkazib berish narxi (necha so'mdan bepul)?
-   - Dizayn qanday bo'lsin (yorug' "light" yoki qorong'u "dark", asosiy rang)?
+   - Dizayn uslubi: "classic" (hammaga mos), "minimal" (kiyim, aksessuar), "sweet" (tort, pishiriq), "premium" (zargarlik, atir, sovg'a) yoki "bazaar" (oziq-ovqat, xo'jalik)? Asosiy rang bo'yicha istagi bormi?
+   - Do'koningizning qanday afzalliklari bor va do'kon tarixi haqida nima yozamiz?
+   - Hozir muddatli aksiya bormi (nima va qachon tugaydi)?
    - 3–8 ta asosiy mahsulotingiz (nomi, narxi so'mda, birligi/o'lchami).
    - Xaridorlar ko'p so'raydigan savollar (yetkazib berish, to'lov, kafolat — agar aytmasam, do'kon turiga mos 3–5 ta savol-javob o'zing tuz).
-2. Men javob bergach, BARCHA matnlarni chiroyli sotuvchi uslubida yozib, oxirida FAQAT bitta yaroqli JSON blok qaytar (boshqa izohsiz):
+2. Bloklar ("blocks") faqat men aytgan ma'lumotdan tuziladi:
+   - "benefits": 2–6 ta afzallik. icon: truck, shield, clock, card, spark, tag, package yoki phone. Men aytmagan kafolat, chegirma yoki bepul xizmatni o'zingdan qo'shma.
+   - "featured": "products" ro'yxatidagi 2–6 ta mahsulotning aynan o'sha nomi.
+   - "image_text": do'kon haqida qisqa hikoya.
+   - "countdown": faqat men aytgan aksiya va tugash vaqti bo'lsa (Toshkent vaqti).
+   - Mijozlar fikrini o'ylab topma va qo'shma.
+   - Ma'lumot yetmagan blokni tashlab ket.
+3. Men javob bergach, BARCHA matnlarni chiroyli sotuvchi uslubida yozib, oxirida FAQAT bitta yaroqli JSON blok qaytar (boshqa izohsiz):
 
 \`\`\`json
 {
@@ -64,8 +98,8 @@ QOIDALAR:
     "work_hours": { "enabled": true, "open": "09:00", "close": "22:00" }
   },
   "theme": {
-    "mode": "dark",
-    "primary_color": "#10B981",
+    "style": "classic",
+    "primary_color": "#1A6B72",
     "layout": "grid_2"
   },
   "texts": {
@@ -82,6 +116,12 @@ QOIDALAR:
   },
   "products": [
     { "category": "Kategoriya", "name": "Mahsulot nomi", "price": 50000, "unit": "1 dona", "description": "Qisqa ta'rif" }
+  ],
+  "blocks": [
+    { "type": "featured", "title": "Tavsiya qilamiz", "products": ["Mahsulot nomi"] },
+    { "type": "benefits", "title": "Nega aynan biz?", "benefits": [{ "icon": "truck", "title": "Afzallik nomi", "text": "Qisqa izoh" }] },
+    { "type": "image_text", "title": "Biz haqimizda", "text": "Do'kon tarixi", "button_label": "Mahsulotlarni ko'rish", "category": "Kategoriya" },
+    { "type": "countdown", "title": "Aksiya nomi", "text": "Aksiya sharti", "ends_at": "2030-01-31T23:59" }
   ]
 }
 \`\`\``;
@@ -109,20 +149,27 @@ export function applyThemeFromAi(
   prev: ThemeConfig,
   ai: AiSetupPayload,
 ): ThemeConfig {
+  const style = isShopStyle(ai.theme?.style) ? ai.theme.style : undefined;
+  const look: ThemeConfig['theme'] = style
+    ? { ...getShopStyle(style).theme, style }
+    : prev.theme;
   const mode = ai.theme?.mode === 'light' || ai.theme?.mode === 'dark' || ai.theme?.mode === 'auto'
     ? ai.theme.mode
-    : prev.theme.mode;
+    : look.mode;
   const primary =
     ai.theme?.primary_color && /^#[0-9a-fA-F]{6}$/.test(ai.theme.primary_color)
       ? ai.theme.primary_color
-      : prev.theme.primary_color;
+      : look.primary_color;
   const layout =
     ai.theme?.layout === 'grid_2' || ai.theme?.layout === 'list_1' || ai.theme?.layout === 'banner'
       ? ai.theme.layout
-      : prev.theme.layout;
+      : look.layout;
 
+  // Uslubning o'z fon ranglari bor; faqat AI boshqa rejim so'ragandagina almashtiriladi
   const surfacePatch =
-    mode === 'light'
+    style && mode === look.mode
+      ? {}
+      : mode === 'light'
       ? { background_color: '#F8FAFC', card_color: '#FFFFFF', text_color: '#0F172A' }
       : mode === 'dark'
       ? { background_color: '#09090B', card_color: '#18181B', text_color: '#FAFAFA' }
@@ -131,7 +178,7 @@ export function applyThemeFromAi(
   return {
     ...prev,
     theme: {
-      ...prev.theme,
+      ...look,
       ...surfacePatch,
       mode,
       primary_color: primary,
@@ -156,6 +203,58 @@ export function applyThemeFromAi(
         : {}),
     },
   };
+}
+
+// "reviews" ataylab yo'q: mijozlar fikrini AI yozmasligi kerak
+const AI_BLOCK_TYPES: BlockType[] = ['featured', 'benefits', 'image_text', 'countdown'];
+
+/**
+ * AI bergan bloklarni qo'shadi. Shu turdagi blok bor bo'lsa — yangisi qo'shilmaydi,
+ * uning matni yangilanadi (AI qayta ishlatilganda bloklar ko'payib ketmasin).
+ */
+export function applyBlocksFromAi(
+  prev: ThemeConfig,
+  ai: AiSetupPayload,
+  categories: Category[],
+  products: Product[],
+): ThemeConfig {
+  if (!Array.isArray(ai.blocks)) return prev;
+  const key = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
+  let blocks = [...(prev.blocks ?? [])];
+  const added: ShopBlock[] = [];
+
+  for (const raw of ai.blocks) {
+    const type = raw?.type as BlockType;
+    if (!AI_BLOCK_TYPES.includes(type)) continue;
+    const names = Array.isArray(raw.products) ? raw.products.map(key) : [];
+    const deadline = typeof raw.ends_at === 'string' ? raw.ends_at.trim().slice(0, 16) : '';
+    const id = createBlock(type, [...blocks, ...added]).id;
+    const [clean] = normalizeBlocks([
+      {
+        id,
+        type,
+        title: raw.title,
+        text: raw.text,
+        button_label: raw.button_label,
+        benefits: raw.benefits,
+        link_category_id: categories.find((c) => key(c.name) === key(raw.category))?.id,
+        product_ids: products.filter((p) => names.includes(key(p.name))).map((p) => p.id),
+        ends_at: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(deadline) ? `${deadline}:00+05:00` : undefined,
+      },
+    ]);
+    const same = [...blocks, ...added].find((b) => b.type === type);
+    if (!same) {
+      added.push(clean);
+      continue;
+    }
+    // Bo'sh maydonlar sotuvchi kiritgan ma'lumotni o'chirmaydi
+    const filled = Object.fromEntries(
+      Object.entries(clean).filter(([, v]) => v !== undefined && !(Array.isArray(v) && !v.length)),
+    );
+    if (added.includes(same)) Object.assign(same, filled, { id: same.id });
+    else blocks = blocks.map((b) => (b === same ? { ...b, ...filled, id: b.id } : b));
+  }
+  return addBlocks({ ...prev, blocks }, added);
 }
 
 interface AiSetupModalProps {

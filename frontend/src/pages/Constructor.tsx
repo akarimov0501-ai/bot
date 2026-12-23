@@ -27,7 +27,7 @@ import {
 } from '@/api/client';
 import { isLightHex, ThemeProvider } from '@/context/ThemeContext';
 import { StorefrontView } from '@/components/storefront/StorefrontView';
-import { AiSetupModal, applyThemeFromAi, type AiSetupPayload } from '@/components/constructor/AiSetupModal';
+import { AiSetupModal, applyBlocksFromAi, applyThemeFromAi, type AiSetupPayload } from '@/components/constructor/AiSetupModal';
 import { MarketingPanel } from '@/components/constructor/MarketingPanel';
 import {
   EMPTY_DEAL,
@@ -46,6 +46,8 @@ import { PlanBotTab } from '@/components/constructor/tabs/PlanBotTab';
 import { useFeature } from '@/utils/features';
 import { SHOP_CATEGORY_TYPES, UZ_REGIONS, getDistrictsForRegion } from '@/data/constants';
 import { defaultTheme, demoShop, formatPrice } from '@/data/mock';
+import { addBlocks, blockSectionId, createBlock } from '@/data/shopBlocks';
+import { applyTemplate, getTemplateFor, type ShopTemplate } from '@/data/shopTemplates';
 import {
   clearShopConfig,
   getActiveShopSlug,
@@ -86,24 +88,16 @@ import {
 } from '@/components/ui/icons';
 import { resolveAppRole } from '@/utils/role';
 import type {
+  BlockType,
   Category,
   Product,
   PromoBanner,
-  SectionKey,
+  SectionId,
+  ShopBlock,
   Shop,
   ThemeConfig,
   ThemeMode,
 } from '@/types';
-
-const sectionLabels: Record<SectionKey, string> = {
-  hero: 'Sarlavha (Hero)',
-  announcement: "E'lon",
-  promos: 'Aksiyalar',
-  categories: 'Kategoriyalar',
-  products: 'Mahsulotlar',
-  info: "Ma'lumotnoma",
-  footer: 'Footer',
-};
 
 const REGION_OPTIONS = UZ_REGIONS;
 
@@ -255,6 +249,12 @@ function ConstructorContent() {
   );
   const [newShopCatType, setNewShopCatType] = useState(CATEGORY_TYPE_OPTIONS[0]);
   const [newShopPublic, setNewShopPublic] = useState(true);
+  const [newShopTemplate, setNewShopTemplate] = useState(true);
+  const [templateRun, setTemplateRun] = useState<{
+    base: ThemeConfig;
+    result: ThemeConfig;
+    categoryType: string;
+  } | null>(null);
   const [newShopErr, setNewShopErr] = useState('');
   const [creatingShop, setCreatingShop] = useState(false);
 
@@ -460,7 +460,53 @@ function ConstructorContent() {
     });
   };
 
-  const toggleSection = (key: SectionKey) => {
+  const addBlock = (type: BlockType): string => {
+    const block = createBlock(type, theme.blocks ?? []);
+    setShop((s) => ({ ...s, theme_config: addBlocks(s.theme_config, [block]) }));
+    return block.id;
+  };
+
+  // Shablon qo'llangach hech narsa tahrirlanmagan bo'lsa, keyingi shablon asl holat ustiga qo'yiladi
+  const templateIsFresh = templateRun?.result === theme;
+
+  const handleApplyTemplate = (template: ShopTemplate) => {
+    const base = templateIsFresh ? templateRun.base : theme;
+    const result = applyTemplate(base, template, products);
+    setTemplateRun({ base, result, categoryType: template.categoryType });
+    setShop((s) => ({ ...s, theme_config: result }));
+  };
+
+  const handleUndoTemplate = () => {
+    if (!templateRun) return;
+    setShop((s) => ({ ...s, theme_config: templateRun.base }));
+    setTemplateRun(null);
+  };
+
+  const patchBlock = (id: string, update: (block: ShopBlock) => Partial<ShopBlock>) =>
+    setShop((s) => ({
+      ...s,
+      theme_config: {
+        ...s.theme_config,
+        blocks: s.theme_config.blocks?.map((b) => (b.id === id ? { ...b, ...update(b) } : b)),
+      },
+    }));
+
+  const removeBlock = (id: string) =>
+    setShop((s) => {
+      const section = blockSectionId(id);
+      const { blocks, sections_order, sections_hidden } = s.theme_config;
+      return {
+        ...s,
+        theme_config: {
+          ...s.theme_config,
+          blocks: blocks?.filter((b) => b.id !== id),
+          sections_order: sections_order.filter((k) => k !== section),
+          sections_hidden: sections_hidden?.filter((k) => k !== section),
+        },
+      };
+    });
+
+  const toggleSection = (key: SectionId) => {
     setShop((s) => {
       const hidden = s.theme_config.sections_hidden ?? [];
       const next = hidden.includes(key)
@@ -1010,6 +1056,8 @@ function ConstructorContent() {
     setSavedFlag('idle');
 
     let addedProducts = 0;
+    let finalCats = categories;
+    let finalProds = products;
     if (Array.isArray(ai.products) && ai.products.length > 0 && shop.id > 0) {
       const catMap = new Map<string, number>();
       for (const c of categories) {
@@ -1059,7 +1107,15 @@ function ConstructorContent() {
       }
       setCategories(nextCats);
       setProducts(nextProds);
+      finalCats = nextCats;
+      finalProds = nextProds;
     }
+
+    // Bloklar mahsulotlardan keyin: "Tanlangan mahsulotlar" yangi yaratilganlariga ham bog'lanadi
+    setShop((s) => ({
+      ...s,
+      theme_config: applyBlocksFromAi(s.theme_config, ai, finalCats, finalProds),
+    }));
 
     return addedProducts > 0
       ? `Matnlar, dizayn va ${addedProducts} ta mahsulot qo'shildi! Endi «Saqlash» tugmasini bosing.`
@@ -1140,6 +1196,15 @@ function ConstructorContent() {
         category_type: newShopCatType,
         is_public: newShopPublic,
       });
+      if (newShopTemplate) {
+        const themed = applyTemplate(
+          normalizeThemeConfig(created.theme_config),
+          getTemplateFor(newShopCatType),
+          [],
+        );
+        // Do'kon allaqachon ochilgan: shablon saqlanmasa ham sotuvchini to'xtatmaymiz
+        await saveShopThemeApi(created.slug, themed).catch(() => undefined);
+      }
       setNewShopOpen(false);
       setNewShopName('');
       setNewShopDistrict(getDistrictsForRegion(newShopRegion)[0] ?? '');
@@ -1446,6 +1511,10 @@ function ConstructorContent() {
             {tab === 'theme' && (
               <ThemeTab
                 theme={theme}
+                categoryType={shop.category_type}
+                appliedTemplate={templateIsFresh ? templateRun.categoryType : null}
+                onApplyTemplate={handleApplyTemplate}
+                onUndoTemplate={handleUndoTemplate}
                 patchTheme={patch.theme}
                 onModeChange={handleModeChange}
                 onBackgroundColorChange={handleBackgroundColorChange}
@@ -1471,8 +1540,13 @@ function ConstructorContent() {
             {tab === 'sections' && (
               <SectionsTab
                 theme={theme}
+                categories={categories}
+                products={products}
                 toggleSection={toggleSection}
                 moveSection={moveSection}
+                addBlock={addBlock}
+                patchBlock={patchBlock}
+                removeBlock={removeBlock}
               />
             )}
 
@@ -1679,6 +1753,12 @@ function ConstructorContent() {
                 ))}
               </select>
             </Field>
+            <Toggle
+              label="Tayyor shablon bilan boshlash"
+              checked={newShopTemplate}
+              onChange={setNewShopTemplate}
+              hint={`"${getTemplateFor(newShopCatType).name}": sohangizga mos uslub va bloklar`}
+            />
             <Toggle
               label="Umumiy katalogda ko'rinsin"
               checked={newShopPublic}

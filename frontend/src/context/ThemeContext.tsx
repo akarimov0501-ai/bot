@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { getColorScheme, getWebApp, isTelegram } from '@/sdk/telegram';
+import { ensureStyleFonts, getShopStyle } from '@/data/shopStyles';
 import type { BorderRadius, ThemeConfig } from '@/types';
 
 const radiusMap: Record<BorderRadius, string> = {
@@ -131,6 +132,9 @@ export type ShopCssVars = React.CSSProperties & {
   '--shop-warning'?: string;
   '--shop-warning-soft'?: string;
   '--shop-radius'?: string;
+  '--shop-font-heading'?: string;
+  '--font-display'?: string;
+  '--font-body'?: string;
   colorScheme?: 'light' | 'dark';
 };
 
@@ -181,6 +185,7 @@ function resolveEffectivePalette(theme: ThemeConfig, systemDark: boolean) {
 
 export function buildCssVars(theme: ThemeConfig, systemDark = readSystemPrefersDark()): ShopCssVars {
   const p = resolveEffectivePalette(theme, systemDark);
+  const fonts = getShopStyle(theme.theme.style).fonts;
   return {
     '--shop-primary': p.primary,
     '--shop-on-primary': p.onPrimary,
@@ -199,6 +204,13 @@ export function buildCssVars(theme: ThemeConfig, systemDark = readSystemPrefersD
     '--shop-warning': p.lightBg ? '#9A5B13' : '#FCD34D',
     '--shop-warning-soft': p.lightBg ? 'rgba(201, 138, 44, 0.16)' : 'rgba(245, 158, 11, 0.18)',
     '--shop-radius': radiusMap[theme.theme.border_radius] ?? '1.125rem',
+    ...(fonts && {
+      '--font-display': fonts.display,
+      '--font-body': fonts.body,
+      '--shop-font-heading': fonts.display,
+      fontFamily: fonts.body,
+      fontVariantNumeric: 'lining-nums',
+    }),
     colorScheme: p.lightBg ? 'light' : 'dark',
   };
 }
@@ -240,6 +252,9 @@ export function ThemeProvider({
       wa?.offEvent?.('themeChanged', handleMediaChange);
     };
   }, []);
+
+  const styleId = theme.theme.style;
+  useEffect(() => ensureStyleFonts(getShopStyle(styleId)), [styleId]);
 
   const cssVars = useMemo(() => buildCssVars(theme, systemDark), [theme, systemDark]);
   const isLight = cssVars.colorScheme === 'light';

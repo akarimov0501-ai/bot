@@ -1,13 +1,34 @@
-import type { Category } from '@/types';
+import type { Category, ShopStyle } from '@/types';
+import { useTheme } from '@/context/ThemeContext';
 import { haptic } from '@/sdk/telegram';
 import { SearchIcon, XIcon } from '@/components/ui/icons';
 
-function chipClass(active: boolean): string {
-  return `inline-flex min-h-[36px] shrink-0 snap-start items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all active:scale-95 ${
-    active
-      ? 'border-[var(--shop-primary)] bg-[var(--shop-primary)] text-[var(--shop-on-primary)] shadow-[0_8px_20px_-6px_var(--shop-primary-glow)]'
-      : 'border-[var(--shop-border)] bg-[var(--shop-card)] text-[var(--shop-text)] hover:border-[var(--shop-primary)]'
-  }`;
+const FILLED_CHIP = {
+  active:
+    'border-[var(--shop-primary)] bg-[var(--shop-primary)] text-[var(--shop-on-primary)] shadow-[0_8px_20px_-6px_var(--shop-primary-glow)]',
+  idle: 'border-[var(--shop-border)] bg-[var(--shop-card)] text-[var(--shop-text)] hover:border-[var(--shop-primary)]',
+};
+const UNDERLINE_CHIP = {
+  active: 'border-transparent border-b-[var(--shop-primary)] text-[var(--shop-text)]',
+  idle: 'border-transparent text-[var(--shop-muted)] hover:text-[var(--shop-text)]',
+};
+
+const chipSkins: Record<ShopStyle, { base: string; active: string; idle: string }> = {
+  classic: { base: 'rounded-full border px-3.5 text-xs font-semibold', ...FILLED_CHIP },
+  minimal: { base: 'border-b-2 px-2 text-sm font-semibold', ...UNDERLINE_CHIP },
+  sweet: { base: 'rounded-full border px-4 text-[13px] font-bold', ...FILLED_CHIP },
+  premium: { base: 'border-b px-2.5 text-[13px] font-medium', ...UNDERLINE_CHIP },
+  bazaar: {
+    base: 'rounded-[var(--shop-radius)] border px-3 text-[13px] font-semibold',
+    ...FILLED_CHIP,
+  },
+};
+
+function chipClass(style: ShopStyle, active: boolean): string {
+  const skin = chipSkins[style] ?? chipSkins.classic;
+  return `inline-flex min-h-[36px] shrink-0 snap-start items-center gap-1.5 py-1.5 transition-all active:scale-95 ${
+    skin.base
+  } ${active ? skin.active : skin.idle}`;
 }
 
 export function CategorySection({
@@ -25,9 +46,14 @@ export function CategorySection({
   onSearchChange: (q: string) => void;
   interactive: boolean;
 }) {
+  const { style } = useTheme().theme.theme;
   if (!categories.length) return null;
   return (
-    <section className="sticky top-0 z-30 border-b border-[var(--shop-border)]/70 bg-[color-mix(in_srgb,var(--shop-bg)_88%,transparent)] pt-3 pb-2.5 backdrop-blur-xl">
+    <section
+      className={`sticky top-0 z-30 border-b ${
+        style === 'classic' ? 'border-[var(--shop-border)]/70' : 'border-[var(--shop-border)]'
+      } bg-[color-mix(in_srgb,var(--shop-bg)_88%,transparent)] pt-3 pb-2.5 backdrop-blur-xl`}
+    >
       {interactive && (
         <div className="px-4 pb-2.5">
           <div className="relative flex items-center">
@@ -38,7 +64,9 @@ export function CategorySection({
               onChange={(e) => onSearchChange(e.target.value)}
               aria-label="Mahsulot qidirish"
               placeholder="Mahsulot qidirish..."
-              className="min-h-[44px] w-full rounded-full border border-[var(--shop-border)] bg-[var(--shop-card)] py-2 pl-10 pr-11 text-base font-medium text-[var(--shop-text)] outline-none transition placeholder:text-xs placeholder:text-[var(--shop-muted)] focus:border-[var(--shop-primary)] focus-visible:ring-2 focus-visible:ring-[var(--shop-primary-soft)] sm:text-sm"
+              className={`min-h-[44px] w-full ${
+                style === 'classic' || style === 'sweet' ? 'rounded-full' : 'rounded-[var(--shop-radius)]'
+              } border border-[var(--shop-border)] bg-[var(--shop-card)] py-2 pl-10 pr-11 text-base font-medium text-[var(--shop-text)] outline-none transition placeholder:text-xs placeholder:text-[var(--shop-muted)] focus:border-[var(--shop-primary)] focus-visible:ring-2 focus-visible:ring-[var(--shop-primary-soft)] sm:text-sm`}
             />
             {searchQuery && (
               <button
@@ -61,7 +89,7 @@ export function CategorySection({
             onSelect(null);
             haptic('impact');
           }}
-          className={chipClass(active === null)}
+          className={chipClass(style, active === null)}
         >
           Barchasi
         </button>
@@ -73,7 +101,7 @@ export function CategorySection({
               onSelect(c.id);
               haptic('impact');
             }}
-            className={chipClass(active === c.id)}
+            className={chipClass(style, active === c.id)}
           >
             {c.emoji && <span className="text-[13px] leading-none">{c.emoji}</span>}
             <span>{c.name}</span>

@@ -81,6 +81,11 @@ body {
   font-family: var(--font-display);
 }
 
+/* Vitrina sarlavhalari: shrift do'kon uslubiga bog'liq (data/shopStyles.ts) */
+.shop-heading {
+  font-family: var(--shop-font-heading, inherit);
+}
+
 button,
 a,
 input,

@@ -146,7 +146,7 @@ export function InfoSection({
             <div>
               <h2
                 id="store-info-heading"
-                className="text-base font-extrabold tracking-tight leading-tight"
+                className="shop-heading text-base font-extrabold tracking-tight leading-tight"
               >
                 Ma'lumotnoma
               </h2>
@@ -230,7 +230,7 @@ export function InfoSection({
             <ShieldCheckIcon className="text-base" />
           </span>
           <div>
-            <h3 className="text-sm font-extrabold tracking-tight sm:text-base">
+            <h3 className="shop-heading text-sm font-extrabold tracking-tight sm:text-base">
               Qanday buyurtma beriladi?
             </h3>
             <p className="text-[11px] text-[var(--shop-muted)]">
@@ -270,7 +270,7 @@ export function InfoSection({
             <HelpCircleIcon className="text-base" />
           </span>
           <div>
-            <h3 className="text-sm font-extrabold tracking-tight sm:text-base">
+            <h3 className="shop-heading text-sm font-extrabold tracking-tight sm:text-base">
               Ko'p so'raladigan savollar
             </h3>
             <p className="text-[11px] text-[var(--shop-muted)]">
@@ -345,7 +345,7 @@ export function FooterSection({
             <StoreIcon className="text-xl text-[var(--shop-primary)]" />
           )}
         </div>
-        <p className="mt-3 text-sm font-extrabold tracking-tight">{shop.name}</p>
+        <p className="shop-heading mt-3 text-sm font-extrabold tracking-tight">{shop.name}</p>
         {note && (
           <p className="mt-1.5 flex items-center justify-center gap-1.5 text-xs text-[var(--shop-muted)]">
             <MapPinIcon className="shrink-0 text-[var(--shop-primary)]" />
