@@ -27,6 +27,8 @@ export interface WebApp {
   openLink?: (url: string) => void;
   openTelegramLink?: (url: string) => void;
   showPopup?: (params: { title?: string; message: string }) => void;
+  requestWriteAccess?: (callback?: (allowed: boolean) => void) => void;
+  isVersionAtLeast?: (version: string) => boolean;
   requestContact?: (
     callback?: (
       ok: boolean,
@@ -143,6 +145,19 @@ export function shareTelegramLink(link: string, text: string): void {
   } else {
     window.open(url, '_blank', 'noopener');
   }
+}
+
+/** Bot foydalanuvchiga yoza oladimi: kerak bo'lsa, Telegram ruxsat so'raydi. */
+export async function requestWriteAccess(): Promise<boolean> {
+  const wa = getWebApp();
+  if (!isTelegram() || !wa?.requestWriteAccess || !wa.isVersionAtLeast?.('6.9')) return true;
+  return new Promise((resolve) => {
+    try {
+      wa.requestWriteAccess!((allowed) => resolve(allowed));
+    } catch {
+      resolve(true);
+    }
+  });
 }
 
 /**

@@ -106,7 +106,7 @@ katalogdan yashira oladi, ofertada taqiqlangan tovarlar bandi bor.
 ### F-007 bo'yicha eslatmalar (kod ko'rib chiqildi)
 
 **Tayyor:** mahsulotda eski narx va yangi narx bor, vitrinada chegirma foizi ko'rinadi.
-**Holat:** 1-bosqich 🧪 Sinovda bo'limida, 2-bosqich g'oya holatida.
+**Holat:** ikkala bosqich ham 🧪 Sinovda bo'limida.
 
 **1-bosqich: do'kon ichida**
 - [x] Sababni tanlash: muddati yaqin, mavsum oxiri, oxirgi donalar, kichik nuqson, qadoq shikastlangan,
@@ -118,8 +118,8 @@ katalogdan yashira oladi, ofertada taqiqlangan tovarlar bandi bor.
 - [x] Sabab buyurtma va chekka ham yoziladi (keyin bahs chiqmasligi uchun)
 
 **2-bosqich: umumiy bozorda (F-006 dan keyin)**
-- [ ] Hamma do'konlarning arzonlashtirilgan mahsulotlari bitta bo'limda, sabab va hudud bo'yicha filtr
-- [ ] Xaridorga yaqin atrofdagi yangi chegirmalar haqida xabar
+- [x] Hamma do'konlarning arzonlashtirilgan mahsulotlari bitta bo'limda, sabab va hudud bo'yicha filtr
+- [x] Xaridorga yaqin atrofdagi yangi chegirmalar haqida xabar
 
 **Hal qilinadigan savol:** tarif (taklif: hammaga bepul). Hozir kodda tarif cheklovi yo'q.
 
@@ -234,6 +234,30 @@ ko'radi, do'konlar o'rtasida "qarzdorlar ro'yxati" qilinmaydi (shaxsiy ma'lumot)
 - [ ] Haqiqiy botda: bozordan mahsulot topib buyurtma berish
 - [ ] "O'chiq" holatida hech kimga ko'rinmasligi haqiqiy botda tekshirildi
 - [ ] **Hammaga yoqishdan oldin:** ochiq do'konlar va mahsulotlar soni yetarlimi (bo'sh bozor xavfi)
+
+### F-007: Arzonlashtirilgan mahsulotlar, 2-bosqich (umumiy bozorda)
+- **Kimga:** xaridor
+- **Nima qiladi:**
+  - Bozorda "Arzonlashtirilgan" bo'limi: sababi yozilgan chegirmalar, sabab bo'yicha filtr (hudud, narx va
+    kategoriya filtrlari ham ishlaydi)
+  - xaridor viloyat yoki tumanini tanlab, yangi chegirmalar haqida xabarga yoziladi; o'zgartirish va o'chirish shu yerda,
+    o'chirish botdagi xabar ostida ham bor
+  - har kuni 11:00 da bitta xabar, yangi chegirma bo'lmasa xabar kelmaydi; ko'pi bilan 8 ta mahsulot,
+    bitta do'kondan 3 tadan oshmaydi, eng katta chegirma tepada
+- **Chegaralar:** yozilishdan oldingi chegirmalar xabar qilinmaydi. Sababni o'chirib qayta yozish 7 kun ichida
+  yangi chegirma hisoblanmaydi. Sub-botdan yozilib bo'lmaydi, chunki xabarni asosiy bot yuboradi
+- **Tarif:** hal qilinmagan (taklif: hammaga bepul)
+- **Kaliti:** `market_deals`; `marketplace` va `product_deals` ham yoqilgan bo'lishi kerak
+- **Branch:** `claude/festive-babbage-qvjtlg`
+
+**Sinov**
+- [x] Backend testlari o'tdi (bo'lim, filtr, yozilish, kunlik xabar, takrorlanmaslik, holatlar)
+- [x] PostgreSQL'da migratsiya va vazifaning parallel ishga tushishi tekshirildi: xabar bitta ketadi
+- [x] Frontend yig'ildi, sahifa brauzerda telefon o'lchamida sinaldi
+- [ ] Haqiqiy botda: yozilish, 11:00 dagi xabar, undagi havola va to'xtatish tugmasi
+- [ ] "O'chiq" holatida hech kimga ko'rinmasligi haqiqiy botda tekshirildi
+- [ ] **Hammaga yoqishdan oldin:** maxfiylik siyosatining 2-bo'limiga (maqsadlar) xaridor roziligi bilan
+      chegirmalar haqida xabar yuborish qo'shiladi
 
 ## ✅ Tayyor, chiqarish navbatida
 

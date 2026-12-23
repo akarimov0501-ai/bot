@@ -132,6 +132,18 @@ class MarketPageOut(BaseModel):
     has_more: bool
 
 
+class DealAlertIn(BaseModel):
+    region: str = Field(max_length=128)
+    district: Optional[str] = Field(default=None, max_length=128)
+
+
+class DealAlertOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    region: str
+    district: Optional[str] = None
+
+
 class ShopOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

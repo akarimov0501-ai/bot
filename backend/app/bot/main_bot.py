@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.bot.debts import debts_router
+from app.bot.deal_alerts import deal_alerts_router
 from app.bot.my_debts import my_debts_router
 from app.bot.state import clear_bot_state, get_bot_state, patch_bot_state
 from app.bot.tutorial import build_tutorial_intro_payload, tutorial_router
@@ -2502,6 +2503,7 @@ def create_dispatcher() -> Dispatcher:
     dp.include_router(tutorial_router)
     dp.include_router(debts_router)
     dp.include_router(my_debts_router)
+    dp.include_router(deal_alerts_router)
     dp.include_router(router)
     return dp
 

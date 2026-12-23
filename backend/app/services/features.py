@@ -39,6 +39,11 @@ async def is_feature_enabled(db: AsyncSession, key: str, telegram_id: Optional[i
     return key in await get_enabled_features(db, telegram_id)
 
 
+def feature_allowed(modes: dict[str, str], telegram_id: Optional[int], *keys: str) -> bool:
+    """Hamma `keys` funksiyalari shu foydalanuvchi uchun yoqilganmi (`modes`: get_feature_modes)."""
+    return all(_mode_allows(modes[key], telegram_id) for key in keys)
+
+
 async def shop_ids_with_features(
     db: AsyncSession, shop_ids: Collection[int], *keys: str
 ) -> set[int]:
@@ -54,7 +59,7 @@ async def shop_ids_with_features(
     return {
         shop_id
         for shop_id, telegram_id in owners.all()
-        if all(_mode_allows(modes[key], telegram_id) for key in keys)
+        if feature_allowed(modes, telegram_id, *keys)
     }
 
 

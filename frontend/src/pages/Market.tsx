@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { ApiError, fetchMarketApi, type MarketSort } from '@/api/client';
-import { SHOP_CATEGORY_TYPES, UZ_REGIONS, getDistrictsForRegion } from '@/data/constants';
+import { SHOP_CATEGORY_TYPES } from '@/data/constants';
 import { formatPrice } from '@/data/mock';
-import { DealBadge } from '@/components/storefront/DealInfo';
+import { DealAlert } from '@/components/market/DealAlert';
+import { RegionSelects, fieldClass } from '@/components/market/RegionSelects';
+import { DISCOUNT_REASONS, DealBadge } from '@/components/storefront/DealInfo';
 import { PlatformHeader } from '@/components/ui/PlatformHeader';
 import { SearchIcon, SlidersIcon, StoreIcon } from '@/components/ui/icons';
+import { useFeature } from '@/utils/features';
 import { resolveAppRole } from '@/utils/role';
 import type { MarketProduct } from '@/types';
 
@@ -26,9 +29,6 @@ interface Results {
 
 /** Do'kondan qaytganda ro'yxat va joylashuv o'z o'rnida qoladi. */
 let lastVisit: (Results & { scrollY: number }) | null = null;
-
-const inputClass =
-  'min-h-[44px] w-full min-w-0 rounded-md border border-platform-border bg-platform-surface px-3 py-2.5 text-base text-platform-ink placeholder:text-platform-muted/75 focus:border-platform-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-platform-brand/25 disabled:opacity-60 sm:text-sm';
 
 /** Matn maydoni: yozib bo'lingach (0.35 s) qiymat URL'ga o'tadi. */
 function useDebouncedParam(value: string, commit: (v: string) => void) {
@@ -65,7 +65,7 @@ export default function Market() {
 
   const query = useMemo(() => {
     const sp = new URLSearchParams();
-    for (const key of ['q', ...FILTER_KEYS, 'sort']) {
+    for (const key of ['q', 'deals', 'reason', ...FILTER_KEYS, 'sort']) {
       const value = params.get(key);
       if (value) sp.set(key, value);
     }
@@ -94,7 +94,8 @@ export default function Market() {
   const [priceMin, setPriceMin] = useDebouncedParam(get('price_min'), (v) => update({ price_min: v }));
   const [priceMax, setPriceMax] = useDebouncedParam(get('price_max'), (v) => update({ price_max: v }));
   const region = get('region');
-  const districts = useMemo(() => (region ? getDistrictsForRegion(region) : []), [region]);
+  const showDeals = get('deals') === '1';
+  const dealsEnabled = useFeature('market_deals') || showDeals;
   const activeFilters = FILTER_KEYS.filter((key) => params.get(key)).length;
 
   const [filtersOpen, setFiltersOpen] = useState(activeFilters > 0);
@@ -103,7 +104,7 @@ export default function Market() {
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [featureOff, setFeatureOff] = useState(false);
+  const [featureOff, setFeatureOff] = useState('');
   const requestId = useRef(0);
 
   const load = useCallback(async (forQuery: string, previous: Results | null) => {
@@ -123,7 +124,10 @@ export default function Market() {
       });
     } catch (e) {
       if (id !== requestId.current) return;
-      if (e instanceof ApiError && e.status === 404) setFeatureOff(true);
+      if (e instanceof ApiError && e.status === 404) {
+        // Faqat arzonlashtirilganlar o'chiq bo'lsa, bozorning o'zi ochiq qoladi
+        setFeatureOff(new URLSearchParams(forQuery).has('deals') ? '/market' : '/catalog');
+      }
       else setError(e instanceof ApiError ? e.message : "Internet aloqasini tekshirib, qayta urinib ko'ring.");
     } finally {
       if (id === requestId.current) setLoading(false);
@@ -149,7 +153,12 @@ export default function Market() {
     if (results) lastVisit = { ...results, scrollY: window.scrollY };
   };
 
-  if (featureOff) return <Navigate to="/catalog" replace />;
+  useEffect(() => {
+    // "/market" shu sahifaning o'zi: qayta ochilmaydi, belgini o'zimiz tozalaymiz
+    if (featureOff === '/market' && !showDeals) setFeatureOff('');
+  }, [featureOff, showDeals]);
+
+  if (featureOff) return <Navigate to={featureOff} replace />;
 
   const items = results?.items ?? [];
   const marketUrl = `/market${query ? `?${query}` : ''}`;
@@ -170,9 +179,32 @@ export default function Market() {
               onChange={(e) => setSearch(e.target.value)}
               aria-label="Mahsulot qidirish"
               placeholder="Masalan, napoleon tort"
-              className={`${inputClass} pl-10`}
+              className={`${fieldClass} pl-10`}
             />
           </div>
+          {dealsEnabled && (
+            <div role="group" aria-label="Bo'lim" className="grid grid-cols-2 gap-1 rounded-md bg-[#D7E5E2] p-1">
+              {[
+                { label: 'Hammasi', deals: '' },
+                { label: 'Arzonlashtirilgan', deals: '1' },
+              ].map((tab) => {
+                const active = showDeals === (tab.deals === '1');
+                return (
+                  <button
+                    key={tab.label}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => !active && update({ deals: tab.deals, reason: '' })}
+                    className={`min-h-[44px] rounded text-sm font-semibold transition ${
+                      active ? 'bg-platform-surface text-platform-ink shadow-sm' : 'text-platform-muted'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div className="flex gap-2.5">
             <button
               type="button"
@@ -187,7 +219,7 @@ export default function Market() {
               value={get('sort') || 'new'}
               onChange={(e) => update({ sort: e.target.value === 'new' ? '' : e.target.value })}
               aria-label="Saralash"
-              className={inputClass}
+              className={fieldClass}
             >
               {SORTS.map((s) => (
                 <option key={s.key} value={s.key}>
@@ -206,7 +238,7 @@ export default function Market() {
                 value={get('category_type')}
                 onChange={(e) => update({ category_type: e.target.value })}
                 aria-label="Kategoriya"
-                className={`${inputClass} col-span-2 sm:col-span-1`}
+                className={`${fieldClass} col-span-2 sm:col-span-1`}
               >
                 <option value="">Barcha kategoriyalar</option>
                 {SHOP_CATEGORY_TYPES.map((c) => (
@@ -215,40 +247,19 @@ export default function Market() {
                   </option>
                 ))}
               </select>
-              <select
-                value={region}
-                onChange={(e) => update({ region: e.target.value, district: '' })}
-                aria-label="Viloyat"
-                className={`${inputClass} col-span-2 sm:col-span-1`}
-              >
-                <option value="">Barcha viloyatlar</option>
-                {UZ_REGIONS.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={get('district')}
-                onChange={(e) => update({ district: e.target.value })}
-                disabled={districts.length === 0}
-                aria-label="Shahar yoki tuman"
-                className={`${inputClass} col-span-2 sm:col-span-1`}
-              >
-                <option value="">Barcha tumanlar</option>
-                {districts.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
+              <RegionSelects
+                region={region}
+                district={get('district')}
+                onChange={(r, d) => update({ region: r, district: d })}
+                className="col-span-2 sm:col-span-1"
+              />
               <input
                 inputMode="numeric"
                 value={priceMin}
                 onChange={(e) => setPriceMin(digits(e.target.value))}
                 aria-label="Eng past narx, so'm"
                 placeholder="Narxi, dan"
-                className={inputClass}
+                className={fieldClass}
               />
               <input
                 inputMode="numeric"
@@ -256,7 +267,7 @@ export default function Market() {
                 onChange={(e) => setPriceMax(digits(e.target.value))}
                 aria-label="Eng yuqori narx, so'm"
                 placeholder="gacha"
-                className={inputClass}
+                className={fieldClass}
               />
               {activeFilters > 0 && (
                 <button
@@ -268,6 +279,24 @@ export default function Market() {
                 </button>
               )}
             </div>
+          )}
+          {showDeals && (
+            <>
+              <select
+                value={get('reason')}
+                onChange={(e) => update({ reason: e.target.value })}
+                aria-label="Arzonlashtirish sababi"
+                className={fieldClass}
+              >
+                <option value="">Barcha sabablar</option>
+                {DISCOUNT_REASONS.map((r) => (
+                  <option key={r.key} value={r.key}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+              <DealAlert region={region} district={get('district')} />
+            </>
           )}
         </section>
 
@@ -303,7 +332,9 @@ export default function Market() {
           <div className="mt-5 rounded-lg border border-dashed border-platform-border bg-platform-surface p-8 text-center">
             <p className="font-display text-lg font-bold">Mahsulot topilmadi</p>
             <p className="mx-auto mt-1.5 max-w-sm text-sm text-platform-muted">
-              {query
+              {showDeals && query === 'deals=1'
+                ? "Hozircha arzonlashtirilgan mahsulot yo'q."
+                : query
                 ? "Boshqa so'z bilan qidiring yoki filtrlarni kamaytiring."
                 : "Hozircha ochiq do'konlarda mahsulot yo'q."}
             </p>

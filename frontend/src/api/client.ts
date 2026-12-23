@@ -101,6 +101,29 @@ export async function fetchMarketApi(
   };
 }
 
+export interface DealAlertSettings {
+  region: string;
+  district: string | null;
+}
+
+export function fetchDealAlertApi(): Promise<DealAlertSettings | null> {
+  return request<DealAlertSettings | null>('/market/alert');
+}
+
+export function saveDealAlertApi(payload: {
+  region: string;
+  district: string;
+}): Promise<DealAlertSettings> {
+  return request<DealAlertSettings>('/market/alert', {
+    method: 'PUT',
+    body: JSON.stringify({ region: payload.region, district: payload.district || null }),
+  });
+}
+
+export function deleteDealAlertApi(): Promise<void> {
+  return request<void>('/market/alert', { method: 'DELETE' });
+}
+
 export function fetchMyShopsApi(): Promise<Shop[]> {
   return request<Shop[]>('/my-shops');
 }

@@ -7,13 +7,14 @@ Qoidalar:
 Ikkala sana ham oxirgi kunni bildiradi (o'sha kuni hali amal qiladi).
 """
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
 from fastapi import HTTPException
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import ColumnElement, and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.base import utcnow
 from app.models.shop import ShopProduct
 from app.schemas.shop import ProductOut
 from app.services.debts import today_tashkent
@@ -35,7 +36,21 @@ NOTE_REQUIRED = {
 }
 DEAL_FIELDS = ("discount_reason", "discount_note", "discount_ends_on", "expires_on")
 NO_DEAL: dict[str, Any] = dict.fromkeys(DEAL_FIELDS)
+# Shuncha kun ichidagi chegirma yangi hisoblanadi. Sababni o'chirib qayta yozish ham shu
+# muddatda uni yangilamaydi, aks holda xaridorga har kuni bir xil xabar borardi
+FRESH_DAYS = 7
 EXPIRED_MESSAGE = "Yaroqlilik muddati o'tgan mahsulotni sotuvga qo'yib bo'lmaydi. Avval sanani yangilang"
+
+
+def as_utc(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def deal_condition() -> ColumnElement[bool]:
+    """Sababi yozilgan amaldagi chegirma."""
+    return and_(
+        ShopProduct.discount_reason.is_not(None), ShopProduct.compare_at_price > ShopProduct.price
+    )
 
 
 async def deals_enabled(db: AsyncSession, shop_id: int) -> bool:
@@ -61,7 +76,12 @@ async def resolve_deal(
     if not enabled:
         return {}
     deal = {field: changes.get(field, getattr(current, field, None)) for field in DEAL_FIELDS}
-    return _normalize_deal(deal, current)
+    result = _normalize_deal(deal, current)
+    if result["discount_reason"] and getattr(current, "discount_reason", None) is None:
+        now, last = utcnow(), getattr(current, "discounted_at", None)
+        if last is None or now - as_utc(last) >= timedelta(days=FRESH_DAYS):
+            result["discounted_at"] = now
+    return result
 
 
 def _normalize_deal(deal: dict[str, Any], current: Optional[ShopProduct]) -> dict[str, Any]:
