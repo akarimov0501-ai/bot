@@ -23,7 +23,7 @@ import type { Category, Product, Shop } from '@/types';
 export default function Storefront() {
   const { slug } = useParams<{ slug: string }>();
   const location = useLocation();
-  const { setOpen, setActiveShopId } = useCart();
+  const { setOpen, setActiveShopId, refreshProducts } = useCart();
 
   useEffect(() => {
     resolveAppRole(location.search);
@@ -36,6 +36,7 @@ export default function Storefront() {
   const [products, setProducts] = useState<Product[]>(initialCatalog.products);
   const [loaded, setLoaded] = useState(false);
   const [inactiveMsg, setInactiveMsg] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (!slug) return;
@@ -61,6 +62,7 @@ export default function Storefront() {
         setShop(norm);
         setCategories(res.categories);
         setProducts(prods);
+        refreshProducts(norm.id, prods);
         saveShopConfig(norm);
         saveLocalCatalog(slug, res.categories, prods);
         setLoaded(true);
@@ -79,7 +81,7 @@ export default function Storefront() {
     return () => {
       active = false;
     };
-  }, [slug]);
+  }, [slug, reloadKey, refreshProducts]);
 
   useEffect(() => {
     if (!shop) return;
@@ -181,6 +183,7 @@ export default function Storefront() {
       <CheckoutModal
         open={checkoutOpen}
         onClose={() => setCheckoutOpen(false)}
+        onPriceChanged={() => setReloadKey((k) => k + 1)}
         shop={shop}
       />
     </ThemeProvider>

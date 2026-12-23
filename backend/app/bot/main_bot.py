@@ -43,6 +43,15 @@ from app.db.session import AsyncSessionLocal
 from app.models.core import CustomBot, PaymentInvoice, User, WalletTransaction
 from app.models.shop import Shop, ShopCategory, ShopOrder, ShopOrderItem, ShopProduct, ShopStaff, default_theme_config
 from app.services.custom_bot import disconnect_custom_bot_service, register_custom_bot_service
+from app.services.deals import (
+    EXPIRED_MESSAGE,
+    NO_DEAL,
+    REASON_LABELS,
+    apply_due_deals,
+    deals_enabled,
+    describe_deal,
+    is_expired,
+)
 from app.services.debt_customers import list_customer_debtors
 from app.services.debts import FEATURE_KEY as DEBT_LEDGER_FEATURE
 from app.services.features import is_feature_enabled
@@ -168,6 +177,7 @@ async def _send_shop_menu_in_chat(
     shop: Shop,
     is_custom_bot: bool = False,
 ) -> None:
+    await apply_due_deals(db, shop.id)
     cats_res = await db.execute(
         select(ShopCategory).where(ShopCategory.shop_id == shop.id).order_by(ShopCategory.sort_order, ShopCategory.id)
     )
@@ -188,6 +198,7 @@ async def _send_shop_menu_in_chat(
         lines.append("Hozircha mavjud mahsulotlar qo'shilmagan.")
     else:
         grouped: dict[str, list[ShopProduct]] = {}
+        show_deals = await deals_enabled(db, shop.id)
         for p in prods[:30]:
             cat = cats.get(p.category_id) if p.category_id else None
             label = f"{cat.emoji + ' ' if cat and cat.emoji else ''}{cat.name}" if cat else "Boshqa"
@@ -196,7 +207,10 @@ async def _send_shop_menu_in_chat(
             lines.append(f"<b>{html.escape(cat_name)}:</b>")
             for it in items:
                 unit_txt = f" ({html.escape(it.unit)})" if it.unit else ""
-                lines.append(f"• {html.escape(it.name)}{unit_txt} — <b>{int(it.price):,} so'm</b>")
+                deal_txt = f" · 🏷 {REASON_LABELS[it.discount_reason]}" if show_deals and it.discount_reason else ""
+                lines.append(
+                    f"• {html.escape(it.name)}{unit_txt} — <b>{int(it.price):,} so'm</b>{deal_txt}"
+                )
             lines.append("")
 
     rows = [
@@ -1504,12 +1518,14 @@ async def _show_product_detail(callback: CallbackQuery, db: AsyncSession, produc
 
     st_label = "✅ Mavjud" if product.is_available else "⛔ Tugadi (stop-list)"
     img_label = "🖼 Rasm: Bor" if product.image_url else "🖼 Rasm: Yo'q"
+    deal_info = describe_deal(product) if await deals_enabled(db, product.shop_id) else None
     text = (
         f"🛍 <b>{html.escape(product.name)}</b>\n"
         f"💰 Narxi: <b>{int(product.price):,} so'm</b>"
         f"{' · ' + html.escape(product.unit) if product.unit else ''}\n"
         f"📁 Kategoriya: {html.escape(cat_name)}\n"
         f"📌 Holat: <b>{st_label}</b>\n"
+        f"{'🏷 ' + html.escape(deal_info) + chr(10) if deal_info else ''}"
         f"{img_label}"
     )
     kb = InlineKeyboardMarkup(
@@ -1559,6 +1575,13 @@ async def handle_sm_prod_toggle(callback: CallbackQuery) -> None:
         prod = (await db.execute(select(ShopProduct).where(ShopProduct.id == prod_id))).scalar_one_or_none()
         if prod is None or await _get_owned_shop_by_id(db, prod.shop_id, user.id) is None:
             await callback.answer("Mahsulot topilmadi", show_alert=True)
+            return
+        if (
+            not prod.is_available
+            and is_expired(prod.expires_on)
+            and await deals_enabled(db, prod.shop_id)
+        ):
+            await callback.answer(EXPIRED_MESSAGE, show_alert=True)
             return
         prod.is_available = not prod.is_available
         await db.commit()
@@ -2298,7 +2321,13 @@ async def handle_fsm_text(message: Message) -> None:
                 except InvalidOperation:
                     await message.answer("Narx 0 dan katta raqam bo'lishi kerak:")
                     return
+                if await apply_due_deals(db, shop.id):
+                    await db.refresh(prod)
                 prod.price = price
+                if prod.compare_at_price is not None and prod.compare_at_price <= price:
+                    # Chegirma qolmadi: aks holda tugash sanasida narx pasayib ketardi
+                    for field, value in {"compare_at_price": None, **NO_DEAL}.items():
+                        setattr(prod, field, value)
 
             await db.commit()
             await clear_bot_state(message.from_user.id, ["fsm", "draft"])

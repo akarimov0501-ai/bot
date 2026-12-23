@@ -104,22 +104,22 @@ Do'koni yo'q odam hech narsa sota olmaydi.
 ### F-007 bo'yicha eslatmalar (kod ko'rib chiqildi)
 
 **Tayyor:** mahsulotda eski narx va yangi narx bor, vitrinada chegirma foizi ko'rinadi.
-**Yetishmaydi:** arzonlashtirish sababi, muddati va alohida bo'limi yo'q.
+**Holat:** 1-bosqich 🧪 Sinovda bo'limida, 2-bosqich g'oya holatida.
 
 **1-bosqich: do'kon ichida**
-- [ ] Sababni tanlash: muddati yaqin, mavsum oxiri, oxirgi donalar, kichik nuqson, qadoq shikastlangan,
+- [x] Sababni tanlash: muddati yaqin, mavsum oxiri, oxirgi donalar, kichik nuqson, qadoq shikastlangan,
       vitrinada turgan, boshqa (o'zi yozadi)
-- [ ] Sabab mahsulot kartasida va ichida ko'rinadi; nuqson bo'lsa, izoh majburiy
-- [ ] "Muddati yaqin" tanlansa, yaroqlilik sanasi majburiy; sana o'tsa, mahsulot sotuvdan o'zi olinadi
-- [ ] Chegirma tugash sanasi: vaqti kelganda eski narx o'zi qaytadi
-- [ ] Vitrinada "Arzonlashtirilgan" bo'limi
-- [ ] Sabab buyurtma va chekka ham yoziladi (keyin bahs chiqmasligi uchun)
+- [x] Sabab mahsulot kartasida va ichida ko'rinadi; nuqson bo'lsa, izoh majburiy
+- [x] "Muddati yaqin" tanlansa, yaroqlilik sanasi majburiy; sana o'tsa, mahsulot sotuvdan o'zi olinadi
+- [x] Chegirma tugash sanasi: vaqti kelganda eski narx o'zi qaytadi
+- [x] Vitrinada "Arzonlashtirilgan" bo'limi
+- [x] Sabab buyurtma va chekka ham yoziladi (keyin bahs chiqmasligi uchun)
 
 **2-bosqich: umumiy bozorda (F-006 dan keyin)**
 - [ ] Hamma do'konlarning arzonlashtirilgan mahsulotlari bitta bo'limda, sabab va hudud bo'yicha filtr
 - [ ] Xaridorga yaqin atrofdagi yangi chegirmalar haqida xabar
 
-**Hal qilinadigan savol:** tarif (taklif: hammaga bepul).
+**Hal qilinadigan savol:** tarif (taklif: hammaga bepul). Hozir kodda tarif cheklovi yo'q.
 
 ## 🔨 Ishlanmoqda
 
@@ -192,6 +192,25 @@ ko'radi, do'konlar o'rtasida "qarzdorlar ro'yxati" qilinmaydi (shaxsiy ma'lumot)
 - [ ] "O'chiq" holatida hech kimga ko'rinmasligi haqiqiy botda tekshirildi
 - [ ] **Hammaga yoqishdan oldin:** 1-bosqichdagi maxfiylik bandiga mijozga Telegram orqali qarz
       eslatmasi yuborilishi ham qo'shiladi
+
+### F-007: Arzonlashtirilgan mahsulotlar, 1-bosqich (do'kon ichida)
+- **Kimga:** sotuvchi va xaridor
+- **Nima qiladi:**
+  - Konstruktor → Mahsulotlar: eski narx kiritilganda sabab, izoh va sana so'raladi
+  - sabab vitrinada, savatda, buyurtmada, kanaldagi chekda va bot menyusida ko'rinadi
+  - sababi yozilganlar vitrinaning "Arzonlashtirilgan" bo'limida alohida chiqadi
+  - chegirmaning oxirgi kunidan keyin eski narx qaytadi; yaroqlilik muddati o'tgan mahsulot sotuvdan olinadi
+  - xaridor formani to'ldirayotganda narx oshsa, buyurtma yangi narx bilan jimgina ketmaydi, avval ogohlantiriladi
+- **Tarif:** hal qilinmagan (taklif: hammaga bepul)
+- **Kaliti:** `product_deals`. "Faqat admin" holatida admin do'konining xaridorlari ham sababni ko'radi
+- **Branch:** `claude/festive-babbage-qvjtlg`
+
+**Sinov**
+- [x] Backend testlari o'tdi (qoidalar, muddatlar, buyurtma, chek, bot, "o'chiq" holat)
+- [x] PostgreSQL'da migratsiya tekshirildi
+- [x] Frontend yig'ildi, sahifalar brauzerda telefon o'lchamida sinaldi
+- [ ] Haqiqiy botda: chegirmali mahsulot qo'shish, buyurtma berish va kanaldagi chekni ko'rish
+- [ ] "O'chiq" holatida hech kimga ko'rinmasligi haqiqiy botda tekshirildi
 
 ## ✅ Tayyor, chiqarish navbatida
 

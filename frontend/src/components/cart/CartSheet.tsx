@@ -1,3 +1,4 @@
+import { DealBadge } from '@/components/storefront/DealInfo';
 import { useTheme } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
 import { formatPrice } from '@/data/mock';
@@ -110,6 +111,7 @@ export function CartSheet({ onCheckout, shop }: { onCheckout: () => void; shop?:
                       </span>
                     )}
                   </div>
+                  <DealBadge product={product} />
                 </div>
                 <div className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--shop-border)] bg-[var(--shop-bg)] p-0.5">
                   <button

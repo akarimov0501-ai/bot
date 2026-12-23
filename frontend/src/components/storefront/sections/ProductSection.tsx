@@ -3,6 +3,7 @@ import type { Category, LayoutMode, Product } from '@/types';
 import { useCart } from '@/context/CartContext';
 import { formatPrice } from '@/data/mock';
 import { haptic } from '@/sdk/telegram';
+import { DealBadge } from '@/components/storefront/DealInfo';
 import { Button } from '@/components/ui/Button';
 import { MinusIcon, PlusIcon, SearchIcon, StoreIcon, TrashIcon } from '@/components/ui/icons';
 
@@ -258,7 +259,7 @@ export function ProductQtyControl({
   );
 }
 
-function ProductCard({
+export function ProductCard({
   product,
   layout,
   addLabel,
@@ -340,6 +341,7 @@ function ProductCard({
                 {product.description}
               </p>
             )}
+            <DealBadge product={product} />
           </div>
 
           <div className="mt-2.5 flex items-center justify-between gap-2">
@@ -411,6 +413,7 @@ function ProductCard({
               {product.description}
             </p>
           )}
+          <DealBadge product={product} />
           <div className="mt-auto flex items-center justify-between gap-3 pt-3">
             <div className="flex flex-wrap items-baseline gap-2">
               <span
@@ -486,6 +489,7 @@ function ProductCard({
             {product.description}
           </p>
         )}
+        <DealBadge product={product} />
 
         <div className="mt-auto pt-2.5">
           {unavailable ? (

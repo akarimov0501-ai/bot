@@ -29,6 +29,13 @@ import { isLightHex, ThemeProvider } from '@/context/ThemeContext';
 import { StorefrontView } from '@/components/storefront/StorefrontView';
 import { AiSetupModal, applyThemeFromAi, type AiSetupPayload } from '@/components/constructor/AiSetupModal';
 import { MarketingPanel } from '@/components/constructor/MarketingPanel';
+import {
+  EMPTY_DEAL,
+  dealError,
+  dealFromProduct,
+  dealPayload,
+  type DealDraft,
+} from '@/components/constructor/DealEditor';
 import { ThemeTab } from '@/components/constructor/tabs/ThemeTab';
 import { BrandingTab } from '@/components/constructor/tabs/BrandingTab';
 import { TextsTab } from '@/components/constructor/tabs/TextsTab';
@@ -208,6 +215,8 @@ function ConstructorContent() {
   const [prodName, setProdName] = useState('');
   const [prodPrice, setProdPrice] = useState('');
   const [prodComparePrice, setProdComparePrice] = useState('');
+  const dealsEnabled = useFeature('product_deals');
+  const [prodDeal, setProdDeal] = useState<DealDraft>(EMPTY_DEAL);
   const [prodUnit, setProdUnit] = useState('1 dona');
   const [prodDesc, setProdDesc] = useState('');
   const [prodImgs, setProdImgs] = useState<string[]>([]);
@@ -688,6 +697,7 @@ function ConstructorContent() {
     setProdName('');
     setProdPrice('');
     setProdComparePrice('');
+    setProdDeal(EMPTY_DEAL);
     setProdUnit('1 dona');
     setProdDesc('');
     setProdImgs([]);
@@ -699,6 +709,7 @@ function ConstructorContent() {
     setProdName(p.name);
     setProdPrice(String(p.price));
     setProdComparePrice(p.compare_at_price != null ? String(p.compare_at_price) : '');
+    setProdDeal(dealFromProduct(p));
     setProdUnit(p.unit ?? '');
     setProdDesc(p.description ?? '');
     const imgs =
@@ -727,7 +738,12 @@ function ConstructorContent() {
       setProdMsg("Eski narx (chegirmagacha) joriy narxdan katta bo'lishi kerak");
       return;
     }
+    if (dealsEnabled && numericCompare !== null && dealError(prodDeal)) {
+      setProdMsg(dealError(prodDeal));
+      return;
+    }
     if (prodSaving) return;
+    const dealFields = dealsEnabled ? dealPayload(prodDeal, numericCompare !== null) : {};
 
     setProdMsg('');
     setProdSaving(true);
@@ -741,6 +757,7 @@ function ConstructorContent() {
         description: prodDesc.trim() || null,
         price: numericPrice,
         compare_at_price: numericCompare,
+        ...dealFields,
         unit: prodUnit.trim() || null,
         image_url: prodImgs[0] ?? null,
         image_urls: prodImgs,
@@ -773,6 +790,7 @@ function ConstructorContent() {
                   description: prodDesc.trim() || undefined,
                   price: numericPrice,
                   compare_at_price: numericCompare,
+                  ...dealFields,
                   unit: prodUnit.trim() || undefined,
                   image_url: prodImgs[0] ?? undefined,
                   image_urls: prodImgs,
@@ -796,6 +814,7 @@ function ConstructorContent() {
         description: prodDesc.trim() || undefined,
         price: numericPrice,
         compare_at_price: numericCompare,
+        ...dealFields,
         unit: prodUnit.trim() || undefined,
         image_url: prodImgs[0] ?? undefined,
         image_urls: prodImgs,
@@ -1486,6 +1505,7 @@ function ConstructorContent() {
                 prodName={prodName}
                 prodPrice={prodPrice}
                 prodComparePrice={prodComparePrice}
+                deal={dealsEnabled ? { value: prodDeal, onChange: setProdDeal } : undefined}
                 prodUnit={prodUnit}
                 prodDesc={prodDesc}
                 prodImgs={prodImgs}

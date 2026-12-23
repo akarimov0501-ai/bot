@@ -7,6 +7,7 @@ import { haptic } from '@/sdk/telegram';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Button } from '@/components/ui/Button';
 import { MinusIcon, PlusIcon, TrashIcon, XIcon } from '@/components/ui/icons';
+import { DealDetails } from '@/components/storefront/DealInfo';
 import { ProductImage } from './ProductSection';
 
 export function ProductDetailSheet({
@@ -177,6 +178,7 @@ export function ProductDetailSheet({
             {product.description}
           </p>
         )}
+        <DealDetails product={product} />
 
         <div className="mt-5">
           {unavailable ? (

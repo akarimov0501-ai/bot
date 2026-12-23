@@ -74,6 +74,8 @@ interface CartContextValue {
   remove: (productId: number) => void;
   setQty: (productId: number, qty: number) => void;
   clear: () => void;
+  /** Savatdagi narx va ma'lumotlarni vitrinadan kelgan yangisiga almashtiradi. */
+  refreshProducts: (shopId: number, products: Product[]) => void;
   totalItems: number;
   totalPrice: number;
   isOpen: boolean;
@@ -151,6 +153,18 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setCarts((prev) => ({ ...prev, [activeShopId]: [] }));
   }, [activeShopId]);
 
+  const refreshProducts = useCallback((shopId: number, products: Product[]) => {
+    const byId = new Map(products.map((p) => [p.id, p]));
+    setCarts((prev) => {
+      const list = prev[shopId];
+      if (!list?.length) return prev;
+      return {
+        ...prev,
+        [shopId]: list.map((i) => ({ ...i, product: byId.get(i.product.id) ?? i.product })),
+      };
+    });
+  }, []);
+
   const totalItems = useMemo(
     () => items.reduce((sum, i) => sum + i.quantity, 0),
     [items],
@@ -170,12 +184,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
       remove,
       setQty,
       clear,
+      refreshProducts,
       totalItems,
       totalPrice,
       isOpen,
       setOpen: setIsOpen,
     }),
-    [activeShopId, setActiveShopId, items, add, remove, setQty, clear, totalItems, totalPrice, isOpen],
+    [activeShopId, setActiveShopId, items, add, remove, setQty, clear, refreshProducts, totalItems, totalPrice, isOpen],
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

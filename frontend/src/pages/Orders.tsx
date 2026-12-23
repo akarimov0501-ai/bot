@@ -581,10 +581,17 @@ export default function Orders() {
                       <div className="grid gap-5 sm:grid-cols-2">
                         <div className="space-y-2 text-xs">
                           <h3 className="font-display text-sm font-bold text-[#102542]">Mahsulotlar</h3>
-                          {order.items.map(({ product, quantity }) => (
+                          {order.items.map(({ product, quantity, discount_info }) => (
                             <div key={product.id} className="flex items-center justify-between gap-2">
-                              <span className="min-w-0 truncate text-[#465A73]">
-                                {product.name} × {quantity}
+                              <span className="min-w-0 text-[#465A73]">
+                                <span className="block truncate">
+                                  {product.name} × {quantity}
+                                </span>
+                                {discount_info && (
+                                  <span className="block break-words text-platform-warning">
+                                    {discount_info}
+                                  </span>
+                                )}
                               </span>
                               <span className="shrink-0 font-semibold tabular-nums text-[#102542]">
                                 {formatPrice(product.price * quantity)}
