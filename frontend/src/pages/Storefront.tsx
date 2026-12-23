@@ -30,7 +30,7 @@ export default function Storefront({ siteSlug }: StorefrontProps) {
   const params = useParams<{ slug: string }>();
   const slug = siteSlug ?? params.slug;
   const location = useLocation();
-  const { setOpen, setActiveShopId } = useCart();
+  const { setOpen, setActiveShopId, syncProducts } = useCart();
 
   useEffect(() => {
     resolveAppRole(location.search);
@@ -68,6 +68,7 @@ export default function Storefront({ siteSlug }: StorefrontProps) {
         setShop(norm);
         setCategories(res.categories);
         setProducts(prods);
+        syncProducts(norm.id, prods);
         saveShopConfig(norm);
         saveLocalCatalog(slug, res.categories, prods);
         setLoaded(true);
@@ -86,7 +87,7 @@ export default function Storefront({ siteSlug }: StorefrontProps) {
     return () => {
       active = false;
     };
-  }, [slug]);
+  }, [slug, syncProducts]);
 
   useEffect(() => {
     if (!shop) return;

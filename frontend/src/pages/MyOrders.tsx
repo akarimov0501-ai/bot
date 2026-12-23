@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ApiError, fetchMyOrdersApi, type ApiOrderOut } from '@/api/client';
 import { useCart } from '@/context/CartContext';
 import { formatPrice } from '@/data/mock';
+import { OrderItemDiscount } from '@/components/ui/OrderItemDiscount';
 import { statusMeta } from '@/data/orderStatus';
 import { haptic } from '@/sdk/telegram';
 import {
@@ -199,14 +200,17 @@ export default function MyOrders() {
 
                   <div className="mt-3 space-y-1.5 text-xs">
                     {order.items.map((it) => (
-                      <div key={it.id} className="flex items-center justify-between gap-2">
-                        <span className="min-w-0 truncate text-[#465A73]">
-                          {it.product_name}
-                          {it.unit ? ` (${it.unit})` : ''} × {it.quantity}
-                        </span>
-                        <span className="shrink-0 font-semibold tabular-nums text-[#102542]">
-                          {formatPrice(Number(it.line_total))}
-                        </span>
+                      <div key={it.id}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="min-w-0 truncate text-[#465A73]">
+                            {it.product_name}
+                            {it.unit ? ` (${it.unit})` : ''} × {it.quantity}
+                          </span>
+                          <span className="shrink-0 font-semibold tabular-nums text-[#102542]">
+                            {formatPrice(Number(it.line_total))}
+                          </span>
+                        </div>
+                        <OrderItemDiscount text={it.discount_text} />
                       </div>
                     ))}
                   </div>

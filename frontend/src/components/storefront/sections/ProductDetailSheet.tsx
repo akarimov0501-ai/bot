@@ -2,11 +2,12 @@ import { useMemo, useRef, useState } from 'react';
 import type { Category, Product } from '@/types';
 import { useTheme } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
+import { formatIsoDate } from '@/data/discounts';
 import { formatPrice } from '@/data/mock';
 import { haptic } from '@/sdk/telegram';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Button } from '@/components/ui/Button';
-import { MinusIcon, PlusIcon, TrashIcon, XIcon } from '@/components/ui/icons';
+import { MinusIcon, PlusIcon, TagIcon, TrashIcon, XIcon } from '@/components/ui/icons';
 import { ProductImage } from './ProductSection';
 
 export function ProductDetailSheet({
@@ -24,6 +25,7 @@ export function ProductDetailSheet({
   const { cssVars } = useTheme();
   const inCart = items.find((i) => i.product.id === product.id);
   const unavailable = !product.is_available;
+  const hasDiscount = Number(product.compare_at_price ?? 0) > product.price;
 
   const gallery = useMemo(() => {
     const urls = Array.isArray(product.image_urls)
@@ -160,7 +162,7 @@ export function ProductDetailSheet({
             <span className="inline-block whitespace-nowrap rounded-xl bg-[var(--shop-primary-soft)] px-2.5 py-1 text-base font-extrabold tabular-nums text-[var(--shop-primary)]">
               {formatPrice(product.price)}
             </span>
-            {product.compare_at_price != null && Number(product.compare_at_price) > product.price && (
+            {hasDiscount && (
               <div className="mt-0.5 flex items-center justify-end gap-1.5 text-xs">
                 <span className="tabular-nums line-through text-[var(--shop-muted)]">
                   {formatPrice(Number(product.compare_at_price))}
@@ -172,6 +174,23 @@ export function ProductDetailSheet({
             )}
           </div>
         </div>
+        {hasDiscount && (product.discount_text || product.discount_ends_on) && (
+          <div className="mt-3 flex items-start gap-2 rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] p-3 text-sm">
+            <TagIcon className="mt-0.5 shrink-0 text-[var(--shop-primary)]" />
+            <div className="min-w-0 break-words">
+              {product.discount_text && (
+                <p>
+                  <span className="font-bold">Nega arzon:</span> {product.discount_text}
+                </p>
+              )}
+              {product.discount_ends_on && (
+                <p className="text-[var(--shop-muted)]">
+                  Chegirma {formatIsoDate(product.discount_ends_on)} gacha
+                </p>
+              )}
+            </div>
+          </div>
+        )}
         {product.description && (
           <p className="mt-2.5 text-sm leading-relaxed text-[var(--shop-muted)]">
             {product.description}

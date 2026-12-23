@@ -64,6 +64,15 @@ export interface Category {
   sort_order: number;
 }
 
+export type DiscountReason =
+  | 'expiring'
+  | 'season_end'
+  | 'last_items'
+  | 'defect'
+  | 'packaging'
+  | 'display'
+  | 'other';
+
 export interface Product {
   id: number;
   shop_id: number;
@@ -77,6 +86,13 @@ export interface Product {
   image_urls?: string[] | null;
   emoji?: string | null;
   is_available: boolean;
+  discount_reason?: DiscountReason | null;
+  discount_note?: string | null;
+  /** Sanalar YYYY-MM-DD ko'rinishida, shu kunning o'zi ham kiradi. */
+  best_before?: string | null;
+  discount_ends_on?: string | null;
+  /** Xaridorga ko'rinadigan tayyor matn. */
+  discount_text?: string | null;
 }
 
 export interface Shop {

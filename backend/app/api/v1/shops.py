@@ -61,6 +61,17 @@ from app.schemas.shop import (
     StorefrontResponse,
     ThemeConfigUpdateIn,
 )
+from app.services.discounts import (
+    DISCOUNT_FIELDS,
+    EXPIRED_MESSAGE,
+    NO_DISCOUNT,
+    apply_due_dates,
+    discount_text,
+    is_expired,
+    is_open_for_shop,
+    normalize_discount,
+    product_out,
+)
 from app.services.domains import is_open_site
 from app.services.media import is_stored_receipt
 from app.services.receipt import (
@@ -390,6 +401,9 @@ async def get_storefront(
     if user is None or user.id != shop.owner_id:
         await enforce_shop_active_or_joined(db, shop.id)
 
+    await apply_due_dates(db, shop.id)
+    show_discount = await is_open_for_shop(db, shop)
+
     cats_res = await db.execute(
         select(ShopCategory)
         .where(ShopCategory.shop_id == shop.id)
@@ -405,7 +419,7 @@ async def get_storefront(
     return StorefrontResponse(
         shop=ShopOut.model_validate(shop),
         categories=[CategoryOut.model_validate(c) for c in cats_res.scalars().all()],
-        products=[ProductOut.model_validate(p) for p in prods_res.scalars().all()],
+        products=[product_out(p, show_discount) for p in prods_res.scalars().all()],
         effective_plan=plan,
         trial_ends_at=sub.trial_ends_at if sub else None,
         joined_at=sub.joined_at if sub else None,
@@ -585,6 +599,23 @@ def _normalize_product_images(
     return final_primary, cleaned
 
 
+def _resolve_discount(
+    sent: dict[str, Any],
+    current: dict[str, Any],
+    has_discount: bool,
+    is_open: bool,
+) -> dict[str, Any]:
+    """Mahsulotga yoziladigan sabab va sanalar: chegirma bo'lmasa, ular ham bo'lmaydi."""
+    if any(v is not None for v in sent.values()):
+        if not is_open:
+            raise HTTPException(status_code=404, detail="Bu funksiya hozircha mavjud emas")
+        if not has_discount:
+            raise HTTPException(status_code=400, detail="Avval chegirmagacha bo'lgan eski narxni kiriting")
+    if not has_discount:
+        return dict(NO_DISCOUNT)
+    return normalize_discount({**current, **sent}) if sent else dict(current)
+
+
 @router.post("/shops/{slug}/products", response_model=ProductOut, status_code=status.HTTP_201_CREATED)
 async def create_product(
     slug: str,
@@ -610,6 +641,14 @@ async def create_product(
             detail="Eski narx (chegirmagacha) joriy narxdan katta bo'lishi kerak",
         )
 
+    show_discount = await is_open_for_shop(db, shop)
+    discount = _resolve_discount(
+        payload.model_dump(include=set(DISCOUNT_FIELDS), exclude_unset=True),
+        NO_DISCOUNT,
+        has_discount=payload.compare_at_price is not None,
+        is_open=show_discount,
+    )
+
     primary_img, gallery_imgs = _normalize_product_images(payload.image_url, payload.image_urls)
 
     product = ShopProduct(
@@ -625,11 +664,12 @@ async def create_product(
         emoji=payload.emoji,
         is_available=payload.is_available,
         sort_order=payload.sort_order,
+        **discount,
     )
     db.add(product)
     await db.commit()
     await db.refresh(product)
-    return product
+    return product_out(product, show_discount)
 
 
 @router.patch("/shops/{slug}/products/{product_id}", response_model=ProductOut)
@@ -675,6 +715,18 @@ async def update_product(
             )
         updates["compare_at_price"] = None
 
+    show_discount = await is_open_for_shop(db, shop)
+    updates.update(
+        _resolve_discount(
+            {f: updates[f] for f in DISCOUNT_FIELDS if f in updates},
+            {f: getattr(product, f) for f in DISCOUNT_FIELDS},
+            has_discount=updates.get("compare_at_price", product.compare_at_price) is not None,
+            is_open=show_discount,
+        )
+    )
+    if updates.get("is_available") and is_expired(updates["best_before"]):
+        raise HTTPException(status_code=400, detail=EXPIRED_MESSAGE)
+
     if "image_urls" in updates or "image_url" in updates:
         raw_urls = updates.get("image_urls") if "image_urls" in updates else None
         raw_primary = updates.get("image_url") if "image_url" in updates else None
@@ -689,7 +741,7 @@ async def update_product(
         setattr(product, field, value)
     await db.commit()
     await db.refresh(product)
-    return product
+    return product_out(product, show_discount)
 
 
 @router.delete("/shops/{slug}/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -760,6 +812,9 @@ async def create_order(
         except ValueError:
             pass
 
+    await apply_due_dates(db, shop.id)
+    show_discount = await is_open_for_shop(db, shop)
+
     product_ids = [item.product_id for item in payload.items]
     prod_res = await db.execute(
         select(ShopProduct).where(
@@ -795,6 +850,7 @@ async def create_order(
                 unit_price=unit_price,
                 quantity=req_item.quantity,
                 line_total=line_total,
+                discount_text=discount_text(product) if show_discount else None,
             )
         )
 

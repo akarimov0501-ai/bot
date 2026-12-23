@@ -110,6 +110,11 @@ export function CartSheet({ onCheckout, shop }: { onCheckout: () => void; shop?:
                       </span>
                     )}
                   </div>
+                  {product.discount_text && (
+                    <p className="mt-0.5 line-clamp-2 text-xs text-[var(--shop-muted)]">
+                      {product.discount_text}
+                    </p>
+                  )}
                 </div>
                 <div className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--shop-border)] bg-[var(--shop-bg)] p-0.5">
                   <button

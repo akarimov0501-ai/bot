@@ -22,7 +22,6 @@ Har bir funksiya faqat bitta bo'limda turadi: holati o'zgarsa, keyingi bo'limga 
 |---|---|---|---|---|---|
 | F-004 | Tahrirxona: Tilda kabi, lekin kengroq sayt muharriri | sotuvchi | Dasturchisiz o'z sahifasini erkin yig'ish | | 2026-12-22 |
 | F-006 | Umumiy bozor: OLX kabi, hamma mahsulot va e'lonlar bir joyda | xaridor, sotuvchi | Xaridor mahsulotni topadi, do'konlarga bepul mijoz keladi | | 2026-12-22 |
-| F-007 | Arzonlashtirilgan mahsulotlar, sababi yozilgan holda | sotuvchi, xaridor | Qolib ketgan mol sotiladi, xaridor nega arzonligini biladi va ishonadi | | 2026-12-22 |
 
 ### F-004 bo'yicha eslatmalar (kod ko'rib chiqildi)
 
@@ -83,25 +82,10 @@ Do'koni yo'q odam hech narsa sota olmaydi.
 
 **Hal qilinadigan savol:** e'lon berish bepulmi va kuniga nechta.
 
-### F-007 bo'yicha eslatmalar (kod ko'rib chiqildi)
+### F-007, 2-bosqich: umumiy bozorda (F-006 dan keyin)
 
-**Tayyor:** mahsulotda eski narx va yangi narx bor, vitrinada chegirma foizi ko'rinadi.
-**Yetishmaydi:** arzonlashtirish sababi, muddati va alohida bo'limi yo'q.
-
-**1-bosqich: do'kon ichida**
-- [ ] Sababni tanlash: muddati yaqin, mavsum oxiri, oxirgi donalar, kichik nuqson, qadoq shikastlangan,
-      vitrinada turgan, boshqa (o'zi yozadi)
-- [ ] Sabab mahsulot kartasida va ichida ko'rinadi; nuqson bo'lsa, izoh majburiy
-- [ ] "Muddati yaqin" tanlansa, yaroqlilik sanasi majburiy; sana o'tsa, mahsulot sotuvdan o'zi olinadi
-- [ ] Chegirma tugash sanasi: vaqti kelganda eski narx o'zi qaytadi
-- [ ] Vitrinada "Arzonlashtirilgan" bo'limi
-- [ ] Sabab buyurtma va chekka ham yoziladi (keyin bahs chiqmasligi uchun)
-
-**2-bosqich: umumiy bozorda (F-006 dan keyin)**
 - [ ] Hamma do'konlarning arzonlashtirilgan mahsulotlari bitta bo'limda, sabab va hudud bo'yicha filtr
 - [ ] Xaridorga yaqin atrofdagi yangi chegirmalar haqida xabar
-
-**Hal qilinadigan savol:** tarif (taklif: hammaga bepul).
 
 ## 🔨 Ishlanmoqda
 
@@ -188,6 +172,24 @@ _Hozircha bo'sh. Pastdagi shablondan nusxa oling._
 - [ ] Haqiqiy serverda haqiqiy domen ulandi va Let's Encrypt sertifikati olindi
 - [ ] Haqiqiy domen havolasi Telegramda ulashilganda do'kon nomi va rasmi chiqdi
 - [ ] "O'chiq" holatida panel hech kimga ko'rinmasligi haqiqiy botda tekshirildi
+
+### F-007: Arzonlashtirish sababi, 1-bosqich
+- **Kimga:** sotuvchi, xaridor
+- **Nima qiladi:** eski narx kiritilgan mahsulotga sabab yoziladi (muddati yaqin, mavsum oxiri, oxirgi
+  donalar, kichik nuqson, qadoq shikastlangan, vitrinada turgan, boshqa). Sabab vitrinada, savatda,
+  buyurtmada va chekda ko'rinadi, vitrinada "Arzonlashtirilgan" bo'limi chiqadi
+- **Muddatlar (Toshkent vaqti, oxirgi kun ham kiradi):** chegirma tugasa, eski narx o'zi qaytadi;
+  yaroqlilik sanasi o'tsa, mahsulot sotuvdan olinadi. Kalit o'chirilsa ham bu ikkisi ishlayveradi
+- **Tarif:** hammaga bepul
+- **Kaliti:** `discount_reason` (Super-Admin paneli → Funksiyalar)
+- **Branch:** `claude/bold-allen-vwjmc2` (F-003 va F-005, 2-bosqich ustiga qurilgan)
+
+**Sinov**
+- [x] Backend testlari o'tdi (sabab va sanalar, narx qaytishi, sotuvdan olish, chek, ruxsatlar, bot)
+- [x] PostgreSQL'da migratsiya va bir vaqtdagi so'rovlar tekshirildi
+- [x] Frontend yig'ildi, sotuvchi va xaridor yo'li brauzerda telefon o'lchamida sinaldi
+- [ ] Haqiqiy botda admin o'z do'konida sinadi (kanalga tushgan chek ham)
+- [ ] "O'chiq" holatida hech kimga ko'rinmasligi haqiqiy botda tekshirildi
 
 ## ✅ Tayyor, chiqarish navbatida
 

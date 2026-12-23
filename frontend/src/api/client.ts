@@ -1,5 +1,5 @@
 import { getCurrentUser, getInitData } from '@/sdk/telegram';
-import type { Category, Order, OrderStatus, Product, Shop, ThemeConfig } from '@/types';
+import type { Category, DiscountReason, Order, OrderStatus, Product, Shop, ThemeConfig } from '@/types';
 
 const API_BASE = '/api/v1';
 
@@ -156,6 +156,7 @@ export interface ApiOrderOut {
     unit_price: string | number;
     quantity: number;
     line_total: string | number;
+    discount_text?: string | null;
   }[];
 }
 
@@ -173,6 +174,7 @@ export function mapApiOrderToUi(o: ApiOrderOut): Order {
         price: Number(it.unit_price),
         unit: it.unit,
         is_available: true,
+        discount_text: it.discount_text,
       },
       quantity: it.quantity,
     })),
@@ -396,6 +398,10 @@ export function createProductApi(
     image_urls?: string[] | null;
     emoji?: string | null;
     is_available?: boolean;
+    discount_reason?: DiscountReason | null;
+    discount_note?: string | null;
+    best_before?: string | null;
+    discount_ends_on?: string | null;
   },
 ): Promise<Product> {
   return request<Product>(`/shops/${encodeURIComponent(slug)}/products`, {

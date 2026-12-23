@@ -45,6 +45,12 @@ from app.models.shop import Shop, ShopCategory, ShopOrder, ShopOrderItem, ShopPr
 from app.services.custom_bot import disconnect_custom_bot_service, register_custom_bot_service
 from app.services.debt_customers import list_customer_debts
 from app.services.debts import FEATURE_KEY as DEBT_LEDGER_FEATURE
+from app.services.discounts import (
+    EXPIRED_MESSAGE,
+    apply_due_dates,
+    drop_outdated_discount,
+    is_expired,
+)
 from app.services.features import is_feature_enabled
 from app.services.media import process_and_store_image
 from app.services.payments import (
@@ -167,6 +173,7 @@ async def _send_shop_menu_in_chat(
     shop: Shop,
     is_custom_bot: bool = False,
 ) -> None:
+    await apply_due_dates(db, shop.id)
     cats_res = await db.execute(
         select(ShopCategory).where(ShopCategory.shop_id == shop.id).order_by(ShopCategory.sort_order, ShopCategory.id)
     )
@@ -320,6 +327,7 @@ async def _seller_menu_payload(
     shop: Shop,
     page: int = 0,
 ) -> tuple[str, InlineKeyboardMarkup]:
+    await apply_due_dates(db, shop.id)
     prods_res = await db.execute(
         select(ShopProduct)
         .where(ShopProduct.shop_id == shop.id)
@@ -1559,6 +1567,9 @@ async def handle_sm_prod_toggle(callback: CallbackQuery) -> None:
         if prod is None or await _get_owned_shop_by_id(db, prod.shop_id, user.id) is None:
             await callback.answer("Mahsulot topilmadi", show_alert=True)
             return
+        if not prod.is_available and is_expired(prod.best_before):
+            await callback.answer(EXPIRED_MESSAGE, show_alert=True)
+            return
         prod.is_available = not prod.is_available
         await db.commit()
         await db.refresh(prod)
@@ -2298,6 +2309,7 @@ async def handle_fsm_text(message: Message) -> None:
                     await message.answer("Narx 0 dan katta raqam bo'lishi kerak:")
                     return
                 prod.price = price
+                drop_outdated_discount(prod)
 
             await db.commit()
             await clear_bot_state(message.from_user.id, ["fsm", "draft"])

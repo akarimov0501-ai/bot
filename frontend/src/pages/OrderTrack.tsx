@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ApiError, trackOrderApi, type TrackedOrder } from '@/api/client';
 import { formatPrice } from '@/data/mock';
+import { OrderItemDiscount } from '@/components/ui/OrderItemDiscount';
 import { statusMeta } from '@/data/orderStatus';
 import { ArrowLeftIcon, CheckIcon, CopyIcon } from '@/components/ui/icons';
 
@@ -83,11 +84,13 @@ export default function OrderTrack() {
 
             <section className="space-y-2 rounded-lg border border-[#102542]/12 bg-white p-4 text-sm">
               {order.items.map((item) => (
-                <Line
-                  key={item.id}
-                  label={`${item.product_name}${item.unit ? ` (${item.unit})` : ''} × ${item.quantity}`}
-                  value={formatPrice(Number(item.line_total))}
-                />
+                <div key={item.id}>
+                  <Line
+                    label={`${item.product_name}${item.unit ? ` (${item.unit})` : ''} × ${item.quantity}`}
+                    value={formatPrice(Number(item.line_total))}
+                  />
+                  <OrderItemDiscount text={item.discount_text} />
+                </div>
               ))}
               {Number(order.discount_amount) > 0 && (
                 <Line label="Chegirma" value={`-${formatPrice(Number(order.discount_amount))}`} />

@@ -4,7 +4,7 @@ import { useCart } from '@/context/CartContext';
 import { formatPrice } from '@/data/mock';
 import { haptic } from '@/sdk/telegram';
 import { Button } from '@/components/ui/Button';
-import { MinusIcon, PlusIcon, SearchIcon, StoreIcon, TrashIcon } from '@/components/ui/icons';
+import { MinusIcon, PlusIcon, SearchIcon, StoreIcon, TagIcon, TrashIcon } from '@/components/ui/icons';
 
 export function ProductSection({
   products,
@@ -258,6 +258,16 @@ export function ProductQtyControl({
   );
 }
 
+function DiscountReasonLine({ text }: { text?: string | null }) {
+  if (!text) return null;
+  return (
+    <p className="mt-1 line-clamp-2 text-xs font-semibold leading-snug text-[var(--shop-text)]">
+      <TagIcon className="mr-1 inline-block align-[-0.1em] text-[var(--shop-primary)]" />
+      {text}
+    </p>
+  );
+}
+
 function ProductCard({
   product,
   layout,
@@ -340,6 +350,7 @@ function ProductCard({
                 {product.description}
               </p>
             )}
+            {hasDiscount && <DiscountReasonLine text={product.discount_text} />}
           </div>
 
           <div className="mt-2.5 flex items-center justify-between gap-2">
@@ -411,6 +422,7 @@ function ProductCard({
               {product.description}
             </p>
           )}
+          {hasDiscount && <DiscountReasonLine text={product.discount_text} />}
           <div className="mt-auto flex items-center justify-between gap-3 pt-3">
             <div className="flex flex-wrap items-baseline gap-2">
               <span
@@ -486,6 +498,7 @@ function ProductCard({
             {product.description}
           </p>
         )}
+        {hasDiscount && <DiscountReasonLine text={product.discount_text} />}
 
         <div className="mt-auto pt-2.5">
           {unavailable ? (

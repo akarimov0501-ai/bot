@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal, Optional
 
@@ -52,7 +52,19 @@ class CategoryOut(BaseModel):
     sort_order: int
 
 
-class ProductCreateIn(BaseModel):
+DiscountReason = Literal[
+    "expiring", "season_end", "last_items", "defect", "packaging", "display", "other"
+]
+
+
+class DiscountIn(BaseModel):
+    discount_reason: Optional[DiscountReason] = None
+    discount_note: Optional[str] = Field(default=None, max_length=200)
+    best_before: Optional[date] = None
+    discount_ends_on: Optional[date] = None
+
+
+class ProductCreateIn(DiscountIn):
     category_id: Optional[int] = None
     name: str = Field(min_length=1, max_length=255)
     description: Optional[str] = None
@@ -66,7 +78,7 @@ class ProductCreateIn(BaseModel):
     sort_order: int = 0
 
 
-class ProductUpdateIn(BaseModel):
+class ProductUpdateIn(DiscountIn):
     category_id: Optional[int] = None
     name: Optional[str] = Field(default=None, min_length=1, max_length=255)
     description: Optional[str] = None
@@ -96,6 +108,11 @@ class ProductOut(BaseModel):
     emoji: Optional[str] = None
     is_available: bool
     sort_order: int
+    discount_reason: Optional[str] = None
+    discount_note: Optional[str] = None
+    best_before: Optional[date] = None
+    discount_ends_on: Optional[date] = None
+    discount_text: Optional[str] = None
 
 
 class ShopOut(BaseModel):
@@ -167,6 +184,7 @@ class OrderItemOut(BaseModel):
     unit_price: Decimal
     quantity: int
     line_total: Decimal
+    discount_text: Optional[str] = None
 
 
 class OrderOut(BaseModel):

@@ -71,6 +71,8 @@ interface CartContextValue {
   setActiveShopId: (shopId: number) => void;
   items: CartItem[];
   add: (product: Product, qty?: number) => void;
+  /** Savatdagi narx va sababni serverdagi yangi ma'lumotga tenglaydi (masalan, chegirma tugaganda). */
+  syncProducts: (shopId: number, products: Product[]) => void;
   remove: (productId: number) => void;
   setQty: (productId: number, qty: number) => void;
   clear: () => void;
@@ -120,6 +122,18 @@ export function CartProvider({ children }: { children: ReactNode }) {
     [activeShopId],
   );
 
+  const syncProducts = useCallback((shopId: number, products: Product[]) => {
+    const byId = new Map(products.map((p) => [p.id, p]));
+    setCarts((prev) => {
+      const list = prev[shopId];
+      if (!list?.length) return prev;
+      return {
+        ...prev,
+        [shopId]: list.map((i) => ({ ...i, product: byId.get(i.product.id) ?? i.product })),
+      };
+    });
+  }, []);
+
   const remove = useCallback(
     (productId: number) => {
       setCarts((prev) => {
@@ -167,6 +181,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       setActiveShopId,
       items,
       add,
+      syncProducts,
       remove,
       setQty,
       clear,
@@ -175,7 +190,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       isOpen,
       setOpen: setIsOpen,
     }),
-    [activeShopId, setActiveShopId, items, add, remove, setQty, clear, totalItems, totalPrice, isOpen],
+    [activeShopId, setActiveShopId, items, add, syncProducts, remove, setQty, clear, totalItems, totalPrice, isOpen],
   );
 
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;

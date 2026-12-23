@@ -1,5 +1,7 @@
 import { useState, type ChangeEvent } from 'react';
 import { ApiError, uploadMediaApi } from '@/api/client';
+import { DiscountFields } from '@/components/constructor/DiscountFields';
+import { formatIsoDate, type DiscountForm } from '@/data/discounts';
 import { formatPrice } from '@/data/mock';
 import { CheckIcon, ImageIcon, PlusIcon, SearchIcon, XIcon } from '@/components/ui/icons';
 import type { Category, Product } from '@/types';
@@ -21,6 +23,8 @@ export interface ProductsTabProps {
   prodName: string;
   prodPrice: string;
   prodComparePrice: string;
+  /** Funksiya yopiq bo'lsa `null`: sabab maydonlari ko'rinmaydi. */
+  prodDiscount: DiscountForm | null;
   prodUnit: string;
   prodDesc: string;
   prodImgs: string[];
@@ -32,6 +36,7 @@ export interface ProductsTabProps {
   setProdName: (v: string) => void;
   setProdPrice: (v: string) => void;
   setProdComparePrice: (v: string) => void;
+  setProdDiscount: (v: DiscountForm) => void;
   setProdUnit: (v: string) => void;
   setProdDesc: (v: string) => void;
   setProdImgs: (v: string[]) => void;
@@ -62,6 +67,7 @@ export function ProductsTab(props: ProductsTabProps) {
     prodName,
     prodPrice,
     prodComparePrice,
+    prodDiscount,
     prodUnit,
     prodDesc,
     prodImgs,
@@ -73,6 +79,7 @@ export function ProductsTab(props: ProductsTabProps) {
     setProdName,
     setProdPrice,
     setProdComparePrice,
+    setProdDiscount,
     setProdUnit,
     setProdDesc,
     setProdImgs,
@@ -285,6 +292,9 @@ export function ProductsTab(props: ProductsTabProps) {
                       ))}
                     </select>
                   </div>
+                  {prodDiscount && prodComparePrice.trim() && (
+                    <DiscountFields value={prodDiscount} onChange={setProdDiscount} />
+                  )}
                   <textarea
                     value={prodDesc}
                     onChange={(e) => setProdDesc(e.target.value)}
@@ -463,6 +473,17 @@ export function ProductsTab(props: ProductsTabProps) {
                             )}{' '}
                             {p.unit ? `· ${p.unit}` : ''}
                           </p>
+                          {(p.discount_text || p.discount_ends_on) && (
+                            <p className="line-clamp-2 text-xs text-amber-200/90">
+                              {[
+                                p.discount_text,
+                                p.discount_ends_on &&
+                                  `chegirma ${formatIsoDate(p.discount_ends_on)} gacha`,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')}
+                            </p>
+                          )}
                         </div>
                         <button
                           type="button"

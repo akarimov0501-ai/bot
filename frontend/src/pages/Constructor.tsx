@@ -38,6 +38,13 @@ import { ProductsTab } from '@/components/constructor/tabs/ProductsTab';
 import { PlanBotTab } from '@/components/constructor/tabs/PlanBotTab';
 import { useFeature } from '@/utils/features';
 import { SHOP_CATEGORY_TYPES, UZ_REGIONS, getDistrictsForRegion } from '@/data/constants';
+import {
+  EMPTY_DISCOUNT,
+  discountFormError,
+  discountFormFrom,
+  discountPayload,
+  type DiscountForm,
+} from '@/data/discounts';
 import { defaultTheme, demoShop, formatPrice } from '@/data/mock';
 import {
   clearShopConfig,
@@ -181,6 +188,7 @@ function ConstructorContent() {
   const [onlineLoaded, setOnlineLoaded] = useState(false);
   const [isOwner, setIsOwner] = useState(true);
   const debtLedgerEnabled = useFeature('debt_ledger');
+  const discountReasonEnabled = useFeature('discount_reason');
   const [authWarning, setAuthWarning] = useState('');
 
   const [categories, setCategories] = useState<Category[]>(initialCatalog.categories);
@@ -208,6 +216,7 @@ function ConstructorContent() {
   const [prodName, setProdName] = useState('');
   const [prodPrice, setProdPrice] = useState('');
   const [prodComparePrice, setProdComparePrice] = useState('');
+  const [prodDiscount, setProdDiscount] = useState<DiscountForm>(EMPTY_DISCOUNT);
   const [prodUnit, setProdUnit] = useState('1 dona');
   const [prodDesc, setProdDesc] = useState('');
   const [prodImgs, setProdImgs] = useState<string[]>([]);
@@ -688,6 +697,7 @@ function ConstructorContent() {
     setProdName('');
     setProdPrice('');
     setProdComparePrice('');
+    setProdDiscount(EMPTY_DISCOUNT);
     setProdUnit('1 dona');
     setProdDesc('');
     setProdImgs([]);
@@ -699,6 +709,7 @@ function ConstructorContent() {
     setProdName(p.name);
     setProdPrice(String(p.price));
     setProdComparePrice(p.compare_at_price != null ? String(p.compare_at_price) : '');
+    setProdDiscount(discountFormFrom(p));
     setProdUnit(p.unit ?? '');
     setProdDesc(p.description ?? '');
     const imgs =
@@ -727,8 +738,15 @@ function ConstructorContent() {
       setProdMsg("Eski narx (chegirmagacha) joriy narxdan katta bo'lishi kerak");
       return;
     }
+    const sendDiscount = discountReasonEnabled && numericCompare !== null;
+    const discountError = sendDiscount ? discountFormError(prodDiscount) : '';
+    if (discountError) {
+      setProdMsg(discountError);
+      return;
+    }
     if (prodSaving) return;
 
+    const discountFields = sendDiscount ? discountPayload(prodDiscount) : {};
     setProdMsg('');
     setProdSaving(true);
     const validCatId =
@@ -744,6 +762,7 @@ function ConstructorContent() {
         unit: prodUnit.trim() || null,
         image_url: prodImgs[0] ?? null,
         image_urls: prodImgs,
+        ...discountFields,
       };
       try {
         const updated = await updateProductApi(shop.slug, editingProductId, payload);
@@ -800,6 +819,7 @@ function ConstructorContent() {
         image_url: prodImgs[0] ?? undefined,
         image_urls: prodImgs,
         is_available: true,
+        ...discountFields,
       });
       const nextProds = [
         ...products,
@@ -1486,6 +1506,7 @@ function ConstructorContent() {
                 prodName={prodName}
                 prodPrice={prodPrice}
                 prodComparePrice={prodComparePrice}
+                prodDiscount={discountReasonEnabled ? prodDiscount : null}
                 prodUnit={prodUnit}
                 prodDesc={prodDesc}
                 prodImgs={prodImgs}
@@ -1497,6 +1518,7 @@ function ConstructorContent() {
                 setProdName={setProdName}
                 setProdPrice={setProdPrice}
                 setProdComparePrice={setProdComparePrice}
+                setProdDiscount={setProdDiscount}
                 setProdUnit={setProdUnit}
                 setProdDesc={setProdDesc}
                 setProdImgs={setProdImgs}
