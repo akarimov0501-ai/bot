@@ -157,10 +157,11 @@ _Hozircha bo'sh. Pastdagi shablondan nusxa oling._
 - [ ] Haqiqiy botda ikkinchi akkaunt mijoz bo'lib ulandi, tasdiqladi va eslatma oldi
 - [ ] Haqiqiy botda Excel fayl keldi
 - [ ] "O'chiq" holatida hech kimga ko'rinmasligi haqiqiy botda tekshirildi
-- [ ] **Hammaga yoqishdan oldin:** maxfiylik siyosatiga sotuvchi kiritgan mijoz ismi, telefoni va
-      qarzi hamda mijozga boradigan eslatmalar haqida band qo'shiladi
+- [x] Maxfiylik siyosatiga nasiya daftari haqida band yozildi (1.4, 2, 3 va 5-bo'limlar)
+- [ ] **Hammaga yoqishdan oldin:** maxfiylik siyosatidagi `[...]` joylar (operator nomi, STIR, aloqa)
+      to'ldiriladi va siyosat foydalanuvchilarga ko'rinadigan joyga chiqariladi
 
-**Hal qilinadigan savol:** 2-bosqich tarifi (hozir PRO va sinov davri).
+**Tarif qarori (2026-12-23):** 1-bosqich bepul, 2-bosqich PRO va sinov davrida.
 
 ### F-003: O'z domeni
 - **Kimga:** sotuvchi (faqat do'kon egasi)
