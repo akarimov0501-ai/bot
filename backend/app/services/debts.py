@@ -8,17 +8,19 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from fastapi import HTTPException
+from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.core.config import settings
 from app.db.base import utcnow
 from app.models.core import User
 from app.models.shop import ShopDebtEntry, ShopDebtor, ShopOrder
 from app.schemas.debts import DebtEntryOut, DebtorDetailOut, DebtorIn, DebtorOut, DebtSummaryOut, EntryKind
 from app.services.features import is_shop_feature_enabled
+from app.services.subscription import get_effective_plan
 
 FEATURE_KEY = "debt_ledger"
 REMINDERS_KEY = "debt_reminders"
@@ -37,6 +39,24 @@ def format_som(amount: Decimal) -> str:
 
 async def reminders_enabled(db: AsyncSession, shop_id: int) -> bool:
     return await is_shop_feature_enabled(db, shop_id, FEATURE_KEY, REMINDERS_KEY)
+
+
+async def has_extras_plan(db: AsyncSession, shop_id: int) -> bool:
+    """Daftarning o'zi bepul; ulash, xabarlar, chegara, buyurtmadan yozish va Excel PRO va sinovda."""
+    plan, _ = await get_effective_plan(db, "shop", shop_id)
+    return plan in ("trial", "pro")
+
+
+async def enforce_extras_plan(db: AsyncSession, shop_id: int) -> None:
+    if not await has_extras_plan(db, shop_id):
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail=f"Bu imkoniyat PRO tarifda ochiladi ({settings.PRO_SHOP_MONTHLY_PRICE:,} so'm/oy)",
+        )
+
+
+async def extras_active(db: AsyncSession, shop_id: int) -> bool:
+    return await reminders_enabled(db, shop_id) and await has_extras_plan(db, shop_id)
 
 
 @dataclass
@@ -212,6 +232,8 @@ async def create_debtor(
     phone: Optional[str],
     credit_limit: Optional[Decimal] = None,
 ) -> ShopDebtor:
+    if credit_limit is not None:
+        await enforce_extras_plan(db, shop_id)
     debtor = ShopDebtor(
         shop_id=shop_id,
         name=_clean_name(name),
@@ -227,7 +249,10 @@ async def update_debtor(db: AsyncSession, shop_id: int, debtor_id: int, payload:
     debtor = await _get_debtor(db, shop_id, debtor_id)
     debtor.name = _clean_name(payload.name)
     debtor.phone = normalize_phone(payload.phone)
-    if "credit_limit" in payload.model_fields_set:
+    if "credit_limit" in payload.model_fields_set and payload.credit_limit != debtor.credit_limit:
+        # Chegarani olib tashlash PRO tugaganda ham mumkin
+        if payload.credit_limit is not None:
+            await enforce_extras_plan(db, shop_id)
         debtor.credit_limit = payload.credit_limit
     await _commit_debtor(db)
 
@@ -265,7 +290,7 @@ async def add_entry(
     elif (
         debtor.credit_limit is not None
         and balance + amount > debtor.credit_limit
-        and await reminders_enabled(db, shop_id)
+        and await extras_active(db, shop_id)
     ):
         raise HTTPException(
             status_code=400,

@@ -22,13 +22,12 @@ from app.models.shop import Shop, ShopDebtEntry, ShopDebtor, ShopOrder
 from app.services.deal_alerts import collect_digests
 from app.services.deals import apply_due_deals
 from app.services.debts import (
+    extras_active,
     format_som,
     get_summary,
-    reminders_enabled,
     today_tashkent,
     unpaid_debts,
 )
-from app.services.subscription import get_effective_plan
 from app.services.telegram import send_main_bot_message
 
 logging.basicConfig(level=logging.INFO)
@@ -349,10 +348,7 @@ async def send_debt_reminders() -> int:
             shops.setdefault(debtor.shop_id, {}).setdefault(debtor.id, (debtor, []))[1].append(entry)
 
         for shop_id, debtors in shops.items():
-            if not await reminders_enabled(db, shop_id):
-                continue
-            plan, _ = await get_effective_plan(db, "shop", shop_id)
-            if plan == "unpaid":
+            if not await extras_active(db, shop_id):
                 continue
             shop = (await db.execute(select(Shop).where(Shop.id == shop_id))).scalar_one()
 
@@ -422,7 +418,7 @@ async def send_debt_reminders() -> int:
 
 async def _debt_report_line(db: AsyncSession, shop_id: int, day_start: datetime) -> str:
     """Kechki hisobot uchun nasiya qatori; bugun yozuv ham, qarz ham bo'lmasa, bo'sh."""
-    if not await reminders_enabled(db, shop_id):
+    if not await extras_active(db, shop_id):
         return ""
     rows = await db.execute(
         select(ShopDebtEntry.kind, func.sum(ShopDebtEntry.amount))

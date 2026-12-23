@@ -84,6 +84,7 @@ export function PlanBotTab(props: PlanBotTabProps) {
     : 'card';
   const [qrTab, setQrTab] = useState<'click_qr' | 'paynet_qr' | 'card'>(defaultQrTab);
   const marketEnabled = useFeature('marketplace');
+  const debtExtras = useFeature('debt_reminders');
   const [copiedCard, setCopiedCard] = useState(false);
 
   const activeQrTab =
@@ -178,6 +179,7 @@ export function PlanBotTab(props: PlanBotTabProps) {
                     </p>
                     <p className="mt-1">
                       <strong className="text-indigo-300">⚡ Maxsus PRO ({formatPrice(monthlyPrice)}/oy):</strong> Cheksiz mahsulot, cheksiz broadcast va 5 tagacha sub-bot.
+                      {debtExtras && ' Nasiya daftarida mijozga eslatma, chegara va Excel ham ochiladi.'}
                     </p>
                   </div>
                   {effectivePlan === 'unpaid' && (

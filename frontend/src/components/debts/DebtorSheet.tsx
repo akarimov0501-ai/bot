@@ -30,6 +30,8 @@ interface DebtorSheetProps {
   debtorId: number;
   /** Yozuv qo'shilgandan keyin server qaytargan ma'lumot: qayta so'ramaslik uchun. */
   initial?: DebtorDetail;
+  /** PRO imkoniyatlari ochiqmi: ulash, xabarlar va nasiya chegarasi. */
+  extras: boolean;
   onClose: () => void;
   onChanged: () => void;
   onAddEntry: (kind: DebtEntryKind, debtor: DebtorItem) => void;
@@ -39,6 +41,7 @@ export function DebtorSheet({
   slug,
   debtorId,
   initial,
+  extras,
   onClose,
   onChanged,
   onAddEntry,
@@ -98,7 +101,7 @@ export function DebtorSheet({
         {
           name: name.trim(),
           phone: phone.trim() || null,
-          ...(remindersEnabled && { credit_limit: creditLimit || null }),
+          ...(extras && { credit_limit: creditLimit || null }),
         },
         debtorId,
       ),
@@ -117,7 +120,7 @@ export function DebtorSheet({
           <form onSubmit={saveEdit} className="space-y-3" noValidate>
             <TextInput label="Mijoz ismi" value={name} onChange={setName} maxLength={128} />
             <TextInput label="Telefon (ixtiyoriy)" type="tel" value={phone} onChange={setPhone} maxLength={32} />
-            {remindersEnabled && (
+            {extras && (
               <AmountInput
                 label="Nasiya chegarasi (so'm)"
                 value={creditLimit}
@@ -154,7 +157,7 @@ export function DebtorSheet({
                   </div>
                 )
               )}
-              {remindersEnabled && debtor.credit_limit != null && (
+              {extras && debtor.credit_limit != null && (
                 <div className="mt-1 text-xs tabular-nums text-platform-muted">
                   Chegara: {formatPrice(Number(debtor.credit_limit))}
                 </div>
@@ -183,10 +186,11 @@ export function DebtorSheet({
                   Tahrirlash
                 </button>
               </div>
-              {remindersEnabled && (
+              {(extras || (remindersEnabled && debtor.telegram_linked)) && (
                 <TelegramLink
                   slug={slug}
                   debtor={debtor}
+                  active={extras}
                   busy={busy}
                   onUnlink={() => run(() => unlinkDebtorApi(slug, debtorId))}
                   onError={setError}

@@ -783,6 +783,8 @@ export interface DebtSummary {
   overdue_amount: string | number;
   active_debtors: number;
   debtors: DebtorItem[];
+  /** Qo'shimcha imkoniyatlar (PRO yoki sinov davri) ochiqmi. */
+  pro_active: boolean;
 }
 
 export interface DebtorDetail {
@@ -845,8 +847,10 @@ export function unlinkDebtorApi(slug: string, debtorId: number): Promise<DebtorD
 }
 
 /** Nasiyaga o'tkazilgan buyurtmalar ID lari. */
-export function fetchLedgerOrderIdsApi(slug: string): Promise<number[]> {
-  return request<number[]>(`${debtsPath(slug)}/orders`);
+export function fetchLedgerOrdersApi(
+  slug: string,
+): Promise<{ order_ids: number[]; can_add: boolean }> {
+  return request<{ order_ids: number[]; can_add: boolean }>(`${debtsPath(slug)}/orders`);
 }
 
 export function addOrderToLedgerApi(

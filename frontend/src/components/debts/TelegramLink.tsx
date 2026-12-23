@@ -6,13 +6,15 @@ import { errorText, primaryButtonClass, secondaryButtonClass } from './shared';
 interface TelegramLinkProps {
   slug: string;
   debtor: DebtorItem;
+  /** Mijozga xabarlar borayaptimi (PRO yoki sinov davri). */
+  active: boolean;
   busy: boolean;
   onUnlink: () => void;
   onError: (message: string) => void;
 }
 
 /** Mijozni Telegramga ulash: u o'z qarzini ko'radi, tasdiqlaydi va eslatma oladi. */
-export function TelegramLink({ slug, debtor, busy, onUnlink, onError }: TelegramLinkProps) {
+export function TelegramLink({ slug, debtor, active, busy, onUnlink, onError }: TelegramLinkProps) {
   const [link, setLink] = useState('');
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -21,7 +23,13 @@ export function TelegramLink({ slug, debtor, busy, onUnlink, onError }: Telegram
   if (debtor.telegram_linked) {
     return (
       <div className="flex items-center justify-between gap-3 border-t border-platform-border pt-1 text-xs">
-        <span className="font-semibold text-platform-success">Telegramga ulangan</span>
+        {active ? (
+          <span className="font-semibold text-platform-success">Telegramga ulangan</span>
+        ) : (
+          <span className="text-platform-muted">
+            Telegramga ulangan, lekin PRO tarifsiz xabar bormaydi
+          </span>
+        )}
         {confirming ? (
           <span className="flex gap-3">
             <button

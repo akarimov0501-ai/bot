@@ -21,6 +21,12 @@ class OrderDebtIn(BaseModel):
     due_date: Optional[date] = None
 
 
+class LedgerOrdersOut(BaseModel):
+    order_ids: list[int]
+    # PRO yoki sinov davri bo'lmasa, yangi buyurtma o'tkazib bo'lmaydi
+    can_add: bool
+
+
 class DebtInviteOut(BaseModel):
     link: str
 
@@ -64,6 +70,8 @@ class DebtSummaryOut(BaseModel):
     overdue_amount: Decimal
     active_debtors: int
     debtors: list[DebtorOut]
+    # Qo'shimcha imkoniyatlar (PRO yoki sinov davri) ochiqmi
+    pro_active: bool = False
 
 
 class DebtorDetailOut(BaseModel):
