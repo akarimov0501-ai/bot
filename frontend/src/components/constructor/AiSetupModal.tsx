@@ -2,68 +2,8 @@ import { useState } from 'react';
 import { CheckIcon, CopyIcon } from '@/components/ui/icons';
 import { addBlocks, createBlock, getHomeBlocks, normalizeBlocks } from '@/data/shopBlocks';
 import { getShopStyle, isShopStyle } from '@/data/shopStyles';
-import type {
-  BlockType,
-  Category,
-  FaqItem,
-  LayoutMode,
-  Product,
-  ShopBlock,
-  ShopStyle,
-  ThemeConfig,
-  ThemeMode,
-} from '@/types';
-
-export interface AiSetupPayload {
-  shop?: {
-    name?: string;
-    description?: string;
-    phone?: string;
-    address?: string;
-    delivery_fee?: number;
-    free_delivery_threshold?: number | null;
-    work_hours?: {
-      enabled?: boolean;
-      open?: string;
-      close?: string;
-    };
-  };
-  theme?: {
-    style?: ShopStyle;
-    mode?: ThemeMode;
-    primary_color?: string;
-    layout?: LayoutMode;
-  };
-  texts?: {
-    hero_title?: string;
-    hero_subtitle?: string;
-    announcement?: string;
-    add_to_cart_label?: string;
-    checkout_label?: string;
-    footer_note?: string;
-    about_text?: string;
-    faqs?: FaqItem[];
-  };
-  products?: Array<{
-    category?: string;
-    name: string;
-    price: number;
-    unit?: string;
-    description?: string;
-  }>;
-  blocks?: Array<{
-    type?: string;
-    title?: string;
-    text?: string;
-    button_label?: string;
-    /** Tugma olib boradigan kategoriya nomi. */
-    category?: string;
-    /** "featured" uchun mahsulot nomlari. */
-    products?: string[];
-    benefits?: unknown[];
-    ends_at?: string;
-  }>;
-}
+import { readAiSetup, type AiSetupPayload } from '@/data/aiSetup';
+import type { BlockType, Category, Product, ShopBlock, ThemeConfig } from '@/types';
 
 /** `withBlocks`: uslub va bloklar Tahrirxona funksiyasi bilan birga ochiladi. */
 export const buildSetupPrompt = (withBlocks: boolean) => `Sen Telegram do'kon konstruktori uchun yordamchisan. Men bilan oddiy o'zbek tilida gaplashib, do'konim ma'lumotlarini yig'ib ber.
@@ -71,6 +11,7 @@ export const buildSetupPrompt = (withBlocks: boolean) => `Sen Telegram do'kon ko
 QOIDALAR:
 1. Avval mendan birma-bir yoki qisqa ro'yxatda quyidagilarni so'ra:
    - Do'koningiz nomi va nima sotasiz?
+   - Telefon raqami va manzil?
    - Qisqa shior/tavsif va aksiya/e'lon bormi?
    - Ish vaqti (ochilish/yopilish) va yetkazib berish narxi (necha so'mdan bepul)?
 ${withBlocks ? `   - Dizayn uslubi: "classic" (hammaga mos), "minimal" (kiyim, aksessuar), "sweet" (tort, pishiriq), "premium" (zargarlik, atir, sovg'a) yoki "bazaar" (oziq-ovqat, xo'jalik)? Asosiy rang bo'yicha istagi bormi?
@@ -86,7 +27,8 @@ ${withBlocks ? `2. Bloklar ("blocks") faqat men aytgan ma'lumotdan tuziladi:
    - "countdown": faqat men aytgan aksiya va tugash vaqti bo'lsa (Toshkent vaqti).
    - Mijozlar fikrini o'ylab topma va qo'shma.
    - Ma'lumot yetmagan blokni tashlab ket.
-3` : '2'}. Men javob bergach, BARCHA matnlarni chiroyli sotuvchi uslubida yozib, oxirida FAQAT bitta yaroqli JSON blok qaytar (boshqa izohsiz):
+3` : '2'}. Men aytmagan telefon, manzil, narx yoki ish vaqtini o'ylab topma: o'sha maydonni JSON'dan tashlab ket. Narxlar faqat raqam bilan yoziladi (50000), ish vaqti "09:00" ko'rinishida.
+${withBlocks ? '4' : '3'}. Men javob bergach, BARCHA matnlarni chiroyli sotuvchi uslubida yozib, oxirida FAQAT bitta yaroqli JSON blok qaytar (boshqa izohsiz):
 
 \`\`\`json
 {
@@ -111,7 +53,6 @@ ${withBlocks ? `    "style": "classic",
     "announcement": "Yuqoridagi e'lon matni",
     "add_to_cart_label": "Savatga",
     "checkout_label": "Buyurtma berish",
-    "footer_note": "Pastki eslatma matni",
     "about_text": "Biz haqimizda qisqa matn",
     "faqs": [
       { "q": "Buyurtma qancha vaqtda yetkaziladi?", "a": "Shahar bo'ylab 1–2 soat ichida yetkazib beramiz." }
@@ -128,25 +69,6 @@ ${withBlocks ? `  ],
 ` : ''}  ]
 }
 \`\`\``;
-
-function extractJsonObject(raw: string): AiSetupPayload {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    throw new Error('JSON matnini kiriting');
-  }
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fenced ? fenced[1].trim() : trimmed;
-  const start = candidate.indexOf('{');
-  const end = candidate.lastIndexOf('}');
-  if (start === -1 || end === -1 || end <= start) {
-    throw new Error("Matn ichida yaroqli JSON ({ ... }) topilmadi");
-  }
-  const parsed = JSON.parse(candidate.slice(start, end + 1));
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error("JSON obyekt ko'rinishida bo'lishi kerak");
-  }
-  return parsed as AiSetupPayload;
-}
 
 export function applyThemeFromAi(
   prev: ThemeConfig,
@@ -194,16 +116,10 @@ export function applyThemeFromAi(
       ...(ai.texts?.announcement !== undefined ? { announcement: ai.texts.announcement } : {}),
       ...(ai.texts?.add_to_cart_label ? { add_to_cart_label: ai.texts.add_to_cart_label } : {}),
       ...(ai.texts?.checkout_label ? { checkout_label: ai.texts.checkout_label } : {}),
-      ...(ai.texts?.footer_note !== undefined ? { footer_note: ai.texts.footer_note } : {}),
+      // Vitrinada `footer_note` — do'kon manzili
+      ...(ai.shop?.address ? { footer_note: ai.shop.address } : {}),
       ...(ai.texts?.about_text !== undefined ? { about_text: ai.texts.about_text } : {}),
-      ...(Array.isArray(ai.texts?.faqs)
-        ? {
-            faqs: ai.texts.faqs
-              .filter((f) => f && typeof f.q === 'string' && typeof f.a === 'string' && f.q.trim() && f.a.trim())
-              .slice(0, 12)
-              .map((f) => ({ q: f.q.trim().slice(0, 240), a: f.a.trim().slice(0, 1000) })),
-          }
-        : {}),
+      ...(ai.texts?.faqs ? { faqs: ai.texts.faqs } : {}),
     },
   };
 }
@@ -261,10 +177,15 @@ export function applyBlocksFromAi(
   return addBlocks({ ...prev, blocks }, added);
 }
 
+export interface AiApplyResult {
+  message: string;
+  warnings: string[];
+}
+
 interface AiSetupModalProps {
   open: boolean;
   onClose: () => void;
-  onApply: (payload: AiSetupPayload) => Promise<string>;
+  onApply: (payload: AiSetupPayload) => Promise<AiApplyResult>;
   blocksEnabled: boolean;
 }
 
@@ -274,31 +195,35 @@ export function AiSetupModal({ open, onClose, onApply, blocksEnabled }: AiSetupM
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   if (!open) return null;
 
-  const handleCopyPrompt = () => {
-    navigator.clipboard?.writeText(buildSetupPrompt(blocksEnabled)).catch(() => {});
-    setCopiedPrompt(true);
-    setTimeout(() => setCopiedPrompt(false), 2000);
+  const handleCopyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(buildSetupPrompt(blocksEnabled));
+      setCopyFailed(false);
+      setCopiedPrompt(true);
+      setTimeout(() => setCopiedPrompt(false), 2000);
+    } catch {
+      setCopyFailed(true);
+    }
   };
 
   const handleApply = async () => {
     setError('');
     setSuccessMsg('');
-    let parsed: AiSetupPayload;
-    try {
-      parsed = extractJsonObject(rawJson);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "JSON formati noto'g'ri");
-      return;
-    }
-
+    setWarnings([]);
     setApplying(true);
     try {
-      const msg = await onApply(parsed);
-      setSuccessMsg(msg);
-      setRawJson('');
+      const { payload, warnings: skipped } = readAiSetup(rawJson);
+      const result = await onApply(payload);
+      const allWarnings = [...skipped, ...result.warnings];
+      setSuccessMsg(result.message);
+      setWarnings(allWarnings);
+      // Ogohlantirish bo'lsa matn qoladi: sotuvchi tuzatib, qayta qo'llashi mumkin
+      if (!allWarnings.length) setRawJson('');
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ma'lumotlarni qo'llashda xatolik");
     } finally {
@@ -346,6 +271,21 @@ export function AiSetupModal({ open, onClose, onApply, blocksEnabled }: AiSetupM
             <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-300">
               Promptni ChatGPT yoki Gemini ga tashlang. AI sizga oddiy savollar beradi va oxirida tayyor JSON yaratib beradi.
             </p>
+            {copyFailed && (
+              <div className="mt-2.5 space-y-1.5">
+                <p className="text-[11px] font-semibold text-amber-200">
+                  Nusxalab bo&apos;lmadi. Quyidagi matnni belgilab, qo&apos;lda nusxalang:
+                </p>
+                <textarea
+                  readOnly
+                  rows={5}
+                  aria-label="Prompt matni"
+                  value={buildSetupPrompt(blocksEnabled)}
+                  onFocus={(e) => e.target.select()}
+                  className="w-full rounded-lg border border-white/10 bg-zinc-950 px-3 py-2 font-mono text-[11px] text-zinc-200 outline-none focus:border-indigo-400"
+                />
+              </div>
+            )}
           </div>
 
           <div className="space-y-2">
@@ -370,6 +310,13 @@ export function AiSetupModal({ open, onClose, onApply, blocksEnabled }: AiSetupM
             <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
               ✅ {successMsg}
             </div>
+          )}
+          {warnings.length > 0 && (
+            <ul className="space-y-1 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-100">
+              {warnings.map((w) => (
+                <li key={w}>⚠️ {w}</li>
+              ))}
+            </ul>
           )}
 
           <div className="flex items-center justify-end gap-2 pt-1">

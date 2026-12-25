@@ -27,7 +27,12 @@ import {
 } from '@/api/client';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { StorefrontView } from '@/components/storefront/StorefrontView';
-import { AiSetupModal, applyBlocksFromAi, applyThemeFromAi, type AiSetupPayload } from '@/components/constructor/AiSetupModal';
+import {
+  AiSetupModal,
+  applyBlocksFromAi,
+  applyThemeFromAi,
+  type AiApplyResult,
+} from '@/components/constructor/AiSetupModal';
 import { MarketingPanel } from '@/components/constructor/MarketingPanel';
 import {
   EMPTY_DEAL,
@@ -45,6 +50,7 @@ import { ProductsTab } from '@/components/constructor/tabs/ProductsTab';
 import { PlanBotTab } from '@/components/constructor/tabs/PlanBotTab';
 import { useFeature } from '@/utils/features';
 import { SHOP_CATEGORY_TYPES, UZ_REGIONS, getDistrictsForRegion } from '@/data/constants';
+import { splitNewProducts, type AiSetupPayload } from '@/data/aiSetup';
 import { defaultTheme, demoShop, formatPrice } from '@/data/mock';
 import {
   addBlocks,
@@ -108,6 +114,7 @@ import type {
 const REGION_OPTIONS = UZ_REGIONS;
 
 const CATEGORY_TYPE_OPTIONS = SHOP_CATEGORY_TYPES;
+const MAX_AI_PRODUCTS = 15;
 
 const themePresets: {
   name: string;
@@ -922,36 +929,102 @@ function ConstructorContent() {
     }
   };
 
-  const handleApplyAiSetup = async (payload: AiSetupPayload): Promise<string> => {
+  /** AI mahsulotlarini bazaga yozadi. Bittasi o'tmasa qolganlari davom etadi, limit tugasa to'xtaydi. */
+  const addAiProducts = async (items: NonNullable<AiSetupPayload['products']>) => {
+    const warnings: string[] = [];
+    const { fresh, repeated } = splitNewProducts(items, products);
+    if (repeated) warnings.push(`${repeated} ta mahsulot do'konda bor, qayta qo'shilmadi`);
+    const batch = fresh.slice(0, MAX_AI_PRODUCTS);
+    if (fresh.length > batch.length) {
+      warnings.push(
+        `Bir martada ${MAX_AI_PRODUCTS} tagacha mahsulot qo'shiladi, ${fresh.length - batch.length} tasi qoldi. Qolganlari uchun yana bir marta qo'llang`,
+      );
+    }
+
+    const nextCats = [...categories];
+    const nextProds = [...products];
+    const failed: string[] = [];
+    for (const [index, item] of batch.entries()) {
+      try {
+        let category = item.category
+          ? nextCats.find((c) => c.name.trim().toLowerCase() === item.category?.toLowerCase())
+          : undefined;
+        if (item.category && !category) {
+          category = await createCategoryApi(shop.slug, {
+            name: item.category,
+            emoji: '📦',
+            sort_order: nextCats.length + 1,
+          });
+          nextCats.push(category);
+        }
+        const created = await createProductApi(shop.slug, {
+          category_id: category?.id ?? null,
+          name: item.name,
+          price: item.price,
+          unit: item.unit || '1 dona',
+          description: item.description ?? '',
+          emoji: '🛍',
+          is_available: true,
+        });
+        nextProds.push({ ...created, price: Number(created.price) });
+      } catch (e) {
+        const rejected = e instanceof ApiError && (e.status === 400 || e.status === 422);
+        if (rejected) {
+          failed.push(item.name);
+          continue;
+        }
+        // Tarif limiti, ruxsat yoki aloqa xatosi keyingi mahsulotda ham takrorlanadi
+        const reason = e instanceof ApiError ? e.message : "server bilan aloqa yo'q";
+        warnings.push(`${batch.length - index} ta mahsulot qo'shilmadi: ${reason}`);
+        break;
+      }
+    }
+    if (failed.length) warnings.push(`Server qabul qilmadi: ${failed.join(', ')}`);
+
+    const added = nextProds.length - products.length;
+    if (added || nextCats.length > categories.length) {
+      setCategories(nextCats);
+      setProducts(nextProds);
+      saveLocalCatalog(shop.slug, nextCats, nextProds);
+    }
+    return { added, warnings, categories: nextCats, products: nextProds };
+  };
+
+  const handleApplyAiSetup = async (payload: AiSetupPayload): Promise<AiApplyResult> => {
+    // Saqlab bo'lmaydigan do'konga qo'llab, "tayyor" deb aldamaymiz
+    if (authWarning) throw new Error(authWarning);
+    if (onlineLoaded && !isOwner) {
+      throw new Error("Siz bu do'konning egasi emassiz. O'z do'koningizni ochib tahrirlang.");
+    }
+    if (effectivePlan === 'unpaid') {
+      throw new Error("Do'konning sinov muddati tugagan. Avval «To'lov & Bot» bo'limida to'lov qiling.");
+    }
+
     const ai: AiSetupPayload = editorEnabled
       ? payload
       : { ...payload, blocks: undefined, theme: { ...payload.theme, style: undefined } };
+    const info = ai.shop;
     setShop((s) => {
       const nextTheme = applyThemeFromAi(s.theme_config, ai);
-      if (ai.shop?.phone && !nextTheme.texts.contact_phone) {
-        nextTheme.texts.contact_phone = ai.shop.phone;
+      if (info?.phone && !nextTheme.texts.contact_phone) {
+        nextTheme.texts.contact_phone = info.phone;
       }
-      if (ai.shop?.description && !nextTheme.texts.about_text) {
-        nextTheme.texts.about_text = ai.shop.description;
-      }
-      if (ai.shop?.address && !nextTheme.texts.footer_note) {
-        nextTheme.texts.footer_note = ai.shop.address;
+      if (info?.description && !nextTheme.texts.about_text) {
+        nextTheme.texts.about_text = info.description;
       }
       return {
         ...s,
-        ...(ai.shop?.name ? { name: ai.shop.name.trim() } : {}),
-        ...(typeof ai.shop?.delivery_fee === 'number' && ai.shop.delivery_fee >= 0
-          ? { delivery_fee: ai.shop.delivery_fee }
+        ...(info?.name ? { name: info.name } : {}),
+        ...(info?.delivery_fee !== undefined ? { delivery_fee: info.delivery_fee } : {}),
+        ...(info?.free_delivery_threshold !== undefined
+          ? { free_delivery_threshold: info.free_delivery_threshold }
           : {}),
-        ...(ai.shop?.free_delivery_threshold !== undefined
-          ? { free_delivery_threshold: ai.shop.free_delivery_threshold }
-          : {}),
-        ...(ai.shop?.work_hours
+        ...(info?.work_hours
           ? {
               work_hours_json: {
-                enabled: Boolean(ai.shop.work_hours.enabled ?? true),
-                open: ai.shop.work_hours.open || '09:00',
-                close: ai.shop.work_hours.close || '22:00',
+                enabled: info.work_hours.enabled,
+                open: info.work_hours.open ?? s.work_hours_json?.open ?? '09:00',
+                close: info.work_hours.close ?? s.work_hours_json?.close ?? '22:00',
                 days: s.work_hours_json?.days?.length
                   ? s.work_hours_json.days
                   : [1, 2, 3, 4, 5, 6, 7],
@@ -963,71 +1036,23 @@ function ConstructorContent() {
     });
     setSavedFlag('idle');
 
-    let addedProducts = 0;
-    let finalCats = categories;
-    let finalProds = products;
-    if (Array.isArray(ai.products) && ai.products.length > 0 && shop.id > 0) {
-      const catMap = new Map<string, number>();
-      for (const c of categories) {
-        catMap.set(c.name.trim().toLowerCase(), c.id);
-      }
-      const nextCats = [...categories];
-      const nextProds = [...products];
-
-      for (const item of ai.products.slice(0, 15)) {
-        if (!item?.name || typeof item.price !== 'number' || item.price <= 0) continue;
-        let catId: number | undefined;
-        const catName = item.category?.trim();
-        if (catName) {
-          const existingCatId = catMap.get(catName.toLowerCase());
-          if (existingCatId) {
-            catId = existingCatId;
-          } else {
-            try {
-              const createdCat = await createCategoryApi(shop.slug, {
-                name: catName,
-                emoji: '📦',
-                sort_order: nextCats.length + 1,
-              });
-              nextCats.push(createdCat);
-              catMap.set(catName.toLowerCase(), createdCat.id);
-              catId = createdCat.id;
-            } catch {
-              // Kategoriya yaratilmasa ham mahsulotni kategoriyasiz qo'shamiz
-            }
-          }
-        }
-        try {
-          const createdProd = await createProductApi(shop.slug, {
-            category_id: catId ?? null,
-            name: item.name.trim(),
-            price: item.price,
-            unit: item.unit?.trim() || '1 dona',
-            description: item.description?.trim() || '',
-            emoji: '🛍',
-            is_available: true,
-          });
-          nextProds.push(createdProd);
-          addedProducts += 1;
-        } catch {
-          break;
-        }
-      }
-      setCategories(nextCats);
-      setProducts(nextProds);
-      finalCats = nextCats;
-      finalProds = nextProds;
-    }
+    const catalog =
+      ai.products && shop.id > 0
+        ? await addAiProducts(ai.products)
+        : { added: 0, warnings: [], categories, products };
 
     // Bloklar mahsulotlardan keyin: "Tanlangan mahsulotlar" yangi yaratilganlariga ham bog'lanadi
     setShop((s) => ({
       ...s,
-      theme_config: applyBlocksFromAi(s.theme_config, ai, finalCats, finalProds),
+      theme_config: applyBlocksFromAi(s.theme_config, ai, catalog.categories, catalog.products),
     }));
 
-    return addedProducts > 0
-      ? `Matnlar, dizayn va ${addedProducts} ta mahsulot qo'shildi! Endi «Saqlash» tugmasini bosing.`
-      : `Do'kon matnlari va dizayni yangilandi! Endi «Saqlash» tugmasini bosing.`;
+    const parts: string[] = [];
+    if (catalog.added) parts.push(`${catalog.added} ta mahsulot qo'shildi va saqlandi.`);
+    if (ai.shop || ai.texts || ai.blocks || payload.theme) {
+      parts.push("Do'kon matnlari va dizayni yangilandi! Endi «Saqlash» tugmasini bosing.");
+    }
+    return { message: parts.join(' '), warnings: catalog.warnings };
   };
 
   const handleDeleteShop = async () => {
