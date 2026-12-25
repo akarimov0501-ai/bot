@@ -50,7 +50,7 @@ Telegram Mini App va Webhook faqat **HTTPS domen** bilan ishlaydi:
 1. **S3 Bucket ochish:**
    - S3 → **Create bucket** (masalan, `ecotizim-media-uz`, region: `eu-north-1`).
    - **Block Public Access:** Mini App rasmlarni to‘g‘ridan-to‘g‘ri S3’dan o‘qishi uchun *Block all public access* ni o‘chiring (yoki CloudFront OAC ishlating).
-   - **Bucket Policy** (faqat o‘qish uchun):
+   - **Bucket Policy** (faqat rasmlarni o‘qish uchun, boshqa fayllar yopiq qoladi):
      ```json
      {
        "Version": "2012-10-17",
@@ -60,15 +60,19 @@ Telegram Mini App va Webhook faqat **HTTPS domen** bilan ishlaydi:
            "Effect": "Allow",
            "Principal": "*",
            "Action": "s3:GetObject",
-           "Resource": "arn:aws:s3:::ecotizim-media-uz/*"
+           "Resource": "arn:aws:s3:::ecotizim-media-uz/*.webp"
          }
        ]
      }
      ```
    - **CORS sozlamasi:** `deploy/aws/s3-cors.json` tarkibini bucketning *Permissions → CORS* bo‘limiga joylang.
-2. **IAM Role (Access Key saqlamaslik uchun eng xavfsiz usul):**
+2. **Zaxira nusxalar uchun alohida YOPIQ bucket:**
+   - S3 → **Create bucket** (masalan, `ecotizim-backup-uz`). **Block all public access yoqilgan holida qolsin**, Bucket Policy va CORS qo‘shmang.
+   - *Management → Lifecycle rules*: `backups/pg/` prefiksidagi fayllar 30 kundan keyin o‘chsin.
+   - Bazani rasmlar bucketiga yuklamang: u hammaga ochiq, nusxada esa mijozlarning telefoni va manzili bor.
+3. **IAM Role (Access Key saqlamaslik uchun eng xavfsiz usul):**
    - IAM → **Roles → Create role → AWS service → EC2**.
-   - `deploy/aws/s3-iam-policy.json` ichidagi `YOUR_BUCKET_NAME` ni o‘z bucket nomingizga almashtirib Inline Policy qo‘shing.
+   - `deploy/aws/s3-iam-policy.json` ichidagi `YOUR_BUCKET_NAME` ni rasmlar bucketi, `YOUR_BACKUP_BUCKET_NAME` ni zaxira bucketi nomiga almashtirib Inline Policy qo‘shing.
    - EC2 Console → Instance → **Actions → Security → Modify IAM role** orqali ushbu rolni biriktiring.
 
 ---
@@ -94,6 +98,9 @@ sudo chmod 600 /swapfile
 sudo mkswap /swapfile
 sudo swapon /swapfile
 echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+
+# Zaxira nusxani S3 ga yuklash uchun AWS CLI
+sudo snap install aws-cli --classic
 ```
 
 ### 3.2. Loyihani GitHub'dan klonlash
@@ -131,6 +138,7 @@ openssl rand -hex 24
 - `S3_BUCKET` — bucket nomingiz (masalan `ecotizim-media-uz`).
 - `S3_REGION` — `eu-north-1` (yoki o‘z regioningiz).
 - `S3_PUBLIC_BASE_URL` — `https://ecotizim-media-uz.s3.eu-north-1.amazonaws.com`.
+- `BACKUP_S3_BUCKET` — zaxira nusxalar uchun yopiq bucket (masalan `ecotizim-backup-uz`), `S3_BUCKET` bilan bir xil bo‘lmasin.
 - `CORS_ORIGINS` — `["https://bot.domeningiz.uz","https://web.telegram.org"]`.
 
 *(Agar EC2 IAM Role o‘rniga IAM User kaliti ishlatsangiz, `S3_ACCESS_KEY_ID` va `S3_SECRET_ACCESS_KEY` ni ham to‘ldiring).*
@@ -197,7 +205,30 @@ docker compose --env-file backend/.env -f docker-compose.prod.yml logs -f --tail
 0 3 1 * * cd /home/ubuntu/bot && docker run --rm -v "$(pwd)/deploy/certbot/conf:/etc/letsencrypt" -v "$(pwd)/deploy/certbot/www:/var/www/certbot" certbot/certbot renew --quiet && docker compose --env-file backend/.env -f docker-compose.prod.yml restart nginx
 ```
 
-### Kunlik PostgreSQL zaxira nusxasi (Backup → S3)
+### Kunlik PostgreSQL zaxira nusxasi (Backup → yopiq S3 bucket)
+`backend/.env` da `BACKUP_S3_BUCKET` va `ADMIN_TELEGRAM_IDS` to‘ldirilgan bo‘lsin. Avval bir marta qo‘lda ishga tushiring:
 ```bash
-0 4 * * * cd /home/ubuntu/bot && docker compose --env-file backend/.env -f docker-compose.prod.yml exec -T postgres pg_dump -U ecotizim ecotizim | gzip > /tmp/ecotizim_$(date +\%F).sql.gz && aws s3 cp /tmp/ecotizim_$(date +\%F).sql.gz s3://ecotizim-media-uz/backups/ && rm /tmp/ecotizim_*.sql.gz
+bash deploy/aws/backup-db.sh
 ```
+Telegramga ✅ xabari kelsa, `crontab -e` orqali har kuni 04:00 ga qo‘ying:
+```cron
+0 4 * * * bash /home/ubuntu/bot/deploy/aws/backup-db.sh >> /home/ubuntu/ecotizim-backup.log 2>&1
+```
+- Xato bo‘lsa, Telegramga ❌ xabari keladi. Umuman xabar kelmasa ham tekshiring: cron yoki server ishlamayotgan bo‘lishi mumkin.
+- Oxirgi 7 kunlik nusxalar serverda ham turadi: `~/ecotizim-backups`.
+- `FERNET_KEY` nusxaga kirmaydi. Uni alohida xavfsiz joyda saqlang, usiz ulangan sub-botlarning tokenlarini ochib bo‘lmaydi.
+
+**Nusxa ochilishini tekshirish** (asosiy bazaga tegmaydi, oyda bir marta qilib turing):
+```bash
+COMPOSE="docker compose --env-file backend/.env -f docker-compose.prod.yml"
+FILE=$(ls -t ~/ecotizim-backups/ecotizim_*.sql.gz | head -1)
+$COMPOSE exec -T postgres createdb -U ecotizim restore_test
+gunzip -c "$FILE" | $COMPOSE exec -T postgres psql -q -v ON_ERROR_STOP=1 -U ecotizim restore_test
+$COMPOSE exec -T postgres psql -U ecotizim restore_test -c "select count(*) from shops"
+$COMPOSE exec -T postgres dropdb -U ecotizim restore_test
+```
+
+> **Eski qo‘llanma bo‘yicha sozlangan serverda:** oldingi cron bazani hammaga ochiq rasmlar bucketiga yuklagan.
+> 1. `crontab -e` dan eski qatorni olib tashlang.
+> 2. Bucket Policy ni 2.3-banddagi yangi ko‘rinishga o‘tkazing (faqat `*.webp`).
+> 3. `aws s3 ls s3://ecotizim-media-uz/backups/ --recursive` bilan qolgan nusxalarni ko‘ring, keraklisini yopiq bucketga ko‘chiring va ochiq bucketdan o‘chiring.
