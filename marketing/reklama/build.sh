@@ -2,7 +2,8 @@
 # Reklama videosini qayta yig'ish: ../reklama-9x16.mp4
 # Oldin frontendni ishga tushiring: cd frontend && npx vite --port 4173 --host 127.0.0.1
 # Kerak: node + playwright (chromium), python3 + numpy, ffmpeg
-# Bot nomini yakuniy kadrga chiqarish: HANDLE=BotUsername ./build.sh
+# Yakuniy kadrdagi bot nomi: @sotuvxona_bot (boshqasi uchun: HANDLE=BotUsername ./build.sh)
+# Diktor ovozini qo'shish: python3 ovoz.py
 set -euo pipefail
 cd "$(dirname "$0")"
 [ -d node_modules ] || npm install --no-audit --no-fund
