@@ -107,6 +107,31 @@ function computeAccessibleMuted(textHex: string, cardHex: string): string {
   return textHex;
 }
 
+/**
+ * Asosiy rangdagi matn (narx, havola) uchun rang. Sotuvchi och rang tanlasa, o'qiladigan
+ * bo'lguncha matn rangiga yaqinlashtiriladi; tugma foni esa tanlangan rangda qoladi.
+ */
+function computePrimaryText(
+  primary: string,
+  text: string,
+  surfaces: string[],
+  softAlpha: number,
+): string {
+  const primaryRgb = parseHex(primary);
+  const textRgb = parseHex(text);
+  if (!primaryRgb || !textRgb) return primary;
+
+  const backgrounds = surfaces.flatMap((hex) => {
+    const rgb = parseHex(hex);
+    return rgb ? [hex, toHex(mixRgb(primaryRgb, rgb, softAlpha))] : [];
+  });
+  for (let step = 20; step > 0; step -= 1) {
+    const candidate = toHex(mixRgb(primaryRgb, textRgb, step / 20));
+    if (backgrounds.every((bg) => contrastRatio(candidate, bg) >= 4.5)) return candidate;
+  }
+  return text;
+}
+
 function computeSurface2(textHex: string, cardHex: string, lightBg: boolean): string {
   const textRgb = parseHex(textHex);
   const cardRgb = parseHex(cardHex);
@@ -117,6 +142,7 @@ function computeSurface2(textHex: string, cardHex: string, lightBg: boolean): st
 export type ShopCssVars = React.CSSProperties & {
   '--shop-primary'?: string;
   '--shop-on-primary'?: string;
+  '--shop-primary-text'?: string;
   '--shop-primary-soft'?: string;
   '--shop-primary-glow'?: string;
   '--shop-bg'?: string;
@@ -186,10 +212,12 @@ function resolveEffectivePalette(theme: ThemeConfig, systemDark: boolean) {
 export function buildCssVars(theme: ThemeConfig, systemDark = readSystemPrefersDark()): ShopCssVars {
   const p = resolveEffectivePalette(theme, systemDark);
   const fonts = getShopStyle(theme.theme.style).fonts;
+  const softAlpha = p.lightBg ? 0.12 : 0.18;
   return {
     '--shop-primary': p.primary,
     '--shop-on-primary': p.onPrimary,
-    '--shop-primary-soft': rgbaFromHex(p.primary, p.lightBg ? 0.12 : 0.18),
+    '--shop-primary-text': computePrimaryText(p.primary, p.text, [p.card, p.bg], softAlpha),
+    '--shop-primary-soft': rgbaFromHex(p.primary, softAlpha),
     '--shop-primary-glow': rgbaFromHex(p.primary, 0.28),
     '--shop-bg': p.bg,
     '--shop-card': p.card,

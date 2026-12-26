@@ -35,6 +35,12 @@ export interface WebApp {
       event?: { responseUnsafe?: { contact?: { phone_number?: string; first_name?: string } } },
     ) => void,
   ) => void;
+  BackButton?: {
+    show: () => void;
+    hide: () => void;
+    onClick: (callback: () => void) => void;
+    offClick: (callback: () => void) => void;
+  };
   HapticFeedback?: {
     impactOccurred?: (style: 'light' | 'medium' | 'heavy' | 'rigid' | 'soft') => void;
     notificationOccurred?: (type: 'error' | 'success' | 'warning') => void;
@@ -111,6 +117,19 @@ export function syncShopThemeColors(primary: string, background: string): void {
   } catch {
     // Muhitni buzmaslik uchun jim o'tkazib yuboramiz.
   }
+}
+
+/** Telegram sarlavhasidagi "orqaga" tugmasini ko'rsatadi. Qaytgan funksiya uni yashiradi. */
+export function showBackButton(onBack: () => void): () => void {
+  const wa = getWebApp();
+  const button = wa?.BackButton;
+  if (!button || !isTelegram() || !wa?.isVersionAtLeast?.('6.1')) return () => {};
+  button.onClick(onBack);
+  button.show();
+  return () => {
+    button.offClick(onBack);
+    button.hide();
+  };
 }
 
 /** Brauzerda (Telegram tashqarisida) ko'rish uchun demo foydalanuvchi. */

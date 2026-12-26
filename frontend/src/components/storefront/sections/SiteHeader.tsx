@@ -74,7 +74,7 @@ export function SiteHeader({
             {logo ? (
               <img src={logo} alt="" className="h-full w-full object-cover" />
             ) : (
-              <StoreIcon className="text-[var(--shop-primary)]" />
+              <StoreIcon className="text-[var(--shop-primary-text)]" />
             )}
           </span>
           <span className="shop-heading truncate text-base font-extrabold tracking-tight">

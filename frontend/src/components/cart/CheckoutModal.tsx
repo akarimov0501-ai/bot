@@ -31,6 +31,9 @@ import {
   XIcon,
 } from '@/components/ui/icons';
 import type { Order, PaymentMethod, PickupType, Shop } from '@/types';
+import { useOverlayBack } from '@/utils/overlayBack';
+import { getShopOpenStatus } from '@/utils/workHours';
+import { ClosedNotice } from './ClosedNotice';
 
 interface CheckoutModalProps {
   open: boolean;
@@ -72,6 +75,7 @@ async function compressReceiptLocally(file: File, maxDim = 900): Promise<string>
 export function CheckoutModal({ open, onClose, onPriceChanged, shop }: CheckoutModalProps) {
   const { items, totalPrice, clear } = useCart();
   const { cssVars, theme } = useTheme();
+  useOverlayBack(open, onClose);
 
   const cardEnabled = Boolean(shop.payment_card_enabled && shop.payment_card_number);
 
@@ -131,6 +135,8 @@ export function CheckoutModal({ open, onClose, onPriceChanged, shop }: CheckoutM
   }, [open, shop.payment_cash_enabled, cardEnabled]);
 
   if (!open) return null;
+
+  const openStatus = getShopOpenStatus(shop.work_hours_json);
 
   const handleShareContact = async () => {
     setContactLoading(true);
@@ -390,7 +396,10 @@ export function CheckoutModal({ open, onClose, onPriceChanged, shop }: CheckoutM
               </div>
               <p className="mt-4 font-mono text-xl font-extrabold">#{placedOrder.number}</p>
               <p className="mt-1 text-sm text-[var(--shop-muted)]">
-                Buyurtmangiz sotuvchiga yuborildi. Tez orada bog'lanishadi.
+                Buyurtmangiz sotuvchiga yuborildi.{' '}
+                {openStatus && !openStatus.isOpen && openStatus.opensLabel
+                  ? `Do'kon hozir yopiq, ish vaqti ${openStatus.opensLabel} boshlanadi.`
+                  : "Tez orada bog'lanishadi."}
               </p>
               <div className="mt-5 w-full divide-y divide-[var(--shop-border)] rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] px-4 py-1 text-left text-sm">
                 {(placedOrder.discount_amount ?? 0) > 0 && (
@@ -420,7 +429,7 @@ export function CheckoutModal({ open, onClose, onPriceChanged, shop }: CheckoutM
             {trackToken && (
               <Link
                 to={orderTrackPath(trackToken)}
-                className="mb-2.5 flex min-h-[48px] items-center justify-center rounded-[var(--shop-radius)] border border-[var(--shop-primary)] bg-[var(--shop-primary-soft)] px-4 text-sm font-bold text-[var(--shop-primary)]"
+                className="mb-2.5 flex min-h-[48px] items-center justify-center rounded-[var(--shop-radius)] border border-[var(--shop-primary)] bg-[var(--shop-primary-soft)] px-4 text-sm font-bold text-[var(--shop-primary-text)]"
               >
                 Buyurtma holatini kuzatish
               </Link>
@@ -432,6 +441,7 @@ export function CheckoutModal({ open, onClose, onPriceChanged, shop }: CheckoutM
         ) : (
           <div className="flex-1 overflow-y-auto px-5">
             <div className="space-y-4 pb-4">
+              <ClosedNotice shop={shop} />
               <Section title="Qabul turi">
                 <div className="grid grid-cols-2 gap-2.5">
                   <OptionCard
@@ -460,13 +470,13 @@ export function CheckoutModal({ open, onClose, onPriceChanged, shop }: CheckoutM
                     {remainingForFree > 0 ? (
                       <>
                         🚚 Bepul yetkazib berish uchun yana{' '}
-                        <span className="font-extrabold text-[var(--shop-primary)]">
+                        <span className="font-extrabold text-[var(--shop-primary-text)]">
                           {formatPrice(remainingForFree)}
                         </span>{' '}
                         qo&apos;shing
                       </>
                     ) : (
-                      <span className="text-[var(--shop-primary)]">
+                      <span className="text-[var(--shop-primary-text)]">
                         🎉 Buyurtmangiz bepul yetkazib beriladi!
                       </span>
                     )}
@@ -592,7 +602,7 @@ export function CheckoutModal({ open, onClose, onPriceChanged, shop }: CheckoutM
                       </button>
                     </div>
                     {copied && (
-                      <p className="mt-2 text-xs font-semibold text-[var(--shop-primary)]">
+                      <p className="mt-2 text-xs font-semibold text-[var(--shop-primary-text)]">
                         Karta raqami nusxalandi
                       </p>
                     )}
@@ -610,7 +620,7 @@ export function CheckoutModal({ open, onClose, onPriceChanged, shop }: CheckoutM
                           <button
                             type="button"
                             onClick={() => setReceiptUrl('')}
-                            className="text-xs font-semibold text-[var(--shop-primary)]"
+                            className="text-xs font-semibold text-[var(--shop-primary-text)]"
                           >
                             O'chirish
                           </button>
@@ -655,7 +665,7 @@ export function CheckoutModal({ open, onClose, onPriceChanged, shop }: CheckoutM
                       type="button"
                       onClick={handleShareContact}
                       disabled={contactLoading}
-                      className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[var(--shop-radius)] border border-[var(--shop-primary)] bg-[var(--shop-primary-soft)] px-3.5 text-xs font-bold text-[var(--shop-primary)] disabled:opacity-50"
+                      className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-[var(--shop-radius)] border border-[var(--shop-primary)] bg-[var(--shop-primary-soft)] px-3.5 text-xs font-bold text-[var(--shop-primary-text)] disabled:opacity-50"
                     >
                       <PhoneIcon />
                       {contactLoading ? '...' : 'Ulashish'}
@@ -701,7 +711,7 @@ export function CheckoutModal({ open, onClose, onPriceChanged, shop }: CheckoutM
                 {promoResult && (
                   <p
                     className={`mt-1.5 text-xs font-semibold ${
-                      promoResult.valid ? 'text-[var(--shop-primary)]' : 'text-[var(--shop-danger)]'
+                      promoResult.valid ? 'text-[var(--shop-primary-text)]' : 'text-[var(--shop-danger)]'
                     }`}
                   >
                     {promoResult.message}
@@ -732,7 +742,7 @@ export function CheckoutModal({ open, onClose, onPriceChanged, shop }: CheckoutM
                   <span className="tabular-nums">{formatPrice(totalPrice)}</span>
                 </div>
                 {discountAmount > 0 && (
-                  <div className="flex items-center justify-between font-semibold text-[var(--shop-primary)]">
+                  <div className="flex items-center justify-between font-semibold text-[var(--shop-primary-text)]">
                     <span>Chegirma ({promoResult?.code})</span>
                     <span className="tabular-nums">-{formatPrice(discountAmount)}</span>
                   </div>
@@ -749,7 +759,7 @@ export function CheckoutModal({ open, onClose, onPriceChanged, shop }: CheckoutM
               <span className="text-xs font-medium text-[var(--shop-muted)]">
                 {items.length} ta mahsulot · Jami
               </span>
-              <span className="text-lg font-extrabold tabular-nums text-[var(--shop-primary)]">
+              <span className="text-lg font-extrabold tabular-nums text-[var(--shop-primary-text)]">
                 {formatPrice(finalTotal)}
               </span>
             </div>
@@ -813,7 +823,7 @@ function OptionCard({
           : 'border-[var(--shop-border)] bg-[var(--shop-card)]'
       }`}
     >
-      <span className={`text-lg ${active ? 'text-[var(--shop-primary)]' : 'text-[var(--shop-muted)]'}`}>
+      <span className={`text-lg ${active ? 'text-[var(--shop-primary-text)]' : 'text-[var(--shop-muted)]'}`}>
         {icon}
       </span>
       <span className="text-sm font-bold leading-tight">{title}</span>
@@ -836,7 +846,7 @@ function Row({
       <span className="text-xs text-[var(--shop-muted)]">{label}</span>
       <span
         className={`font-bold tabular-nums ${
-          highlight ? 'text-[var(--shop-primary)]' : ''
+          highlight ? 'text-[var(--shop-primary-text)]' : ''
         }`}
       >
         {value}

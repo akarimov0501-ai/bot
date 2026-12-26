@@ -31,7 +31,7 @@ const CLASSIC_SKIN: CardSkin = {
   shellInCart:
     'border-[color-mix(in_srgb,var(--shop-primary)_50%,transparent)] bg-[var(--shop-card)] shadow-[0_8px_24px_-12px_var(--shop-primary-glow)]',
   title: 'font-bold',
-  price: 'text-[var(--shop-primary)]',
+  price: 'text-[var(--shop-primary-text)]',
   discount: 'rounded-full bg-[#B85D3B]',
   addIcon:
     'rounded-full bg-[var(--shop-primary)] text-[var(--shop-on-primary)] shadow-[0_6px_16px_-4px_var(--shop-primary-glow)] hover:brightness-110',
@@ -49,7 +49,7 @@ const cardSkins: Record<ShopStyle, CardSkin> = {
     title: 'font-semibold',
     price: 'text-[var(--shop-text)]',
     addIcon:
-      'rounded-full border border-[var(--shop-primary)] text-[var(--shop-primary)] hover:bg-[var(--shop-primary-soft)]',
+      'rounded-full border border-[var(--shop-primary)] text-[var(--shop-primary-text)] hover:bg-[var(--shop-primary-soft)]',
     gridMedia: 'aspect-square rounded-[var(--shop-radius)]',
     gridBody: 'px-0.5 pb-2 pt-2.5',
     gridTitle: 'line-clamp-2 text-sm',
@@ -71,7 +71,7 @@ const cardSkins: Record<ShopStyle, CardSkin> = {
     title: 'font-semibold',
     discount: 'bg-[#8A2F2F]',
     addIcon:
-      'rounded-full border border-[var(--shop-primary)] text-[var(--shop-primary)] hover:bg-[var(--shop-primary-soft)]',
+      'rounded-full border border-[var(--shop-primary)] text-[var(--shop-primary-text)] hover:bg-[var(--shop-primary-soft)]',
     gridMedia: 'aspect-[3/4]',
     gridBody: 'px-0.5 pb-3 pt-3',
     gridTitle: 'line-clamp-2 text-base',
@@ -84,7 +84,7 @@ const cardSkins: Record<ShopStyle, CardSkin> = {
     discount: 'rounded bg-[#C81E1E]',
     gridBody: 'p-2.5',
     gridTitle: 'line-clamp-2 text-[13px]',
-    wide: { pricePosition: 'top', price: 'text-lg' },
+    wide: { pricePosition: 'top', price: 'text-base min-[375px]:text-lg' },
   },
 };
 
@@ -138,7 +138,7 @@ export function ProductSection({
           <button
             type="button"
             onClick={onResetFilters}
-            className="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--shop-primary)] transition hover:bg-[var(--shop-primary-soft)]"
+            className="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--shop-primary-text)] transition hover:bg-[var(--shop-primary-soft)]"
           >
             Hammasi
           </button>
@@ -208,7 +208,7 @@ export function ProductImage({
           'linear-gradient(135deg, color-mix(in srgb, var(--shop-primary) 30%, var(--shop-card)), var(--shop-surface-2))',
       }}
     >
-      <StoreIcon className="text-3xl text-[var(--shop-primary)] opacity-75" />
+      <StoreIcon className="text-3xl text-[var(--shop-primary-text)] opacity-75" />
     </div>
   );
 }
@@ -346,6 +346,17 @@ export function ProductQtyControl({
   );
 }
 
+/** Raqam bo'linmaydi; tor kartada "so'm" keyingi qatorga tushadi. */
+function PriceText({ value }: { value: number }) {
+  const text = formatPrice(value);
+  const split = text.lastIndexOf(' ');
+  return (
+    <>
+      <span className="whitespace-nowrap">{text.slice(0, split)}</span> {text.slice(split + 1)}
+    </>
+  );
+}
+
 export function ProductCard({
   product,
   layout,
@@ -434,22 +445,24 @@ export function ProductCard({
             <DealBadge product={product} />
           </div>
 
-          <div className="mt-2.5 flex items-center justify-between gap-2">
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-baseline gap-1.5">
               <span
-                className={`whitespace-nowrap text-sm font-extrabold tabular-nums ${
+                className={`text-sm font-extrabold tabular-nums ${
                   unavailable ? 'line-through text-[var(--shop-muted)]' : skin.price
                 }`}
               >
-                {formatPrice(product.price)}
+                <PriceText value={product.price} />
               </span>
               {hasDiscount && (
-                <span className="whitespace-nowrap text-[11px] font-semibold tabular-nums line-through text-[var(--shop-muted)]">
-                  {formatPrice(compareAt)}
+                <span className="text-[11px] font-semibold tabular-nums line-through text-[var(--shop-muted)]">
+                  <PriceText value={compareAt} />
                 </span>
               )}
             </div>
-            <ProductQtyControl product={product} addLabel={addLabel} mode="compact" />
+            <div className="ml-auto">
+              <ProductQtyControl product={product} addLabel={addLabel} mode="compact" />
+            </div>
           </div>
         </div>
       </article>
@@ -504,22 +517,24 @@ export function ProductCard({
             </p>
           )}
           <DealBadge product={product} />
-          <div className="mt-auto flex items-center justify-between gap-3 pt-3">
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-3">
             <div className="flex flex-wrap items-baseline gap-2">
               <span
-                className={`whitespace-nowrap text-base font-extrabold tabular-nums ${
+                className={`text-base font-extrabold tabular-nums ${
                   unavailable ? 'line-through text-[var(--shop-muted)]' : skin.price
                 }`}
               >
-                {formatPrice(product.price)}
+                <PriceText value={product.price} />
               </span>
               {hasDiscount && (
-                <span className="whitespace-nowrap text-xs font-semibold tabular-nums line-through text-[var(--shop-muted)]">
-                  {formatPrice(compareAt)}
+                <span className="text-xs font-semibold tabular-nums line-through text-[var(--shop-muted)]">
+                  <PriceText value={compareAt} />
                 </span>
               )}
             </div>
-            <ProductQtyControl product={product} addLabel={addLabel} mode="button" />
+            <div className="ml-auto">
+              <ProductQtyControl product={product} addLabel={addLabel} mode="button" />
+            </div>
           </div>
         </div>
       </article>
@@ -530,15 +545,15 @@ export function ProductCard({
   const widePrice = skin.wide && (
     <div className={`flex flex-wrap items-baseline gap-x-1.5 ${skin.wide.price}`}>
       <span
-        className={`whitespace-nowrap font-extrabold tabular-nums ${
+        className={`font-extrabold tabular-nums ${
           unavailable ? 'line-through text-[var(--shop-muted)]' : skin.price
         }`}
       >
-        {formatPrice(product.price)}
+        <PriceText value={product.price} />
       </span>
       {hasDiscount && (
-        <span className="whitespace-nowrap text-[11px] font-semibold tabular-nums line-through text-[var(--shop-muted)]">
-          {formatPrice(compareAt)}
+        <span className="text-[11px] font-semibold tabular-nums line-through text-[var(--shop-muted)]">
+          <PriceText value={compareAt} />
         </span>
       )}
     </div>
@@ -611,8 +626,8 @@ export function ProductCard({
             </>
           ) : unavailable ? (
             <div className="flex items-center justify-between gap-1.5">
-              <span className="whitespace-nowrap text-xs font-bold tabular-nums line-through text-[var(--shop-muted)]">
-                {formatPrice(product.price)}
+              <span className="text-xs font-bold tabular-nums line-through text-[var(--shop-muted)]">
+                <PriceText value={product.price} />
               </span>
               <span className="text-[10px] font-semibold text-[var(--shop-muted)]">
                 Mavjud emas
@@ -621,30 +636,32 @@ export function ProductCard({
           ) : inCart ? (
             <div className="space-y-2">
               <div className="flex flex-wrap items-baseline gap-1.5">
-                <span className={`whitespace-nowrap text-[13px] font-extrabold tabular-nums ${skin.price} sm:text-sm`}>
-                  {formatPrice(product.price)}
+                <span className={`text-[13px] font-extrabold tabular-nums ${skin.price} sm:text-sm`}>
+                  <PriceText value={product.price} />
                 </span>
                 {hasDiscount && (
-                  <span className="whitespace-nowrap text-[10.5px] font-semibold tabular-nums line-through text-[var(--shop-muted)]">
-                    {formatPrice(compareAt)}
+                  <span className="text-[10.5px] font-semibold tabular-nums line-through text-[var(--shop-muted)]">
+                    <PriceText value={compareAt} />
                   </span>
                 )}
               </div>
               <ProductQtyControl product={product} addLabel={addLabel} mode="full" />
             </div>
           ) : (
-            <div className="flex items-center justify-between gap-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="min-w-0">
-                <span className={`block whitespace-nowrap text-[12.5px] font-extrabold tracking-tight tabular-nums ${skin.price} min-[375px]:text-[13.5px]`}>
-                  {formatPrice(product.price)}
+                <span className={`block text-[12.5px] font-extrabold tracking-tight tabular-nums ${skin.price} min-[375px]:text-[13.5px]`}>
+                  <PriceText value={product.price} />
                 </span>
                 {hasDiscount && (
-                  <span className="block whitespace-nowrap text-[10px] font-semibold tabular-nums line-through text-[var(--shop-muted)]">
-                    {formatPrice(compareAt)}
+                  <span className="block text-[10px] font-semibold tabular-nums line-through text-[var(--shop-muted)]">
+                    <PriceText value={compareAt} />
                   </span>
                 )}
               </div>
-              <ProductQtyControl product={product} addLabel={addLabel} mode="compact" />
+              <div className="ml-auto">
+                <ProductQtyControl product={product} addLabel={addLabel} mode="compact" />
+              </div>
             </div>
           )}
         </div>

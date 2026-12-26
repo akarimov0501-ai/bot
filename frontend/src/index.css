@@ -38,6 +38,7 @@
   /* Default Storefront Tokens */
   --shop-primary: #1a6b72;
   --shop-on-primary: #ffffff;
+  --shop-primary-text: #1a6b72;
   --shop-primary-soft: rgba(26, 107, 114, 0.12);
   --shop-primary-glow: rgba(26, 107, 114, 0.24);
   --shop-bg: #eef2f5;

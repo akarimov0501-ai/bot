@@ -31,8 +31,12 @@ function chipClass(style: ShopStyle, active: boolean): string {
   } ${active ? skin.active : skin.idle}`;
 }
 
+/** Kategoriyasiz do'konda qidiruv faqat ro'yxat bir ekrandan oshganda kerak. */
+const MIN_PRODUCTS_FOR_SEARCH = 6;
+
 export function CategorySection({
   categories,
+  productCount,
   active,
   onSelect,
   searchQuery,
@@ -40,6 +44,7 @@ export function CategorySection({
   interactive,
 }: {
   categories: Category[];
+  productCount: number;
   active: number | null;
   onSelect: (id: number | null) => void;
   searchQuery: string;
@@ -47,15 +52,17 @@ export function CategorySection({
   interactive: boolean;
 }) {
   const { style } = useTheme().theme.theme;
-  if (!categories.length) return null;
+  const hasCategories = categories.length > 0;
+  if (!hasCategories && !(interactive && productCount >= MIN_PRODUCTS_FOR_SEARCH)) return null;
   return (
     <section
+      id="shop-filters"
       className={`sticky top-0 z-30 border-b ${
         style === 'classic' ? 'border-[var(--shop-border)]/70' : 'border-[var(--shop-border)]'
       } bg-[color-mix(in_srgb,var(--shop-bg)_88%,transparent)] pt-3 pb-2.5 backdrop-blur-xl`}
     >
       {interactive && (
-        <div className="px-4 pb-2.5">
+        <div className={hasCategories ? 'px-4 pb-2.5' : 'px-4'}>
           <div className="relative flex items-center">
             <SearchIcon className="pointer-events-none absolute left-3.5 text-sm text-[var(--shop-muted)]" />
             <input
@@ -82,33 +89,35 @@ export function CategorySection({
         </div>
       )}
 
-      <div className="no-scrollbar scroll-x-strip flex snap-x gap-2 overflow-x-auto scroll-px-4 px-4">
-        <button
-          type="button"
-          onClick={() => {
-            onSelect(null);
-            haptic('impact');
-          }}
-          className={chipClass(style, active === null)}
-        >
-          Barchasi
-        </button>
-        {categories.map((c) => (
+      {hasCategories && (
+        <div className="no-scrollbar scroll-x-strip flex snap-x gap-2 overflow-x-auto scroll-px-4 px-4">
           <button
-            key={c.id}
             type="button"
             onClick={() => {
-              onSelect(c.id);
+              onSelect(null);
               haptic('impact');
             }}
-            className={chipClass(style, active === c.id)}
+            className={chipClass(style, active === null)}
           >
-            {c.emoji && <span className="text-[13px] leading-none">{c.emoji}</span>}
-            <span>{c.name}</span>
+            Barchasi
           </button>
-        ))}
-        <span aria-hidden="true" className="w-2 shrink-0" />
-      </div>
+          {categories.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              onClick={() => {
+                onSelect(c.id);
+                haptic('impact');
+              }}
+              className={chipClass(style, active === c.id)}
+            >
+              {c.emoji && <span className="text-[13px] leading-none">{c.emoji}</span>}
+              <span>{c.name}</span>
+            </button>
+          ))}
+          <span aria-hidden="true" className="w-2 shrink-0" />
+        </div>
+      )}
     </section>
   );
 }

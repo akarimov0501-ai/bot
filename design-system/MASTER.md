@@ -70,6 +70,7 @@ The frontend operates on two clearly separated visual layers:
 
 ### Dynamic Storefront Tokens (`ThemeContext.tsx`)
 - `--shop-on-primary`: Computed using exact **WCAG 2.1 contrast ratio** comparing `#09090B` vs `#FFFFFF` against `--shop-primary` (picks whichever yields higher contrast; avoids the broken `luminance > 0.45` threshold).
+- `--shop-primary-text`: Use it for text and icons in the shop's primary color (prices, links). It equals `--shop-primary` when that is readable, otherwise it moves toward the text color until it reaches 4.5:1 on `--shop-card` and `--shop-bg`. `--shop-primary` itself is for fills and borders only.
 - `--shop-muted`: Computed opaque/blended color guaranteed to maintain ≥ 4.5:1 contrast against `--shop-card` and `--shop-bg` in both light and dark modes.
 - `--shop-danger`, `--shop-success`, `--shop-warning`: Mode-aware semantic status tokens (never hardcode `text-rose-400` or `text-emerald-400` on arbitrary shop backgrounds).
 - `mode: 'auto'`: Reactively subscribes to `window.matchMedia('(prefers-color-scheme: dark)')` and Telegram `themeChanged` events.
@@ -106,4 +107,6 @@ The frontend operates on two clearly separated visual layers:
 - Apply `pb-[calc(1rem+env(safe-area-inset-bottom))]` on bottom sheets, floating CTAs, and page footers.
 - Modals open as bottom sheets on mobile (`items-end rounded-t-3xl`) and center on `sm:`+ (`sm:items-center sm:rounded-3xl`).
 - `Constructor` on mobile (`< lg`) provides an explicit **Tahrirlash / Ko'rish** switcher so merchants immediately reach editing controls without scrolling past the preview frame.
+- Every sheet in the buyer storefront calls `useOverlayBack(open, onClose)` (`src/utils/overlayBack.ts`), so browser and Telegram "back" close the sheet instead of leaving the shop.
+- A closed shop still accepts orders; `ClosedNotice` warns the buyer in the cart and at checkout.
 - Prevent horizontal overflow globally with `overflow-x: clip` (preserving `position: sticky`).

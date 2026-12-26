@@ -4,6 +4,7 @@ import { ApiError, fetchStorefront } from '@/api/client';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { useCart } from '@/context/CartContext';
 import { StorefrontView } from '@/components/storefront/StorefrontView';
+import { TelegramBackButton } from '@/components/storefront/TelegramBackButton';
 import { CartButton } from '@/components/cart/CartButton';
 import { CartSheet } from '@/components/cart/CartSheet';
 import { CheckoutModal } from '@/components/cart/CheckoutModal';
@@ -229,6 +230,7 @@ export default function Storefront({ siteSlug }: StorefrontProps) {
           />
         </div>
       </div>
+      <TelegramBackButton />
       <CartButton />
       <CartSheet
         shop={shop}
