@@ -576,7 +576,10 @@ def _parse_hhmm(value: Any) -> Optional[int]:
 
 
 def is_shop_open(work_hours: Optional[dict[str, Any]], now_local: datetime) -> bool:
-    """Ish vaqti sozlanmagan bo'lsa 08:00–22:00 deb olinadi, kechasi eslatma yuborilmaydi."""
+    """Ish vaqti sozlanmagan bo'lsa 08:00–22:00 deb olinadi, kechasi eslatma yuborilmaydi.
+
+    Ochilish va yopilish bir xil bo'lsa (00:00–00:00), do'kon 24 soat ishlaydi.
+    """
     wh = work_hours if isinstance(work_hours, dict) and work_hours.get("enabled") else {}
     opens = _parse_hhmm(wh.get("open"))
     closes = _parse_hhmm(wh.get("close"))
@@ -586,7 +589,7 @@ def is_shop_open(work_hours: Optional[dict[str, Any]], now_local: datetime) -> b
     today = now_local.isoweekday()
     yesterday = 7 if today == 1 else today - 1
     minute = now_local.hour * 60 + now_local.minute
-    if closes >= opens:
+    if closes > opens:
         return today in days and opens <= minute < closes
     # Yarim tundan o'tadigan smena: ertalabki qismi kechagi ish kuniga tegishli
     return (today in days and minute >= opens) or (yesterday in days and minute < closes)

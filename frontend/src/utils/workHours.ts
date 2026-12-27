@@ -43,6 +43,11 @@ function getTashkentTime(now: Date): { day: number; minutes: number } {
   };
 }
 
+/** "09:00–20:00". Ochilish va yopilish bir xil bo'lsa, do'kon 24 soat ishlaydi. */
+export function formatWorkHours(workHours: { open: string; close: string }): string {
+  return workHours.open === workHours.close ? '24 soat' : `${workHours.open}–${workHours.close}`;
+}
+
 /** Do'kon hozir ochiqmi (Toshkent vaqti). Ish vaqti yoqilmagan bo'lsa — `null`. */
 export function getShopOpenStatus(
   workHours: Shop['work_hours_json'],
@@ -57,15 +62,15 @@ export function getShopOpenStatus(
   const days = workHours.days?.length ? workHours.days : [1, 2, 3, 4, 5, 6, 7];
   const yesterday = day === 1 ? 7 : day - 1;
 
-  const openToday =
-    days.includes(day) && minutes >= open && (close < open || minutes < close);
-  // 18:00–02:00 kabi smena yarim tundan keyin ham kechagi ish kuniga tegishli
-  const openSinceYesterday = close < open && minutes < close && days.includes(yesterday);
+  // 18:00–02:00 kabi smena yarim tundan keyin ham kechagi ish kuniga tegishli.
+  // 00:00–00:00 (24 soat) ham shunday hisoblanadi
+  const overnight = close <= open;
+  const openToday = days.includes(day) && minutes >= open && (overnight || minutes < close);
+  const openSinceYesterday = overnight && minutes < close && days.includes(yesterday);
   const isOpen = openToday || openSinceYesterday;
 
   let opensLabel: string | null = null;
-  // Ochilish va yopilish bir xil bo'lsa, do'kon hech qachon ochilmaydi
-  for (let offset = 0; !isOpen && open !== close && offset <= 7; offset += 1) {
+  for (let offset = 0; !isOpen && offset <= 7; offset += 1) {
     const next = ((day - 1 + offset) % 7) + 1;
     if (!days.includes(next) || (offset === 0 && minutes >= open)) continue;
     const when =
@@ -74,5 +79,5 @@ export function getShopOpenStatus(
     break;
   }
 
-  return { isOpen, scheduleLabel: `${workHours.open}–${workHours.close}`, opensLabel };
+  return { isOpen, scheduleLabel: formatWorkHours(workHours), opensLabel };
 }

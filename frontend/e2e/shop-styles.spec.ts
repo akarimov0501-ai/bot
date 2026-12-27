@@ -39,11 +39,13 @@ test('Uslub tanlash, saqlash va avvalgi ko‘rinishga qaytish', async ({ page })
 });
 
 test('Yopiq do‘konda "Buyurtmalar ochiq" ko‘rinmaydi va FAQ yo‘qolmaydi', async ({ page }) => {
+  // Toshkentda 22:00
+  await page.clock.setFixedTime(new Date('2026-12-26T17:00:00Z'));
   await page.goto(SHOP);
   await page.evaluate(async (key) => {
     const { demoShop } = await import('/src/data/mock.ts' as string);
     const shop = structuredClone(demoShop);
-    shop.work_hours_json = { enabled: true, open: '00:00', close: '00:00', days: [1, 2, 3, 4, 5, 6, 7] };
+    shop.work_hours_json = { enabled: true, open: '09:00', close: '20:00', days: [1, 2, 3, 4, 5, 6, 7] };
     shop.theme_config.texts.faqs = [{ q: 'Mening savolim?', a: 'Mening javobim' }];
     localStorage.setItem(key, JSON.stringify(shop));
   }, CONFIG_KEY);

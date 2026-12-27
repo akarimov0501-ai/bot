@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Shop } from '@/types';
 import { useTheme } from '@/context/ThemeContext';
 import { haptic } from '@/sdk/telegram';
+import { formatWorkHours } from '@/utils/workHours';
 import { EditableText, shopText, useEditing } from '../editing';
 import {
   CardIcon,
@@ -65,7 +66,7 @@ export function InfoSection({
   const addressText = theme.texts.footer_note?.trim() || locationText;
 
   const workHoursText = shop.work_hours_json?.enabled
-    ? `${shop.work_hours_json.open}–${shop.work_hours_json.close}`
+    ? formatWorkHours(shop.work_hours_json)
     : 'Har kuni onlayn';
 
   const workDaysText = shop.work_hours_json?.enabled

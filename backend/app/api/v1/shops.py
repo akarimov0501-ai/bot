@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
 from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -391,19 +392,27 @@ async def create_shop(
     normalized_region = normalize_region(payload.region)
     normalized_district = normalize_district(normalized_region, payload.district)
 
-    shop = Shop(
-        owner_id=user.id,
-        slug=slug,
-        name=payload.name.strip(),
-        is_public=payload.is_public,
-        region=normalized_region,
-        district=normalized_district,
-        category_type=payload.category_type.strip(),
-        channel_id=payload.channel_id,
-        theme_config=theme,
-    )
-    db.add(shop)
-    await db.flush()
+    for attempts_left in (4, 3, 2, 1, 0):
+        shop = Shop(
+            owner_id=user.id,
+            slug=slug,
+            name=payload.name.strip(),
+            is_public=payload.is_public,
+            region=normalized_region,
+            district=normalized_district,
+            category_type=payload.category_type.strip(),
+            channel_id=payload.channel_id,
+            theme_config=theme,
+        )
+        try:
+            async with db.begin_nested():
+                db.add(shop)
+            break
+        except IntegrityError:
+            # Tekshiruv bilan yozish orasida shu nomli boshqa do'kon ochilib ulgurgan
+            if not attempts_left:
+                raise
+            slug = f"{base_slug}-{uuid.uuid4().hex[:4]}"
 
     await create_initial_trial(db, user.id, "shop", shop.id)
     await db.commit()
@@ -959,7 +968,11 @@ async def create_order(
         .options(selectinload(ShopOrder.items))
         .where(ShopOrder.id == order.id)
     )
-    return res_loaded.scalar_one()
+    created = res_loaded.scalar_one()
+    # Fondagi chek yuborish tugaguncha FastAPI sessiyani yopmaydi. Ulanish shu yerda qaytarilmasa,
+    # bir vaqtda kelgan buyurtmalar hamma ulanishni band qilib, server qotib qoladi
+    await db.close()
+    return created
 
 
 @router.get("/orders/track/{token}", response_model=OrderTrackOut)

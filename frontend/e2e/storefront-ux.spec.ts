@@ -199,7 +199,11 @@ test('Ish vaqti: ochiq, tungi smena, keyingi ochilish', async ({ page }) => {
       nextWeek: at('2026-12-26T17:00:00Z', '09:00', '20:00', [6]),
       fridayNight: at('2026-12-25T20:00:00Z', '18:00', '02:00', [5]),
       afterNight: at('2026-12-25T22:00:00Z', '18:00', '02:00', [5, 6]),
-      neverOpens: at('2026-12-26T17:00:00Z', '00:00', '00:00', []),
+      allDay: at('2026-12-26T17:00:00Z', '00:00', '00:00', []),
+      allDaySaturday: at('2026-12-26T18:59:00Z', '00:00', '00:00', [6]),
+      allDayEnded: at('2026-12-26T19:00:00Z', '00:00', '00:00', [6]),
+      allDayLabel: getShopOpenStatus({ enabled: true, open: '00:00', close: '00:00', days: [] })
+        .scheduleLabel,
       off: getShopOpenStatus({ enabled: false, open: '09:00', close: '20:00', days: [] }),
     };
   });
@@ -210,7 +214,10 @@ test('Ish vaqti: ochiq, tungi smena, keyingi ochilish', async ({ page }) => {
     nextWeek: 'shanba kuni soat 09:00 da',
     fridayNight: 'ochiq',
     afterNight: 'bugun soat 18:00 da',
-    neverOpens: null,
+    allDay: 'ochiq',
+    allDaySaturday: 'ochiq',
+    allDayEnded: 'shanba kuni soat 00:00 da',
+    allDayLabel: '24 soat',
     off: null,
   });
 });

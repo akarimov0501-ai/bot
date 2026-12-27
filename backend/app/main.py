@@ -2,10 +2,12 @@ from contextlib import asynccontextmanager
 import logging
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 
 from app.api.v1.domains import internal_router
 from app.api.v1.router import api_router
@@ -65,6 +67,22 @@ async def lifespan(_: FastAPI):
     await engine.dispose()
 
 
+# PostgreSQL matnda \u0000 belgisini saqlay olmaydi: 22021 — oddiy matn, 22P05 — JSONB ichida
+_BAD_TEXT_SQLSTATES = {"22021", "22P05"}
+
+
+async def _handle_db_error(request: Request, exc: DBAPIError):
+    if getattr(exc.orig, "sqlstate", None) not in _BAD_TEXT_SQLSTATES:
+        raise exc
+    return await http_exception_handler(
+        request,
+        HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Matnda saqlab bo'lmaydigan belgi bor. Uni o'chirib, qayta urinib ko'ring",
+        ),
+    )
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.APP_NAME,
@@ -79,6 +97,8 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    app.add_exception_handler(DBAPIError, _handle_db_error)
 
     app.include_router(api_router, prefix=settings.API_V1_PREFIX)
     app.include_router(webhook_router)

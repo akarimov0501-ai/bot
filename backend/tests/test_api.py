@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -2141,6 +2142,92 @@ def test_frontend_and_backend_styles_match():
     if not source.exists():
         pytest.skip("frontend manba kodi mavjud emas")
     assert set(re.findall(r"^    id: '(\w+)'", source.read_text("utf-8"), re.M)) == _VALID_STYLES
+
+
+_SHOP_PLACE = {
+    "region": "Toshkent shahri",
+    "district": "Chilonzor tumani",
+    "category_type": "Tortlar",
+}
+
+
+def test_same_name_shops_created_at_once():
+    async def scenario():
+        await _reset_db()
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            headers = [{"Authorization": f"tma dev:{31000 + i}:Sotuvchi"} for i in range(6)]
+            for h in headers:
+                await client.get("/api/v1/my-shops", headers=h)
+            responses = await asyncio.gather(
+                *(
+                    client.post("/api/v1/shops", headers=h, json={"name": "Bir xil", **_SHOP_PLACE})
+                    for h in headers
+                )
+            )
+            assert [r.status_code for r in responses] == [201] * 6
+            slugs = {r.json()["slug"] for r in responses}
+            assert len(slugs) == 6 and "bir-xil" in slugs
+            for h, r in zip(headers, responses):
+                mine = (await client.get("/api/v1/my-shops", headers=h)).json()
+                assert [s["slug"] for s in mine] == [r.json()["slug"]]
+
+    asyncio.run(scenario())
+
+
+def test_order_releases_db_connection_before_receipt(monkeypatch):
+    """Chek yuborilayotganda so'rov ulanishni ushlab tursa, parallel buyurtmalar serverni qotiradi."""
+    in_use: list[int] = []
+
+    async def fake_receipt(order_id: int) -> bool:
+        in_use.append(engine.pool.checkedout())
+        return True
+
+    monkeypatch.setattr("app.api.v1.shops.deliver_order_receipt", fake_receipt)
+
+    async def scenario():
+        await _reset_db()
+        transport = httpx.ASGITransport(app=app)
+        owner = {"Authorization": "tma dev:32000:Sotuvchi"}
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            shop = await client.post("/api/v1/shops", headers=owner, json={"name": "Navbat", **_SHOP_PLACE})
+            base = f"/api/v1/shops/{shop.json()['slug']}"
+            product = await client.post(f"{base}/products", headers=owner, json={"name": "Tort", "price": 1000})
+            order = await client.post(
+                f"{base}/orders",
+                headers={"Authorization": "tma dev:32001:Xaridor"},
+                json={
+                    "items": [{"product_id": product.json()["id"], "quantity": 2}],
+                    "pickup_type": "pickup",
+                    "customer_name": "Xaridor",
+                    "customer_phone": "+998901234567",
+                },
+            )
+            assert order.status_code == 201
+            assert order.json()["items"][0]["product_name"] == "Tort"
+        assert in_use == [0]
+
+    asyncio.run(scenario())
+
+
+def test_unsupported_text_is_client_error():
+    from sqlalchemy.exc import DBAPIError
+    from starlette.requests import Request
+
+    from app.main import _handle_db_error
+
+    class DriverError(Exception):
+        def __init__(self, sqlstate: str):
+            self.sqlstate = sqlstate
+
+    request = Request({"type": "http", "method": "POST", "path": "/", "headers": []})
+    for state in ("22021", "22P05"):
+        response = anyio.run(_handle_db_error, request, DBAPIError("", {}, DriverError(state)))
+        assert response.status_code == 400
+        assert "belgi" in json.loads(response.body)["detail"]
+    # Boshqa baza xatolari yashirilmaydi
+    with pytest.raises(DBAPIError):
+        anyio.run(_handle_db_error, request, DBAPIError("", {}, DriverError("40001")))
 
 
 def test_blocks_are_normalized():
