@@ -9,71 +9,13 @@ import {
   SparkIcon,
   TrashIcon,
 } from '@/components/ui/icons';
+import { MAX_FAQS, readAiFaqs } from '@/data/aiSetup';
 import type { FaqItem, Shop } from '@/types';
-
-const MAX_FAQS = 12;
 
 interface FaqEditorProps {
   shop: Shop;
   faqs: FaqItem[];
   onChange: (faqs: FaqItem[]) => void;
-}
-
-function parseFaqJson(raw: string): FaqItem[] {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    throw new Error('AI qaytargan JSON matnini kiriting');
-  }
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fenced ? fenced[1].trim() : trimmed;
-
-  const arrStart = candidate.indexOf('[');
-  const objStart = candidate.indexOf('{');
-  let jsonSlice = candidate;
-
-  if (arrStart !== -1 && (objStart === -1 || arrStart < objStart)) {
-    const arrEnd = candidate.lastIndexOf(']');
-    if (arrEnd <= arrStart) throw new Error('JSON massiv ([ ... ]) yopilmagan');
-    jsonSlice = candidate.slice(arrStart, arrEnd + 1);
-  } else if (objStart !== -1) {
-    const objEnd = candidate.lastIndexOf('}');
-    if (objEnd <= objStart) throw new Error('JSON obyekt ({ ... }) yopilmagan');
-    jsonSlice = candidate.slice(objStart, objEnd + 1);
-  } else {
-    throw new Error('Matn ichida yaroqli JSON topilmadi');
-  }
-
-  const parsed: unknown = JSON.parse(jsonSlice);
-  let list: unknown[] | undefined;
-
-  if (Array.isArray(parsed)) {
-    list = parsed;
-  } else if (parsed && typeof parsed === 'object') {
-    const obj = parsed as Record<string, unknown>;
-    if (Array.isArray(obj.faqs)) {
-      list = obj.faqs;
-    } else if (obj.texts && typeof obj.texts === 'object' && Array.isArray((obj.texts as Record<string, unknown>).faqs)) {
-      list = (obj.texts as Record<string, unknown>).faqs as unknown[];
-    }
-  }
-
-  if (!list) {
-    throw new Error('JSON ichida savol-javoblar ro‘yxati (faqs) topilmadi');
-  }
-
-  const cleaned = list
-    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
-    .map((item) => ({
-      q: String(item.q ?? item.question ?? item.savol ?? '').trim().slice(0, 240),
-      a: String(item.a ?? item.answer ?? item.javob ?? '').trim().slice(0, 1000),
-    }))
-    .filter((item) => item.q && item.a)
-    .slice(0, MAX_FAQS);
-
-  if (cleaned.length === 0) {
-    throw new Error('Kamida bitta savol (q) va javob (a) bo‘lishi kerak');
-  }
-  return cleaned;
 }
 
 export function FaqEditor({ shop, faqs, onChange }: FaqEditorProps) {
@@ -144,7 +86,7 @@ export function FaqEditor({ shop, faqs, onChange }: FaqEditorProps) {
     setAiErr('');
     setAiOk('');
     try {
-      const parsed = parseFaqJson(rawJson);
+      const parsed = readAiFaqs(rawJson);
       onChange(parsed);
       setAiOk(`${parsed.length} ta savol-javob qo'llandi!`);
       setRawJson('');
