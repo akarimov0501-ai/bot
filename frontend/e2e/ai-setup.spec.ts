@@ -222,6 +222,32 @@ test('Noto‘g‘ri ish vaqti va yetkazish narxi saqlanmaydi, tushunarlisi tuzat
   });
 });
 
+test('Aytilmagan ish vaqti yoqilib qolmaydi, ko‘rinmas belgi tozalanadi', async ({ page }) => {
+  await page.route('**/api/v1/**', (route) => route.abort());
+  await page.goto('/');
+  const result = await page.evaluate(async () => {
+    const { readAiSetup } = await import('/src/data/aiSetup.ts' as string);
+    const read = (work_hours: unknown) => {
+      const { payload, warnings } = readAiSetup(JSON.stringify({ shop: { name: 'Do\0kon', work_hours } }));
+      return [payload.shop.name, payload.shop.work_hours?.enabled ?? null, warnings.length];
+    };
+    return {
+      empty: read({}),
+      nulls: read({ enabled: true, open: null, close: null }),
+      half: read({ enabled: true, open: '09:00' }),
+      off: read({ enabled: false }),
+      full: read({ open: '09:00', close: '18:00' }),
+    };
+  });
+  expect(result).toEqual({
+    empty: ['Dokon', null, 0],
+    nulls: ['Dokon', null, 0],
+    half: ['Dokon', null, 1],
+    off: ['Dokon', false, 0],
+    full: ['Dokon', true, 0],
+  });
+});
+
 test('AI javobining turli ko‘rinishlari o‘qiladi', async ({ page }) => {
   await page.route('**/api/v1/**', (route) => route.abort());
   await page.goto('/');

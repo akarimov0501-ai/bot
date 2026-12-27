@@ -579,6 +579,11 @@ def test_shop_open_hours():
     assert is_shop_open(night, monday.replace(hour=23))
     assert is_shop_open(night, monday.replace(hour=1) + timedelta(days=1))  # dushanba smenasi davomi
     assert not is_shop_open(night, monday.replace(hour=1))
+    # 00:00–00:00 — 24 soat
+    always = {"enabled": True, "open": "00:00", "close": "00:00", "days": [1]}
+    assert is_shop_open(always, monday)
+    assert is_shop_open(always, monday.replace(hour=23, minute=59))
+    assert not is_shop_open(always, monday + timedelta(days=1))
     # Ish vaqti sozlanmagan: kechasi bezovta qilinmaydi
     assert is_shop_open(None, monday.replace(hour=12))
     assert not is_shop_open(None, monday.replace(hour=3))

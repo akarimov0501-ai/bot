@@ -115,7 +115,8 @@ function readLastJson<T>(raw: string, pick: (value: unknown) => T | undefined, m
 
 /** Matn: raqam ham qabul qilinadi, obyekt va massivlar esa yo'q. */
 function toText(v: unknown, max: number): string | undefined {
-  if (typeof v === 'string') return v.trim().slice(0, max);
+  // \u0000 ni PostgreSQL saqlay olmaydi
+  if (typeof v === 'string') return v.replace(/\0/g, '').trim().slice(0, max);
   return typeof v === 'number' ? String(v) : undefined;
 }
 
@@ -201,12 +202,14 @@ function cleanShop(raw: Dict, warnings: string[]): AiSetupPayload['shop'] {
     const { enabled, open, close } = raw.work_hours;
     const from = toTime(open);
     const to = toTime(close);
-    if ((!from && !isMissing(open)) || (!to && !isMissing(close))) {
+    const off = enabled === false || enabled === 'false';
+    if (off || (from && to)) {
+      hours = { enabled: !off, open: from, close: to };
+    } else if (!isMissing(open) || !isMissing(close)) {
+      // Vaqt umuman aytilmagan bo'lsa jim o'tiladi: sotuvchi bermagan ish vaqti yoqilib qolmasin
       warnings.push(
         `Ish vaqti tushunarsiz: «${toText(open, 20) ?? '?'} – ${toText(close, 20) ?? '?'}»`,
       );
-    } else {
-      hours = { enabled: enabled !== false && enabled !== 'false', open: from, close: to };
     }
   }
 
