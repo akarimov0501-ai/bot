@@ -120,7 +120,30 @@ export function StorefrontView({
     }
   }, [page]);
 
+  // Pastga tushib filtr almashtirilganda yangi ro'yxat boshidan ko'rinsin
+  const alignAfterFilter = useRef(false);
+  const selectCategory = (id: number | null) => {
+    alignAfterFilter.current = true;
+    setActiveCategory(id);
+  };
+  const changeSearch = (query: string) => {
+    alignAfterFilter.current = true;
+    setSearchQuery(query);
+  };
+  useEffect(() => {
+    if (!alignAfterFilter.current) return;
+    alignAfterFilter.current = false;
+    if (!interactive) return;
+    const list = document.getElementById('products-section');
+    const filters = document.getElementById('shop-filters');
+    if (!list || !filters) return;
+    if (list.getBoundingClientRect().top < filters.getBoundingClientRect().bottom) {
+      list.scrollIntoView({ block: 'start' });
+    }
+  }, [activeCategory, searchQuery, interactive]);
+
   const resetFilters = () => {
+    alignAfterFilter.current = true;
     setActiveCategory(null);
     setSearchQuery('');
   };
@@ -150,10 +173,11 @@ export function StorefrontView({
         return (
           <CategorySection
             categories={categories}
+            productCount={products.length}
             active={activeCategory}
-            onSelect={setActiveCategory}
+            onSelect={selectCategory}
             searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
+            onSearchChange={changeSearch}
             interactive={interactive}
           />
         );

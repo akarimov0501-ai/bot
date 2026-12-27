@@ -1,60 +1,8 @@
 import type { Shop, ShopStyle } from '@/types';
 import { useTheme } from '@/context/ThemeContext';
+import { getShopOpenStatus } from '@/utils/workHours';
 import { EditableText, shopText, useEditing } from '../editing';
 import { ClockIcon, MapPinIcon, MegaphoneIcon, StoreIcon, TagIcon } from '@/components/ui/icons';
-
-function parseHHMM(val?: string): number | null {
-  if (!val) return null;
-  const parts = val.split(':');
-  if (parts.length !== 2) return null;
-  const h = Number(parts[0]);
-  const m = Number(parts[1]);
-  if (!Number.isFinite(h) || !Number.isFinite(m)) return null;
-  return h * 60 + m;
-}
-
-function getTashkentOpenStatus(
-  workHours?: Shop['work_hours_json'],
-): { isOpen: boolean; scheduleLabel: string } | null {
-  if (!workHours?.enabled) return null;
-  const openMin = parseHHMM(workHours.open);
-  const closeMin = parseHHMM(workHours.close);
-  const scheduleLabel = `${workHours.open}–${workHours.close}`;
-  if (openMin === null || closeMin === null) return null;
-
-  const now = new Date();
-  const fmt = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Tashkent',
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  });
-  const parts = fmt.formatToParts(now);
-  const weekdayMap: Record<string, number> = {
-    Mon: 1,
-    Tue: 2,
-    Wed: 3,
-    Thu: 4,
-    Fri: 5,
-    Sat: 6,
-    Sun: 7,
-  };
-  const wdStr = parts.find((p) => p.type === 'weekday')?.value ?? 'Mon';
-  const curDay = weekdayMap[wdStr] ?? 1;
-  const curHour = Number(parts.find((p) => p.type === 'hour')?.value ?? '0') % 24;
-  const curMin = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
-  const curTotal = curHour * 60 + curMin;
-
-  const days = Array.isArray(workHours.days) && workHours.days.length > 0 ? workHours.days : [1, 2, 3, 4, 5, 6, 7];
-  const dayMatches = days.includes(curDay);
-  const timeMatches =
-    closeMin >= openMin
-      ? curTotal >= openMin && curTotal < closeMin
-      : curTotal >= openMin || curTotal < closeMin;
-
-  return { isOpen: dayMatches && timeMatches, scheduleLabel };
-}
 
 interface HeroProps {
   shop: Shop;
@@ -62,7 +10,7 @@ interface HeroProps {
 }
 
 function getOrderStatusLabel(shop: Shop): string {
-  const status = getTashkentOpenStatus(shop.work_hours_json);
+  const status = getShopOpenStatus(shop.work_hours_json);
   return status && !status.isOpen ? 'Hozir yopiq' : 'Buyurtmalar ochiq';
 }
 
@@ -76,7 +24,7 @@ function ShopMeta({
   className?: string;
   showPrep?: boolean;
 }) {
-  const status = getTashkentOpenStatus(shop.work_hours_json);
+  const status = getShopOpenStatus(shop.work_hours_json);
   const chip =
     'inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[var(--shop-border)] bg-[var(--shop-card)] px-2.5 py-1.5 text-[var(--shop-muted)]';
   return (
@@ -84,11 +32,11 @@ function ShopMeta({
       className={`no-scrollbar scroll-x-strip flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[11px] font-medium ${className}`}
     >
       <span className={chip}>
-        <MapPinIcon className="text-[var(--shop-primary)]" />
+        <MapPinIcon className="text-[var(--shop-primary-text)]" />
         <span className="text-[var(--shop-text)]">{shop.district}</span>
       </span>
       <span className={chip}>
-        <TagIcon className="text-[var(--shop-primary)]" />
+        <TagIcon className="text-[var(--shop-primary-text)]" />
         <span className="text-[var(--shop-text)]">{shop.category_type}</span>
       </span>
       {status && (
@@ -106,7 +54,7 @@ function ShopMeta({
       )}
       {showPrep && shop.min_prep_hours != null && shop.min_prep_hours > 0 && (
         <span className={chip}>
-          <ClockIcon className="text-[var(--shop-primary)]" />
+          <ClockIcon className="text-[var(--shop-primary-text)]" />
           <span className="text-[var(--shop-text)]">{shop.min_prep_hours} soat oldin</span>
         </span>
       )}
@@ -295,7 +243,7 @@ function MinimalHero({ shop, responsiveDesktop }: HeroProps) {
         </div>
         <HeroLogo
           title={title}
-          className="h-12 w-12 rounded-full border border-[var(--shop-border)] text-[var(--shop-primary)]"
+          className="h-12 w-12 rounded-full border border-[var(--shop-border)] text-[var(--shop-primary-text)]"
         />
       </div>
       {branding.hero_banner_url && (
@@ -336,10 +284,10 @@ function SweetHero({ shop, responsiveDesktop }: HeroProps) {
       <div className="px-4">
         <HeroLogo
           title={title}
-          className="relative mx-auto -mt-12 h-24 w-24 rounded-full border-4 border-[var(--shop-bg)] bg-[var(--shop-card)] text-[var(--shop-primary)] shadow-[0_10px_24px_-10px_var(--shop-primary-glow)]"
+          className="relative mx-auto -mt-12 h-24 w-24 rounded-full border-4 border-[var(--shop-bg)] bg-[var(--shop-card)] text-[var(--shop-primary-text)] shadow-[0_10px_24px_-10px_var(--shop-primary-glow)]"
         />
         <h1
-          className={`mt-3 font-display font-black leading-tight text-[var(--shop-primary)] ${
+          className={`mt-3 font-display font-black leading-tight text-[var(--shop-primary-text)] ${
             responsiveDesktop ? 'text-[1.75rem] md:text-4xl' : 'text-[1.75rem]'
           } line-clamp-2`}
         >
@@ -387,7 +335,7 @@ function PremiumHero({ shop, responsiveDesktop }: HeroProps) {
           className={`relative h-16 w-16 rounded-full border ${
             hasImage
               ? 'border-white/50 bg-black/40'
-              : 'border-[var(--shop-primary)] text-[var(--shop-primary)]'
+              : 'border-[var(--shop-primary)] text-[var(--shop-primary-text)]'
           }`}
         />
         <h1
@@ -424,7 +372,7 @@ function BazaarHero({ shop, responsiveDesktop }: HeroProps) {
       <div className="flex items-center gap-3 bg-[var(--shop-primary)] px-4 py-3.5 text-[var(--shop-on-primary)]">
         <HeroLogo
           title={title}
-          className="h-12 w-12 rounded-[var(--shop-radius)] bg-[var(--shop-card)] text-[var(--shop-primary)]"
+          className="h-12 w-12 rounded-[var(--shop-radius)] bg-[var(--shop-card)] text-[var(--shop-primary-text)]"
         />
         <div className="min-w-0 flex-1">
           <h1 className="line-clamp-2 font-display text-xl font-extrabold leading-tight">

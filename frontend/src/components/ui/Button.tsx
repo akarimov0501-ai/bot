@@ -31,9 +31,9 @@ export function buttonClass({
     primary:
       'bg-[var(--shop-primary)] text-[var(--shop-on-primary)] shadow-[0_8px_24px_-6px_var(--shop-primary-glow)] hover:brightness-110',
     outline:
-      'border border-[var(--shop-primary)] text-[var(--shop-primary)] bg-transparent hover:bg-[var(--shop-primary-soft)]',
+      'border border-[var(--shop-primary)] text-[var(--shop-primary-text)] bg-transparent hover:bg-[var(--shop-primary-soft)]',
     ghost: 'bg-transparent text-[var(--shop-text)] hover:bg-[var(--shop-surface-2)]',
-    soft: 'bg-[var(--shop-primary-soft)] text-[var(--shop-primary)] border border-transparent hover:border-[var(--shop-primary)]',
+    soft: 'bg-[var(--shop-primary-soft)] text-[var(--shop-primary-text)] border border-transparent hover:border-[var(--shop-primary)]',
   };
 
   return `${base} ${sizeClasses[size]} ${variantClasses[variant]} ${

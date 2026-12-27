@@ -139,7 +139,7 @@ export function InfoSection({
       <div className="rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] p-4 shadow-sm sm:p-5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-[var(--shop-primary-soft)] text-[var(--shop-primary)]">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-[var(--shop-primary-soft)] text-[var(--shop-primary-text)]">
               <InfoIcon className="text-base" />
             </span>
             <div>
@@ -175,7 +175,7 @@ export function InfoSection({
           }`}
         >
           <div className="flex items-start gap-2.5 rounded-[calc(var(--shop-radius)*0.75)] border border-[var(--shop-border)] bg-[var(--shop-surface-2)]/65 p-3">
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[var(--shop-card)] text-[var(--shop-primary)] shadow-xs">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[var(--shop-card)] text-[var(--shop-primary-text)] shadow-xs">
               <ClockIcon className="text-sm" />
             </span>
             <div className="min-w-0">
@@ -188,7 +188,7 @@ export function InfoSection({
           </div>
 
           <div className="flex items-start gap-2.5 rounded-[calc(var(--shop-radius)*0.75)] border border-[var(--shop-border)] bg-[var(--shop-surface-2)]/65 p-3">
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[var(--shop-card)] text-[var(--shop-primary)] shadow-xs">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[var(--shop-card)] text-[var(--shop-primary-text)] shadow-xs">
               <TruckIcon className="text-sm" />
             </span>
             <div className="min-w-0">
@@ -201,7 +201,7 @@ export function InfoSection({
           </div>
 
           <div className="flex items-start gap-2.5 rounded-[calc(var(--shop-radius)*0.75)] border border-[var(--shop-border)] bg-[var(--shop-surface-2)]/65 p-3">
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[var(--shop-card)] text-[var(--shop-primary)] shadow-xs">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[var(--shop-card)] text-[var(--shop-primary-text)] shadow-xs">
               <CardIcon className="text-sm" />
             </span>
             <div className="min-w-0">
@@ -214,7 +214,7 @@ export function InfoSection({
           </div>
 
           <div className="flex items-start gap-2.5 rounded-[calc(var(--shop-radius)*0.75)] border border-[var(--shop-border)] bg-[var(--shop-surface-2)]/65 p-3">
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[var(--shop-card)] text-[var(--shop-primary)] shadow-xs">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[var(--shop-card)] text-[var(--shop-primary-text)] shadow-xs">
               <MapPinIcon className="text-sm" />
             </span>
             <div className="min-w-0">
@@ -231,7 +231,7 @@ export function InfoSection({
       {/* Qanday buyurtma beriladi */}
       <div className="rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] p-4 shadow-sm sm:p-5">
         <div className="flex items-center gap-2">
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-[var(--shop-primary-soft)] text-[var(--shop-primary)]">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-[var(--shop-primary-soft)] text-[var(--shop-primary-text)]">
             <ShieldCheckIcon className="text-base" />
           </span>
           <div>
@@ -271,7 +271,7 @@ export function InfoSection({
       {/* Ko'p so'raladigan savollar */}
       <div className="rounded-[var(--shop-radius)] border border-[var(--shop-border)] bg-[var(--shop-card)] p-4 shadow-sm sm:p-5">
         <div className="flex items-center gap-2">
-          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-[var(--shop-primary-soft)] text-[var(--shop-primary)]">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-[var(--shop-primary-soft)] text-[var(--shop-primary-text)]">
             <HelpCircleIcon className="text-base" />
           </span>
           <div>
@@ -296,12 +296,12 @@ export function InfoSection({
                     setOpenFaq(isOpen ? null : idx);
                     haptic('impact');
                   }}
-                  className="flex min-h-[44px] w-full items-center justify-between gap-3 py-2 text-left text-xs font-bold text-[var(--shop-text)] transition hover:text-[var(--shop-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--shop-primary-soft)] sm:text-[13px]"
+                  className="flex min-h-[44px] w-full items-center justify-between gap-3 py-2 text-left text-xs font-bold text-[var(--shop-text)] transition hover:text-[var(--shop-primary-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--shop-primary-soft)] sm:text-[13px]"
                 >
                   <span>{item.q}</span>
                   <ChevronDownIcon
                     className={`shrink-0 text-sm text-[var(--shop-muted)] transition-transform duration-200 ${
-                      isOpen ? 'rotate-180 text-[var(--shop-primary)]' : ''
+                      isOpen ? 'rotate-180 text-[var(--shop-primary-text)]' : ''
                     }`}
                   />
                 </button>
@@ -348,13 +348,13 @@ export function FooterSection({
               className="h-full w-full object-cover"
             />
           ) : (
-            <StoreIcon className="text-xl text-[var(--shop-primary)]" />
+            <StoreIcon className="text-xl text-[var(--shop-primary-text)]" />
           )}
         </div>
         <p className="shop-heading mt-3 text-sm font-extrabold tracking-tight">{shop.name}</p>
         {(note || editing) && (
           <p className="mt-1.5 flex items-center justify-center gap-1.5 text-xs text-[var(--shop-muted)]">
-            <MapPinIcon className="shrink-0 text-[var(--shop-primary)]" />
+            <MapPinIcon className="shrink-0 text-[var(--shop-primary-text)]" />
             <span>
               <EditableText
                 value={note}
@@ -375,7 +375,7 @@ export function FooterSection({
                 href={`tel:${phone.replace(/[^+\d]/g, '')}`}
                 className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[var(--shop-border)] bg-[var(--shop-surface-2)] px-3 py-1.5 text-[11px] font-semibold text-[var(--shop-text)] transition hover:border-[var(--shop-primary)]"
               >
-                <PhoneIcon className="text-xs text-[var(--shop-primary)]" />
+                <PhoneIcon className="text-xs text-[var(--shop-primary-text)]" />
                 {phone}
               </a>
             )}

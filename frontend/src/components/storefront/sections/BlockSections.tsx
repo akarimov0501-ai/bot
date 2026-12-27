@@ -22,6 +22,7 @@ import { getBlockIssue, getFeaturedProducts } from '@/data/shopBlocks';
 import { normalizeLink, parseVideo } from '@/data/shopLinks';
 import { findPage } from '@/data/shopPages';
 import type { BenefitIcon, Product, ShopBlock } from '@/types';
+import { useOverlayBack } from '@/utils/overlayBack';
 import {
   EditableText,
   EmptyBlock,
@@ -291,7 +292,7 @@ function MapBlock({ block }: BlockProps) {
         />
         <div className="flex items-center justify-between gap-3 p-3.5">
           <p className="flex min-w-0 items-start gap-2 text-[13px] font-semibold leading-snug">
-            <MapPinIcon className="mt-0.5 shrink-0 text-[var(--shop-primary)]" />
+            <MapPinIcon className="mt-0.5 shrink-0 text-[var(--shop-primary-text)]" />
             {(block.text || editing) && (
               <span className="min-w-0 whitespace-pre-line break-words">
                 <EditableText
@@ -460,7 +461,7 @@ function BenefitsBlock({ block, responsiveDesktop }: BlockProps) {
           const Icon = benefitIconMap[b.icon];
           return (
             <li key={b.index} className="flex min-w-0 items-start gap-2.5">
-              <Icon className="mt-0.5 shrink-0 text-xl text-[var(--shop-primary)]" />
+              <Icon className="mt-0.5 shrink-0 text-xl text-[var(--shop-primary-text)]" />
               <div className="min-w-0">
                 <p className="break-words text-[13px] font-bold leading-snug">
                   <EditableText
@@ -555,6 +556,7 @@ function GalleryBlock({ block, interactive, responsiveDesktop }: BlockProps) {
   const [open, setOpen] = useState<number | null>(null);
   // Barqaror havola: aks holda BottomSheet har rasmda fokusni qayta o'rnatadi
   const close = useCallback(() => setOpen(null), []);
+  useOverlayBack(open !== null, close);
   const step = (dir: number) =>
     setOpen((i) => (i === null ? null : (i + dir + images.length) % images.length));
   const navButton =
@@ -660,7 +662,7 @@ function ReviewsBlock({ block, responsiveDesktop }: BlockProps) {
             <div
               role="img"
               aria-label={`5 dan ${r.rating} baho`}
-              className="flex gap-0.5 text-sm text-[var(--shop-primary)]"
+              className="flex gap-0.5 text-sm text-[var(--shop-primary-text)]"
             >
               {[1, 2, 3, 4, 5].map((n) => (
                 <StarIcon key={n} fill={n <= r.rating ? 'currentColor' : 'none'} />
